@@ -1,0 +1,28 @@
+{
+ "anikotoApi": "https://api.mugenstream.fun/anime/anikoto",
+ "animeServer": "https://api.mugenstream.fun",
+ "externalAnimeServer": "https://anime.mugenstream.fun",
+ "externalMangaServer": "https://mangakakalot.info",
+ "externalServer": true,
+ "hindiAnimeApi": "https://hindianime.mugenstream.fun",
+ "isAdmob": true,
+ "mangaServer": "https://www.mangakakalot.gg",
+ "minSupportedVersionCode": 0,
+ "noonAdmobAppID": "ca-app-pub-3940256099942544~3347511713",
+ "noonAdmobInterstitialID": "ca-app-pub-3940256099942544/1033173712",
+ "noonAdmobRewardID": "ca-app-pub-3940256099942544/5224354917",
+ "noonMLAdmobID": "ca-app-pub-3940256099942544~3347511713",
+ "noonMLAdmobInterstitialID": "ca-app-pub-3940256099942544/1033173712",
+ "noonMLAdmobRewardID": "ca-app-pub-3940256099942544/5224354917",
+ "noonwebsiteapi": "http://noonanime.com/api.php",
+ "refererHindiAnime": "https://animesky.top",
+ "secureScreen": false,
+ "showAds": true,
+ "userDataServer": "https://anime.mugenstream.fun",
+ "vipProductIds": [
+  "mugen_vip_1m",
+  "mugen_vip_3m",
+  "mugen_vip_12m"
+ ],
+ "watchPartyEnabled": true
+}

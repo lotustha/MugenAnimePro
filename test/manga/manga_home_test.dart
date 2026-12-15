@@ -234,7 +234,7 @@ void main() {
       await _pump(tester, popular: [mcard('p0')]);
       expect(find.byType(KiroHeaderBar), findsOneWidget);
       expect(find.byType(KiroLogo), findsOneWidget);
-      expect(find.text('Kiro'), findsOneWidget);
+      expect(find.text('Mugen Pro'), findsOneWidget);
       expect(tester.getSize(find.byType(KiroHeaderBar)).height,
           KiroHomeHeader.height);
       for (final tip in ['History', 'Search manga and manhwa']) {

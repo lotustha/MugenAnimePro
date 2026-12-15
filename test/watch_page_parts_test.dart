@@ -456,7 +456,7 @@ void viewControlCases() {
     for (final kiro in [false, true]) {
       for (final width in [280.0, 293.0]) {
         testWidgets(
-            '${kiro ? 'Kiro' : 'classic'}: the title is whole at '
+            '${kiro ? 'Mugen Pro' : 'classic'}: the title is whole at '
             '$width, the controls fit and work', (t) async {
           var grid = 0, sort = 0;
           final bar = EpisodeListHeaderBar(

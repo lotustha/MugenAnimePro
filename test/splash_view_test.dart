@@ -43,7 +43,7 @@ void main() {
   final mark = find.byKey(SplashStage.logoKey);
   final line = find.byKey(SplashStage.horizonKey);
   final run = find.byKey(SplashStage.sweepKey);
-  final name = find.text('Kiro');
+  final name = find.text('Mugen Pro');
 
   /// The middle of what the mark draws, which is where the native splash puts
   /// the middle of the screen: the ink runs from 16 to 46.5 of the 54-unit box.
@@ -244,7 +244,7 @@ void main() {
     expect(find.bySemanticsLabel('Kiro is loading'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('Suraj')), findsNothing);
     // The mark and the name are not read a second time.
-    expect(find.bySemanticsLabel('Kiro'), findsNothing);
+    expect(find.bySemanticsLabel('Mugen Pro'), findsNothing);
     await close(tester);
     handle.dispose();
   });

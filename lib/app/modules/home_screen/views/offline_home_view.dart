@@ -467,19 +467,21 @@ class _HeaderMarkPainter extends CustomPainter {
         ..strokeWidth = 1.5 * s
         ..strokeCap = StrokeCap.round,
     );
-    // The K.
+    // The M (the mark's polygon at this size).
     final k = Path()
-      ..moveTo(12.2 * s, 14.5 * s)
-      ..lineTo(12.2 * s, 9.5 * s)
-      ..lineTo(13.4 * s, 9.5 * s)
-      ..lineTo(13.4 * s, 11.6 * s)
-      ..lineTo(15.4 * s, 9.5 * s)
-      ..lineTo(16.9 * s, 9.5 * s)
-      ..lineTo(14.6 * s, 11.9 * s)
-      ..lineTo(17 * s, 14.5 * s)
-      ..lineTo(15.4 * s, 14.5 * s)
-      ..lineTo(13.4 * s, 12.2 * s)
-      ..lineTo(13.4 * s, 14.5 * s)
+      ..moveTo(11.188 * s, 14.5 * s)
+      ..lineTo(11.188 * s, 9.5 * s)
+      ..lineTo(12.562 * s, 9.5 * s)
+      ..lineTo(14 * s, 11.875 * s)
+      ..lineTo(15.438 * s, 9.5 * s)
+      ..lineTo(16.812 * s, 9.5 * s)
+      ..lineTo(16.812 * s, 14.5 * s)
+      ..lineTo(15.5 * s, 14.5 * s)
+      ..lineTo(15.5 * s, 11.75 * s)
+      ..lineTo(14.344 * s, 13.625 * s)
+      ..lineTo(13.656 * s, 13.625 * s)
+      ..lineTo(12.5 * s, 11.75 * s)
+      ..lineTo(12.5 * s, 14.5 * s)
       ..close();
     canvas.drawPath(k, Paint()..color = KiroTokens.onPrimaryContainer);
   }

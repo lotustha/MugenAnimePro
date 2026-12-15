@@ -236,7 +236,7 @@ void main() {
   group('save', () {
     test('the album Save fills carries the app\'s name', () {
       // The caption after a save sends the viewer to "the Kiro album".
-      expect(WallpaperFiles.album, 'Kiro');
+      expect(WallpaperFiles.album, 'Mugen Pro');
     });
 
     test('refused permission is "denied" before anything is downloaded',

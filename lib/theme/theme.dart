@@ -85,7 +85,8 @@ final darkTheme = ThemeData(
     primary: AppColors.action,
     onPrimary: AppColors.onAction,
     secondary: AppColors.brand,
-    onSecondary: Colors.white,
+    // Dark on the mint accent: white on #3EB489 is only 2.6:1.
+    onSecondary: Color(0xFF00281A),
     tertiary: AppColors.gold,
     onTertiary: Colors.black,
     surface: AppColors.surface,

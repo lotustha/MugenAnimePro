@@ -102,14 +102,14 @@ void main() {
       expect(small.height, closeTo(22.09, 0.1));
     });
 
-    testWidgets('is announced once, as an image called Kiro', (t) async {
+    testWidgets('is announced once, as an image called Mugen Pro', (t) async {
       final handle = t.ensureSemantics();
       await t.pumpWidget(_host(const KiroMark()));
       expect(
         t.getSemantics(find.byType(KiroMark)),
-        matchesSemantics(label: 'Kiro', isImage: true),
+        matchesSemantics(label: 'Mugen Pro', isImage: true),
       );
-      expect(find.bySemanticsLabel('Kiro'), findsOneWidget);
+      expect(find.bySemanticsLabel('Mugen Pro'), findsOneWidget);
       handle.dispose();
     });
 
@@ -121,7 +121,7 @@ void main() {
       expect(find.bySemanticsLabel('Kiro is loading'), findsOneWidget);
 
       await t.pumpWidget(_host(const KiroMark(semanticLabel: null)));
-      expect(find.bySemanticsLabel(RegExp('Kiro')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Mugen Pro')), findsNothing);
       handle.dispose();
     });
 
@@ -254,22 +254,22 @@ void main() {
     testWidgets('is the mark, 8 px, then the name', (t) async {
       await t.pumpWidget(_host(const KiroWordmark()));
       expect(find.byType(KiroMark), findsOneWidget);
-      expect(find.text('Kiro'), findsOneWidget);
+      expect(find.text('Mugen Pro'), findsOneWidget);
       expect(t.getSize(find.byType(KiroMark)).width, 36);
 
       final markRight = t.getTopRight(find.byType(KiroMark)).dx;
-      final textLeft = t.getTopLeft(find.text('Kiro')).dx;
+      final textLeft = t.getTopLeft(find.text('Mugen Pro')).dx;
       expect(textLeft - markRight, 8);
 
       final markCentre = t.getCenter(find.byType(KiroMark)).dy;
-      final textCentre = t.getCenter(find.text('Kiro')).dy;
+      final textCentre = t.getCenter(find.text('Mugen Pro')).dy;
       expect(markCentre, closeTo(textCentre, 0.01));
     });
 
     testWidgets('writes the name in the row title style by default',
         (t) async {
       await t.pumpWidget(_host(const KiroWordmark()));
-      expect(t.widget<Text>(find.text('Kiro')).style, kRowTitleStyle);
+      expect(t.widget<Text>(find.text('Mugen Pro')).style, kRowTitleStyle);
     });
 
     testWidgets('takes a mark width and a text style', (t) async {
@@ -277,20 +277,20 @@ void main() {
         const KiroWordmark(markWidth: 48, style: kPageTitleStyle),
       ));
       expect(t.getSize(find.byType(KiroMark)).width, 48);
-      expect(t.widget<Text>(find.text('Kiro')).style, kPageTitleStyle);
+      expect(t.widget<Text>(find.text('Mugen Pro')).style, kPageTitleStyle);
     });
 
     testWidgets('is no wider than its content', (t) async {
       await t.pumpWidget(_host(const KiroWordmark()));
       final whole = t.getSize(find.byType(KiroWordmark)).width;
-      final text = t.getSize(find.text('Kiro')).width;
+      final text = t.getSize(find.text('Mugen Pro')).width;
       expect(whole, closeTo(36 + 8 + text, 0.01));
     });
 
     testWidgets('says Kiro once to a screen reader', (t) async {
       final handle = t.ensureSemantics();
       await t.pumpWidget(_host(const KiroWordmark()));
-      expect(find.bySemanticsLabel('Kiro'), findsOneWidget);
+      expect(find.bySemanticsLabel('Mugen Pro'), findsOneWidget);
       handle.dispose();
     });
   });

@@ -1044,7 +1044,7 @@ class _ControlButton extends StatelessWidget {
       );
 }
 
-/// The tiny value on an upright button's corner: Kiro's light blue, dark
+/// The tiny value on an upright button's corner: the light mint, dark
 /// bold capitals,
 /// at a fixed size (it is a hint; the tooltip and TalkBack carry the value at
 /// the viewer's text size) so it never grows into the next button.

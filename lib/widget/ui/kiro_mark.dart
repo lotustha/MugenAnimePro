@@ -3,8 +3,8 @@ import 'package:suraj_anime/app/utils/app_identity.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 import 'package:suraj_anime/widget/ui/ui_tokens.dart';
 
-/// The Kiro logo: a blue rising sun with a charcoal K cut into it, sitting on
-/// an off-white horizon line.
+/// The Mugen Pro logo (Kiro's mark, recoloured): a mint rising sun with a
+/// charcoal M cut into it, sitting on an off-white horizon line.
 ///
 /// Painted from the three shapes of the design's SVG
 /// (docs/design/kiro-stitch/splash/code.html, view box 88 x 54), so it is
@@ -12,7 +12,7 @@ import 'package:suraj_anime/widget/ui/ui_tokens.dart';
 /// icon and the native splash image are the same geometry, drawn by
 /// tool/make_kiro_assets.py.
 ///
-/// The K is filled with [AppColors.background], so the mark belongs on the
+/// The M is filled with [AppColors.background], so the mark belongs on the
 /// page background.
 class KiroMark extends StatelessWidget {
   const KiroMark({super.key, this.width = 88, this.semanticLabel = kAppName});
@@ -78,21 +78,22 @@ class _KiroMarkPainter extends CustomPainter {
       ..lineTo(16 * s, 44 * s)
       ..close();
 
-    // M36 44 V28 H40.5 V35.2 L47.8 28 H53.2 L44.8 36 L53.6 44 H48.1
-    // L40.5 36.8 V44 H36 Z
+    // The M (Mugen Pro): 18 x 16 units, centred on the sun, strokes 4.2
+    // wide; tool/make_kiro_assets.py draws the same polygon.
     final Path k = Path()
-      ..moveTo(36 * s, 44 * s)
-      ..lineTo(36 * s, 28 * s)
-      ..lineTo(40.5 * s, 28 * s)
-      ..lineTo(40.5 * s, 35.2 * s)
-      ..lineTo(47.8 * s, 28 * s)
-      ..lineTo(53.2 * s, 28 * s)
-      ..lineTo(44.8 * s, 36 * s)
-      ..lineTo(53.6 * s, 44 * s)
-      ..lineTo(48.1 * s, 44 * s)
-      ..lineTo(40.5 * s, 36.8 * s)
-      ..lineTo(40.5 * s, 44 * s)
-      ..lineTo(36 * s, 44 * s)
+      ..moveTo(35 * s, 44 * s)
+      ..lineTo(35 * s, 28 * s)
+      ..lineTo(39.4 * s, 28 * s)
+      ..lineTo(44 * s, 35.6 * s)
+      ..lineTo(48.6 * s, 28 * s)
+      ..lineTo(53 * s, 28 * s)
+      ..lineTo(53 * s, 44 * s)
+      ..lineTo(48.8 * s, 44 * s)
+      ..lineTo(48.8 * s, 35.2 * s)
+      ..lineTo(45.1 * s, 41.2 * s)
+      ..lineTo(42.9 * s, 41.2 * s)
+      ..lineTo(39.2 * s, 35.2 * s)
+      ..lineTo(39.2 * s, 44 * s)
       ..close();
 
     // <rect x="4" y="45" width="80" height="1.5" rx="0.75">; the design's

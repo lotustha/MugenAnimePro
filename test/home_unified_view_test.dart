@@ -346,7 +346,7 @@ void main() {
       'Watch parties',
       'Best this month',
       'Recently Added',
-      'Cartoon on Kiro',
+      'Cartoon on Mugen Pro',
       'Latest Anime Movies',
     ];
     final ys = [
@@ -367,7 +367,7 @@ void main() {
     expect(find.text('Categories'), findsOneWidget);
 
     expect(find.text('Recently Added'), findsNothing);
-    expect(find.text('Cartoon on Kiro'), findsOneWidget);
+    expect(find.text('Cartoon on Mugen Pro'), findsOneWidget);
     expect(find.text('Latest Anime Movies'), findsOneWidget);
     expect(find.text('Top 10 this week'), findsOneWidget);
     expect(find.text('Best this month'), findsOneWidget);
@@ -382,7 +382,7 @@ void main() {
 
     expect(find.text('Top 10 this week'), findsNothing);
     expect(find.text('Best this month'), findsNothing);
-    expect(find.text('Cartoon on Kiro'), findsNothing);
+    expect(find.text('Cartoon on Mugen Pro'), findsNothing);
     expect(find.text('Latest Anime Movies'), findsNothing);
     expect(find.text('Categories'), findsNothing);
     expect(find.text('Recently Updated'), findsOneWidget);
@@ -537,7 +537,7 @@ void main() {
         'Downloads',
         'Best this month',
         'Recently Added',
-        'Cartoon on Kiro',
+        'Cartoon on Mugen Pro',
         'Latest Anime Movies',
       ]) {
         expect(tester.getRect(find.text(title)).left, gutter, reason: title);

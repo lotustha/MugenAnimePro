@@ -972,7 +972,7 @@ void main() {
         expect(
             find.bySemanticsLabel(kOnboardingArtLabels[slide]), findsOneWidget);
         expect(find.bySemanticsLabel('Sub'), findsNothing);
-        expect(find.bySemanticsLabel('Kiro'), findsNothing);
+        expect(find.bySemanticsLabel('Mugen Pro'), findsNothing);
       }
       expect(kOnboardingArtLabels.toSet(), hasLength(3));
       handle.dispose();

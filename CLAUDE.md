@@ -4,17 +4,30 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**suraj_anime** is the Flutter app whose displayed name is **Kiro** (application id
-`com.surajanime.watch`; it was published as "Suraj Anime"). It is a fork of NooN Anime
-(Hindi) — same modules, same backend — that serves **Sub, Dub and Hindi** anime in one app:
+**Mugen Pro** (Play `com.mugenstream.pro`, listing title "Mugen Pro", Firebase project
+`mugenanime-7482f`) was rebuilt on 2026-12-15 from the code of **Kiro**
+(`D:/surajanime-next`, branch `feat/kiro-next` at af9dd9c), recoloured mint. The Dart package
+is still called `suraj_anime`, on purpose: it keeps Kiro's ~1,300 imports byte-identical so
+later Kiro changes port across with a plain diff. It is an identifier, never shown.
 
-- **The name.** Everything a person reads says Kiro, from `kAppName` in
-  `lib/app/utils/app_identity.dart` (launcher label, wordmark, share texts, gallery album,
-  default viewer name). **Never rename an identifier that contains "suraj"**: the
-  application id, the Dart package `suraj_anime`, the Firebase project, the Firestore
-  document `surajAnime/appConfig`, FCM topics, `MugenApiService.appSlug`, GetStorage keys,
-  the keystore. A renamed id is a different app on Play. The store listing name is changed
-  in Play Console, not in code.
+- **The name.** Everything a person reads says Mugen Pro, from `kAppName` in
+  `lib/app/utils/app_identity.dart`. Kiro-named *identifiers* (`KiroTokens`, `KiroMark`,
+  `kiro_*.png`, `ic_stat_kiro`, `kiro_accent`) are kept for the same porting reason.
+- **What points at Mugen Pro, not Kiro:** applicationId/namespace, MainActivity's method
+  channels (`com.mugenstream.pro/...`), `kPlayPackage`, `MugenApiService.appSlug`
+  (`mugen-pro`, listed in mugenstream.fun `/api/apps`), the in-app FCM topic
+  `inapp_com_mugenstream_pro`, VIP products `mugen_vip_1m|3m|12m`, the Firestore document
+  `mugenPro/appConfig`, the settings links, the AdMob App ID (Google's TEST id until the
+  owner creates a Mugen Pro AdMob app).
+- **Config seed.** `mugenanime-7482f` had no Firestore database on 2026-12-15, so a first
+  launch writes `kDefaultServerConfig` (`lib/app/utils/default_server_config.dart`) into the
+  `serverConfig` cache; the Firestore document, once created, replaces it on the next read.
+- **Signing.** Play's upload key for `com.mugenstream.pro` is **NooN's upload key**
+  (`noonanime.jkd`, alias `noonanime`, SHA1 `5E:BC:19:...:B7:55`), proven by an upload on
+  2026-12-15 (the debug key and Kiro's key were refused). Put a copy at
+  `android/upload-keystore.jkd` with `android/key.properties` (`storeFile=../upload-keystore.jkd`);
+  both are gitignored and never committed. Without them a release build is debug-signed,
+  which Play refuses.
 
 - Sub/Dub come from the anikoto provider of the Cooren/Mugen API
   (`https://api.mugenstream.fun/anime/anikoto`, `ServerConfig.anikotoApi`).
@@ -35,8 +48,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   and Share reuse that file. Nothing calls `/_next/image`, and no server change
   was made for these tabs. Design: `docs/superpowers/specs/2026-12-03-news-wallpaper-tabs-design.md`.
 
-Firebase project is **`suraj-anime-watch`** (own Firestore `surajAnime/appConfig`,
-FCM, Crashlytics, Auth). User data (favourites, history, comments, ratings, VIP,
+Firebase project is **`mugenanime-7482f`** (Firestore `mugenPro/appConfig`, FCM,
+Crashlytics, Auth). User data (favourites, history, comments, ratings, VIP,
 watch party) is **shared with NooN's PHP backend** on the same VPS.
 
 ## Common Commands
@@ -80,7 +93,7 @@ All bindings use `fenix: true` on controllers that can be navigated away from an
 
 ### Startup Flow (`lib/main.dart`)
 
-1. `ensureInitialized()` — awaits Firebase init, GetStorage init, then fetches `appConfig` from Firestore (`surajAnime/appConfig`) and caches it in GetStorage as `serverConfig`.
+1. `ensureInitialized()` — awaits Firebase init, GetStorage init, then fetches `appConfig` from Firestore (`mugenPro/appConfig`) and caches it in GetStorage as `serverConfig`.
 2. `GlobalSettingsProvider` and `NotificationService` are put into Get.
 3. `LocalStorageService` is put into Get (loads user lists, watch history, syncs with backend).
 4. Initial route is determined: `ONBOARDING → LOGIN → HOME_SCREEN` based on GetStorage flags.
@@ -97,7 +110,7 @@ All bindings use `fenix: true` on controllers that can be navigated away from an
 
 ### Server Configuration
 
-All backend URLs come from Firebase Firestore (`surajAnime/appConfig`), parsed into `ServerConfig` and stored in GetStorage. `ApiServiceProvider` reads this on `onInit()`. The most important field is `hindiAnimeApi` — the custom Hindi anime REST API base URL.
+All backend URLs come from Firebase Firestore (`mugenPro/appConfig`), parsed into `ServerConfig` and stored in GetStorage. `ApiServiceProvider` reads this on `onInit()`. The most important field is `hindiAnimeApi` — the custom Hindi anime REST API base URL.
 
 If `serverConfig` is not yet in GetStorage (first launch or cleared), `ApiServiceProvider.onInit()` returns early and API calls will fail silently. The app can still show the home screen with degraded functionality.
 
@@ -115,7 +128,7 @@ Routes are declared as string constants in `app_routes.dart` and registered with
 - My List: `SmallAnimeListGridView` — User's saved anime list
 - `SettingsView` — reached from inside other pages; no nav item
 
-News and Wallpapers are switched by `newsEnabled` / `wallpapersEnabled` in `surajAnime/appConfig`. Both are on when the field is missing; `false` turns a tab off from the next launch. A tab's position is `HomeScreenController.indexOf(tab)` (or `show(tab)`), never a fixed number: with Wallpapers off, My List is the fourth item. Manga, News and Wallpapers are built the first time they are opened.
+News and Wallpapers are switched by `newsEnabled` / `wallpapersEnabled` in `mugenPro/appConfig`. Both are on when the field is missing; `false` turns a tab off from the next launch. A tab's position is `HomeScreenController.indexOf(tab)` (or `show(tab)`), never a fixed number: with Wallpapers off, My List is the fourth item. Manga, News and Wallpapers are built the first time they are opened.
 
 In-app message links (`mugenanime://news/<slug>`, `mugenanime://news`, `mugenanime://wallpapers`) open the article or the tab through `resolveMugenLink` in `lib/app/data/mugen_message_center.dart`; a link to a tab that is off opens the website instead.
 
@@ -142,8 +155,25 @@ Native by default: `video_player` (ExoPlayer) plays direct HLS. The web player (
 - `lib/` — Active app source code.
 - `lib_refrence/` — **Reference/backup code only. Not compiled.** Contains older implementations used as copy-paste reference. Do not import from here.
 - `assets/` — Fonts (Mulish, Poppins) and `assets/logo/` (the generated `kiro_*.png` and `google.png`).
-- `android/app/` — Android-specific: `build.gradle`, `google-services.json`, ProGuard rules. The release keystore is `android/suraj-anime.jks` with its passwords in `android/key.properties` (both committed to this private repo on purpose).
+- `android/app/` — Android-specific: `build.gradle`, `google-services.json`, ProGuard rules. Release signing: see "Signing" above.
 - Set as wallpaper uses the `SET_WALLPAPER` permission and the `com.surajanime.watch/wallpaper` method channel in `MainActivity` (Dart side: `lib/app/utils/wallpaper_setter.dart`).
+
+## Mint theme (Mugen Pro)
+
+Kiro's navy surfaces are unchanged; the blue accent family in `KiroTokens` and `AppColors`
+is mint. Contrast (WCAG 2.x):
+
+| Token | Value | On | Ratio |
+|---|---|---|---|
+| `primaryContainer` / `AppColors.brand` (fills, the logo sun) | `#3EB489` | text `onPrimaryContainer` `#00281A` | 6.1:1 |
+| `primary` / `secondary` (accent text, icons, progress) | `#6FDDB0` | `background` `#10141A` | 11.1:1 |
+| `onPrimary` | `#003826` | `primary` | 7.9:1 |
+| `tertiary` (stars, focus, cursor) | `#8BE3C0` | `background` | 12.2:1 |
+| `onSecondaryContainer` | `#A6E3C8` | `secondaryContainer` `#1E4D3B` | 6.6:1 |
+| `AppColors.brand` as a line/indicator | `#3EB489` | `#10141A` / `#1D1D1F` | 7.1 / 6.5:1 |
+
+White on `#3EB489` is only 2.6:1: text on a mint fill is always dark. The Sub/Dub tag keeps
+Kiro's sky blue (`CatalogueTagColors.subDub`), Hindi keeps saffron.
 
 ## Design System (Kiro)
 
@@ -198,7 +228,7 @@ not a gate for new tablet layouts.
   `--no-pub` (a stale plugin registrant otherwise fails the build). Afterwards
   `git checkout -- linux macos windows`.
 
-- Signed with `android/suraj-anime.jks` (alias `suraj-anime`; passwords in `android/key.properties`, read by `build.gradle.kts`). Generated 2026-09-08, replacing the NooN upload key; Play App Signing still gives Suraj its own key on upload.
+- Signing: `android/key.properties` + its keystore when present (gitignored), else the debug keystore. Never commit either.
 - ProGuard is enabled; rules are in `android/app/proguard-rules.pro`.
 - Startup is cache-first for `serverConfig`: with a cached config the Firestore read is not awaited (refreshed in the background); only a first launch waits, bounded by `kServerConfigAttemptTimeout` per attempt, and the splash opens degraded after 6s regardless. The decision and retry loop are in `lib/app/utils/startup_config.dart` (tested in `test/startup_config_test.dart`); `main.dart` only wires Firestore and GetStorage in.
 

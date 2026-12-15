@@ -18,8 +18,8 @@ import 'package:suraj_anime/app/utils/app_identity.dart';
 // (manga_detail_test) and the splash (splash_view_test).
 
 void main() {
-  test('the app is called Kiro', () {
-    expect(kAppName, 'Kiro');
+  test('the app is called Mugen Pro', () {
+    expect(kAppName, 'Mugen Pro');
   });
 
   group('what the phone calls the app', () {
@@ -47,24 +47,24 @@ void main() {
   });
 
   group('a viewer with no name of their own', () {
-    test('is called "Kiro viewer"', () {
-      expect(kDefaultViewerName, 'Kiro viewer');
+    test('is called "Mugen Pro viewer"', () {
+      expect(kDefaultViewerName, 'Mugen Pro viewer');
     });
 
     test('a comment the server sent without a name', () {
       final c = AnimeComment.fromJson({'id': 1, 'uid': 'u', 'body': 'x'});
-      expect(c!.displayName, 'Kiro viewer');
+      expect(c!.displayName, 'Mugen Pro viewer');
     });
 
     test('a feed comment the server sent without a name', () {
       final c = FeedComment.fromJson({'body': 'x'});
-      expect(c!.displayName, 'Kiro viewer');
+      expect(c!.displayName, 'Mugen Pro viewer');
     });
 
     test('a comment the server sent with a blank name', () {
       final c = AnimeComment.fromJson(
           {'id': 1, 'uid': 'u', 'body': 'x', 'displayName': '  '});
-      expect(c!.displayName, 'Kiro viewer');
+      expect(c!.displayName, 'Mugen Pro viewer');
     });
   });
 
@@ -76,29 +76,29 @@ void main() {
     test('on a comment', () {
       final c = AnimeComment.fromJson(
           {'id': 1, 'uid': 'u', 'body': 'x', 'displayName': old});
-      expect(c!.displayName, 'Kiro viewer');
+      expect(c!.displayName, 'Mugen Pro viewer');
     });
 
     test('on a feed comment', () {
       final c = FeedComment.fromJson({'body': 'x', 'displayName': old});
-      expect(c!.displayName, 'Kiro viewer');
+      expect(c!.displayName, 'Mugen Pro viewer');
     });
 
     test('as the host of a watch party', () {
       expect(WatchParty.fromJson({'id': 1, 'hostName': old}).hostName,
-          'Kiro viewer');
+          'Mugen Pro viewer');
     });
 
     test('as a member of a watch party', () {
       expect(PartyMember.fromJson({'uid': 'u', 'displayName': old}).displayName,
-          'Kiro viewer');
+          'Mugen Pro viewer');
     });
 
     test('on a watch party message', () {
       expect(
         PartyMessage.fromJson({'id': 1, 'uid': 'u', 'displayName': old})
             .displayName,
-        'Kiro viewer',
+        'Mugen Pro viewer',
       );
     });
   });
@@ -138,7 +138,7 @@ void main() {
   group('viewerNameOf', () {
     test('no name is the default name, or what the caller shows instead', () {
       for (final Object? none in [null, '', '   ']) {
-        expect(viewerNameOf(none), 'Kiro viewer', reason: '<$none>');
+        expect(viewerNameOf(none), 'Mugen Pro viewer', reason: '<$none>');
         expect(viewerNameOf(none, whenMissing: ''), '', reason: '<$none>');
       }
     });
@@ -147,9 +147,14 @@ void main() {
         'for no name', () {
       // 'NooN viewer' is what the shared backend, and the app this one was
       // forked from, put where a name was missing.
-      for (final old in ['Suraj viewer', ' Suraj viewer ', 'NooN viewer']) {
-        expect(viewerNameOf(old), 'Kiro viewer', reason: '<$old>');
-        expect(viewerNameOf(old, whenMissing: ''), 'Kiro viewer',
+      for (final old in [
+        'Kiro viewer',
+        'Suraj viewer',
+        ' Suraj viewer ',
+        'NooN viewer',
+      ]) {
+        expect(viewerNameOf(old), 'Mugen Pro viewer', reason: '<$old>');
+        expect(viewerNameOf(old, whenMissing: ''), 'Mugen Pro viewer',
             reason: '<$old>');
       }
     });
@@ -160,7 +165,7 @@ void main() {
         'Suraj',
         'suraj viewer',
         'Suraj viewer 2',
-        'Kiro viewer',
+        'Mugen Pro viewer',
         ' padded ',
         42,
       ]) {
@@ -178,17 +183,17 @@ void main() {
     });
 
     test('the default name when it has none, never the email address', () {
-      expect(ownViewerName(null), 'Kiro viewer');
-      expect(ownViewerName(''), 'Kiro viewer');
-      expect(ownViewerName('   '), 'Kiro viewer');
-      expect(ownViewerName('aiko@example.com'), 'Kiro viewer');
+      expect(ownViewerName(null), 'Mugen Pro viewer');
+      expect(ownViewerName(''), 'Mugen Pro viewer');
+      expect(ownViewerName('   '), 'Mugen Pro viewer');
+      expect(ownViewerName('aiko@example.com'), 'Mugen Pro viewer');
     });
 
     // Saving the name dialog untouched stored the default as the account's
     // own name.
     test('the default name when it saved the old default as its own', () {
-      expect(ownViewerName('Suraj viewer'), 'Kiro viewer');
-      expect(ownViewerName(' Suraj viewer '), 'Kiro viewer');
+      expect(ownViewerName('Suraj viewer'), 'Mugen Pro viewer');
+      expect(ownViewerName(' Suraj viewer '), 'Mugen Pro viewer');
     });
   });
 
@@ -212,7 +217,7 @@ void main() {
   group('on screen', () {
     tearDown(Get.reset);
 
-    testWidgets('the rating prompt asks about Kiro', (tester) async {
+    testWidgets('the rating prompt asks about Mugen Pro', (tester) async {
       await tester.pumpWidget(
           const GetMaterialApp(home: Scaffold(body: SizedBox.shrink())));
       showFancyReviewDialog();

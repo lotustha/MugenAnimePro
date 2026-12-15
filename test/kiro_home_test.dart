@@ -334,7 +334,7 @@ void main() {
           history: [_c('Wind Breaker', CatalogueId.anikoto)]);
       expect(tester.takeException(), isNull);
 
-      expect(find.text('Kiro'), findsOneWidget);
+      expect(find.text('Mugen Pro'), findsOneWidget);
       expect(find.byType(KiroLogo), findsOneWidget);
       final order = [
         'All',

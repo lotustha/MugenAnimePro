@@ -31,7 +31,7 @@ import 'package:suraj_anime/app/modules/view-more/views/view_more_view.dart';
 import 'package:suraj_anime/app/modules/watch-party/controllers/watch_party_list_controller.dart';
 import 'package:suraj_anime/widget/ui/poster_card.dart';
 
-// Every "See all" on Kiro's home opened a listing that said "No anime found"
+// Every "See all" on Mugen Pro's home opened a listing that said "No anime found"
 // (owner's phone, release build, 2026-12-15) although the server answered
 // each one with a full page. These tests open each home See all the way a
 // person does and require the listing to show the catalogue's cards. The
@@ -349,8 +349,8 @@ void main() {
       ['/recent-added#1'],
     ),
     (
-      'Cartoon on Kiro',
-      () => rowSeeAll('Cartoon on Kiro'),
+      'Cartoon on Mugen Pro',
+      () => rowSeeAll('Cartoon on Mugen Pro'),
       ['/category/type/cartoon/#1'],
       [],
     ),
@@ -388,7 +388,7 @@ void main() {
       'which loads it', (tester) async {
     await pumpHome(tester);
     hindiApi.down = true;
-    await openSeeAll(tester, rowSeeAll('Cartoon on Kiro'));
+    await openSeeAll(tester, rowSeeAll('Cartoon on Mugen Pro'));
 
     expect(find.text('No anime found'), findsNothing);
     expect(find.text("Couldn't load this list"), findsOneWidget);

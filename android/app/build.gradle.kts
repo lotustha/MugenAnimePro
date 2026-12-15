@@ -38,9 +38,11 @@ android {
     }
 
     // Release signing: android/key.properties when it exists (gitignored,
-    // never committed, with its keystore beside it); otherwise the debug
-    // keystore, which is what Mugen Pro 1.0.0 (versionCode 1) shipped with.
-    // See the upload-key note in CLAUDE.md before changing either.
+    // never committed, with its keystore beside it). Play's upload key for
+    // com.mugenstream.pro is NooN's upload key (noonanime.jkd, SHA1
+    // 5E:BC:19:...:B7:55), checked by upload on 2026-12-15; the debug key and
+    // Kiro's key are both rejected. Without key.properties the release build
+    // falls back to the debug key: fine for a sideload, refused by Play.
     val keyPropsFile = rootProject.file("key.properties")
     signingConfigs {
         if (keyPropsFile.exists()) {

@@ -87,7 +87,7 @@ ThemeData _buildKiroPageTheme(ThemeData base) {
     ),
     textSelectionTheme: const TextSelectionThemeData(
       cursorColor: KiroTokens.primary,
-      selectionColor: Color(0x662563EB),
+      selectionColor: Color(0x663EB489),
       selectionHandleColor: KiroTokens.primary,
     ),
     iconTheme: const IconThemeData(color: KiroTokens.onSurface),
@@ -1489,7 +1489,7 @@ class KiroPosterTextClamp extends StatelessWidget {
 // ─── Text and colour constants ─────────────────────────────────────────────
 
 /// `primary` at 12%: the tint behind a selected or accented row.
-const Color kKiroPrimarySoft = Color(0x1FB4C5FF);
+const Color kKiroPrimarySoft = Color(0x1F6FDDB0);
 
 /// A row's second line: body-sm in `on-surface-variant`.
 const TextStyle kKiroRowSubtitle = TextStyle(

@@ -395,7 +395,7 @@ void main() {
           body: OfflineHeader(searchOpen: false, onSearch: () => searched++),
         ),
       ));
-      expect(find.text('Kiro'), findsOneWidget);
+      expect(find.text('Mugen Pro'), findsOneWidget);
       await tester.tap(find.bySemanticsLabel('Search downloaded titles'));
       expect(searched, 1);
     });

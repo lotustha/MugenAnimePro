@@ -1130,7 +1130,7 @@ void main() {
         // The old logo was an image asset.
         expect(inRail(find.byType(Image)), findsNothing);
         // Nothing beside it spells the name, so the mark carries it.
-        expect(inRail(find.bySemanticsLabel('Kiro')), findsOneWidget);
+        expect(inRail(find.bySemanticsLabel('Mugen Pro')), findsOneWidget);
         final railRect = tester.getRect(find.byType(NavigationRail));
         final mark = tester.getRect(inRail(find.byType(KiroMark)));
         expect(mark.center.dx, closeTo(railRect.center.dx, 0.5));
@@ -1211,7 +1211,7 @@ void main() {
         final mark = tester.getRect(inRail(find.byType(KiroMark)));
         expect(mark.bottom,
             lessThan(iconOf(tester, HomeTab.home, selected: true).top));
-        expect(inRail(find.text('Kiro')), findsNothing);
+        expect(inRail(find.text('Mugen Pro')), findsNothing);
 
         // The profile: the avatar, a button that says where it goes, under
         // the last destination and at the foot of the rail, clear of the
@@ -1263,13 +1263,13 @@ void main() {
 
         // The mark over the icons, the name beside it and read once.
         final mark = tester.getRect(inRail(find.byType(KiroMark)));
-        final name = tester.getRect(inRail(find.text('Kiro')));
+        final name = tester.getRect(inRail(find.text('Mugen Pro')));
         expect(mark.center.dx, closeTo(firstIcon.center.dx, 0.5));
         expect(mark.bottom, lessThan(firstIcon.top));
         expect(name.left, greaterThan(mark.right));
         expect(name.center.dy, closeTo(mark.center.dy, 1.5));
         expect(name.right, lessThanOrEqualTo(railRect.right));
-        expect(inRail(find.bySemanticsLabel('Kiro')), findsOneWidget);
+        expect(inRail(find.bySemanticsLabel('Mugen Pro')), findsOneWidget);
 
         // The profile at the foot: the avatar under the icons, "Settings"
         // written beside it, one button.
@@ -1457,7 +1457,7 @@ void main() {
           expect(header, findsOneWidget);
           expect(find.descendant(of: header, matching: find.byType(KiroLogo)),
               findsNothing);
-          expect(find.descendant(of: header, matching: find.text('Kiro')),
+          expect(find.descendant(of: header, matching: find.text('Mugen Pro')),
               findsNothing);
           expect(
               find.descendant(
@@ -1503,7 +1503,7 @@ void main() {
             final firstIcon = iconOf(tester, HomeTab.home, selected: true);
             final words = [
               ...railLabels(tester),
-              if (expanded) ...['Kiro', 'Settings'],
+              if (expanded) ...['Mugen Pro', 'Settings'],
             ];
             for (final l in words) {
               final label = inRail(find.text(l));
@@ -1546,7 +1546,7 @@ void main() {
       final header = find.byType(KiroHomeHeader);
       expect(find.descendant(of: header, matching: find.byType(KiroLogo)),
           findsOneWidget);
-      expect(find.descendant(of: header, matching: find.text('Kiro')),
+      expect(find.descendant(of: header, matching: find.text('Mugen Pro')),
           findsOneWidget);
     });
   });

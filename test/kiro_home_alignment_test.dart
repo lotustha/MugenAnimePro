@@ -70,7 +70,7 @@ void main() {
 
         expect(find.text('VIP'), vip ? findsOneWidget : findsNothing);
         if (vip) {
-          final name = tester.getRect(find.text('Kiro'));
+          final name = tester.getRect(find.text('Mugen Pro'));
           final badge = tester.getRect(find.byType(VipBadge));
           // The badge's own 8 dp left margin, then the pill.
           expect(badge.left, name.right);

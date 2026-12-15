@@ -9,18 +9,22 @@ import 'package:flutter/painting.dart';
 /// are in [KiroText].
 abstract final class KiroTokens {
   // ── Colours ──────────────────────────────────────────────────────────────
-  static const Color primary = Color(0xFFB4C5FF);
-  static const Color onPrimary = Color(0xFF002A78);
-  static const Color primaryContainer = Color(0xFF2563EB);
-  static const Color onPrimaryContainer = Color(0xFFEEEFFF);
-  static const Color secondary = Color(0xFFB4C5FF);
-  static const Color onSecondary = Color(0xFF182D63);
-  static const Color secondaryContainer = Color(0xFF33467E);
-  static const Color onSecondaryContainer = Color(0xFFA4B6F5);
-  static const Color tertiary = Color(0xFF7BD0FF);
-  static const Color onTertiary = Color(0xFF00354A);
-  static const Color tertiaryContainer = Color(0xFF00759F);
-  static const Color onTertiaryContainer = Color(0xFFE1F2FF);
+  // Mugen Pro: Kiro's navy surfaces, with the blue accent family replaced by
+  // mint around #3EB489. Fills of the accent ([primaryContainer]) carry DARK
+  // text ([onPrimaryContainer], 6.1:1); the light [primary] reads on the
+  // page (11.1:1 on [background]). Contrast table in CLAUDE.md.
+  static const Color primary = Color(0xFF6FDDB0);
+  static const Color onPrimary = Color(0xFF003826);
+  static const Color primaryContainer = Color(0xFF3EB489);
+  static const Color onPrimaryContainer = Color(0xFF00281A);
+  static const Color secondary = Color(0xFF6FDDB0);
+  static const Color onSecondary = Color(0xFF003826);
+  static const Color secondaryContainer = Color(0xFF1E4D3B);
+  static const Color onSecondaryContainer = Color(0xFFA6E3C8);
+  static const Color tertiary = Color(0xFF8BE3C0);
+  static const Color onTertiary = Color(0xFF003826);
+  static const Color tertiaryContainer = Color(0xFF1A7A5A);
+  static const Color onTertiaryContainer = Color(0xFFE0FFF1);
   static const Color error = Color(0xFFFFB4AB);
   static const Color onError = Color(0xFF690005);
   static const Color errorContainer = Color(0xFF93000A);
@@ -42,7 +46,7 @@ abstract final class KiroTokens {
   static const Color outlineVariant = Color(0xFF434655);
   static const Color inverseSurface = Color(0xFFDFE2EB);
   static const Color inverseOnSurface = Color(0xFF2D3137);
-  static const Color inversePrimary = Color(0xFF0053DB);
+  static const Color inversePrimary = Color(0xFF006C4C);
   static const Color shadow = Color(0xFF000000);
   static const Color scrim = Color(0xFF000000);
 
@@ -200,7 +204,9 @@ abstract final class KiroText {
 
 /// The colours of a catalogue tag -- text, fill and hairline -- so Hindi and
 /// Sub/Dub read apart at a glance: Hindi in saffron, Sub/Dub (and its SUB /
-/// DUB variants) in the tertiary blue, each on a dark tint of its own hue.
+/// DUB variants) in Kiro's sky blue, each on a dark tint of its own hue. The
+/// blue is a catalogue colour, not the accent, so it stayed when the accent
+/// went mint.
 /// Text on fill is well over 4.5:1 for both.
 class CatalogueTagColors {
   const CatalogueTagColors(this.text, this.fill, this.border);

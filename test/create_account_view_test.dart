@@ -80,7 +80,7 @@ void main() {
     expect(find.text('Create account'), findsNWidgets(2),
         reason: 'the title and the button');
     final steps = <Finder>[
-      find.text('Kiro'),
+      find.text('Mugen Pro'),
       find.text('Create account').first,
       find.text('Continue with Google'),
       find.text('or'),

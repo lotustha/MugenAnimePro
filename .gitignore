@@ -53,3 +53,4 @@ cache/manga/
 android/key.properties
 *.jks
 *.keystore
+*.jkd

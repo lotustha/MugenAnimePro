@@ -315,7 +315,7 @@ class _AdultModeRowState extends State<AdultModeRow> {
 }
 
 /// The wash behind the Settings row while it is highlighted.
-const Color kAdultModeRowHighlight = Color(0x33007AFF);
+const Color kAdultModeRowHighlight = Color(0x333EB489);
 
 // ── Adult-content banner on a title's page ──────────────────────────────────
 

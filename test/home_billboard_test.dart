@@ -555,7 +555,7 @@ void main() {
           ),
         ),
       ));
-      expect(find.text('Kiro'), findsOneWidget);
+      expect(find.text('Mugen Pro'), findsOneWidget);
       expect(headerOpacity(tester), 0);
 
       scroll.jumpTo(400);
@@ -583,12 +583,12 @@ void main() {
       final size = tester.getSize(mark);
       expect(size.width, 32);
       expect(size.height, closeTo(19.64, 0.1));
-      final name = tester.getRect(find.text('Kiro'));
+      final name = tester.getRect(find.text('Mugen Pro'));
       expect(name.left - tester.getRect(mark).right, 8);
       expect(tester.getRect(mark).center.dy, closeTo(name.center.dy, 1));
 
       // The name is read once: the mark beside it is decoration.
-      expect(find.bySemanticsLabel('Kiro'), findsOneWidget);
+      expect(find.bySemanticsLabel('Mugen Pro'), findsOneWidget);
       semantics.dispose();
     });
 
@@ -619,7 +619,7 @@ void main() {
         await pumpHeader(tester, window);
         expect(tester.takeException(), isNull);
         expect(inHeader(find.byType(KiroMark)), findsNothing);
-        expect(inHeader(find.text('Kiro')), findsNothing);
+        expect(inHeader(find.text('Mugen Pro')), findsNothing);
         expect(inHeader(find.byType(VipBadge)), findsOneWidget);
         // The badge leads the bar, where the logo was.
         final badge = tester.getRect(inHeader(find.text('VIP')));
@@ -643,7 +643,7 @@ void main() {
         await pumpHeader(tester, window);
         expect(tester.takeException(), isNull);
         final mark = tester.getRect(inHeader(find.byType(KiroMark)));
-        final name = tester.getRect(inHeader(find.text('Kiro')));
+        final name = tester.getRect(inHeader(find.text('Mugen Pro')));
         final badge = tester.getRect(inHeader(find.text('VIP')));
         expect(mark.left, 16);
         expect(name.left - mark.right, 8);

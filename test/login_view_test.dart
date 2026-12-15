@@ -68,7 +68,7 @@ void main() {
     await pumpSignIn(tester);
 
     const copy = [
-      'Kiro',
+      'Mugen Pro',
       'Welcome back',
       'Continue with Google',
       'or',
@@ -99,7 +99,7 @@ void main() {
     expect(tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
         KiroTokens.background);
     expect(tester.getSize(find.byType(KiroMark)).width, 36);
-    final name = tester.widget<Text>(find.text('Kiro')).style!;
+    final name = tester.widget<Text>(find.text('Mugen Pro')).style!;
     expect(name.fontFamily, KiroTokens.displayFont);
     expect(name.fontSize, KiroText.sectionTitle.fontSize);
     expect(tester.widget<Text>(find.text('Welcome back')).style,
@@ -548,7 +548,7 @@ void main() {
         await pumpSignIn(tester, size: size);
 
         const copy = [
-          'Kiro',
+          'Mugen Pro',
           'Welcome back',
           'Continue with Google',
           'or',

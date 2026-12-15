@@ -1,4 +1,4 @@
-"""Draw the Kiro mark into the launcher-icon, native-splash and status-bar PNGs.
+"""Draw the Mugen Pro mark (Kiro's, in mint with an M) into the launcher-icon, native-splash and status-bar PNGs.
 
     python -I tool/make_kiro_assets.py assets/logo
 
@@ -10,8 +10,8 @@ the 88 x 54 view box of docs/design/kiro-stitch/splash/code.html:
 
     sun      a half-disc of radius 28 centred on (44, 44), flat edge down
              (the SVG's two cubics are the usual approximation of that arc)
-    K        M36 44 V28 H40.5 V35.2 L47.8 28 H53.2 L44.8 36 L53.6 44 H48.1
-             L40.5 36.8 V44 H36 Z
+    M        M35 44 V28 H39.4 L44 35.6 L48.6 28 H53 V44 H48.8 V35.2
+             L45.1 41.2 H42.9 L39.2 35.2 V44 Z  (Kiro had a K here)
     horizon  a 80 x 1.5 bar at (4, 45), corner radius 0.75
 
 A mark "N px wide" is the whole 88-unit box scaled to N px. The ink does not
@@ -54,7 +54,7 @@ import sys
 
 from PIL import Image, ImageDraw
 
-BLUE = (0x00, 0x7A, 0xFF, 0xFF)
+MINT = (0x3E, 0xB4, 0x89, 0xFF)
 CHARCOAL = (0x1D, 0x1D, 0x1F, 0xFF)
 OFF_WHITE = (0xF5, 0xF5, 0xF7, 0xFF)
 CLEAR = (0, 0, 0, 0)
@@ -62,9 +62,10 @@ CLEAR = (0, 0, 0, 0)
 VIEW_BOX_WIDTH = 88.0
 SUN_CENTRE = (44.0, 44.0)
 SUN_RADIUS = 28.0
-K = [
-    (36, 44), (36, 28), (40.5, 28), (40.5, 35.2), (47.8, 28), (53.2, 28),
-    (44.8, 36), (53.6, 44), (48.1, 44), (40.5, 36.8), (40.5, 44),
+K = [  # The M of Mugen Pro (the name K is kept from Kiro's script).
+    (35, 44), (35, 28), (39.4, 28), (44, 35.6), (48.6, 28), (53, 28),
+    (53, 44), (48.8, 44), (48.8, 35.2), (45.1, 41.2), (42.9, 41.2),
+    (39.2, 35.2), (39.2, 44),
 ]
 HORIZON = (4.0, 45.0, 84.0, 46.5)
 HORIZON_RADIUS = 0.75
@@ -111,7 +112,7 @@ def draw_mark(size, mark_width, background):
     draw.chord(
         (x(cx - SUN_RADIUS), y(cy - SUN_RADIUS),
          x(cx + SUN_RADIUS), y(cy + SUN_RADIUS)),
-        180, 360, fill=BLUE,
+        180, 360, fill=MINT,
     )
     draw.polygon([(x(u), y(v)) for u, v in K], fill=CHARCOAL)
     draw.rounded_rectangle(

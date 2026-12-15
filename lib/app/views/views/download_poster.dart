@@ -136,12 +136,12 @@ class TitleTile extends StatelessWidget {
   final double fontSize;
   const TitleTile({super.key, required this.title, this.fontSize = 9});
 
-  /// Deep, muted shades that sit under the Kiro blues on the near-black
+  /// Deep, muted shades that sit under the accent on the near-black
   /// surface -- never louder than the accent itself.
   static const _palette = <Color>[
     Color(0xFF1E3A6E), // deep blue
     Color(0xFF0E4A5E), // deep cyan
-    Color(0xFF33467E), // secondary-container
+    Color(0xFF1E4D3B), // secondary-container
     Color(0xFF3B2C5E), // indigo
     Color(0xFF4A2A4A), // plum
     Color(0xFF1F4D3A), // pine

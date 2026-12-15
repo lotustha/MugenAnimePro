@@ -13,6 +13,5 @@ key.properties
 **/*.keystore
 **/*.jks
 
-# Committed on purpose (private repo) so any clone can sign a release.
-!suraj-anime.jks
-!key.properties
+# Mugen Pro never commits its signing files (Kiro did, for its own key).
+**/*.jkd

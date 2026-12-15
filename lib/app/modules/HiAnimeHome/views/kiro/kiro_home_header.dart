@@ -231,19 +231,21 @@ class _KiroLogoPainter extends CustomPainter {
         ..strokeWidth = 1.5
         ..strokeCap = StrokeCap.round,
     );
-    // The K.
+    // The M (the mark's polygon at this size).
     final k = Path()
-      ..moveTo(12.2, 14.5)
-      ..lineTo(12.2, 9.5)
-      ..lineTo(13.4, 9.5)
-      ..lineTo(13.4, 11.6)
-      ..lineTo(15.4, 9.5)
-      ..lineTo(16.9, 9.5)
-      ..lineTo(14.6, 11.9)
-      ..lineTo(17, 14.5)
-      ..lineTo(15.4, 14.5)
-      ..lineTo(13.4, 12.2)
-      ..lineTo(13.4, 14.5)
+      ..moveTo(11.188, 14.5)
+      ..lineTo(11.188, 9.5)
+      ..lineTo(12.562, 9.5)
+      ..lineTo(14, 11.875)
+      ..lineTo(15.438, 9.5)
+      ..lineTo(16.812, 9.5)
+      ..lineTo(16.812, 14.5)
+      ..lineTo(15.5, 14.5)
+      ..lineTo(15.5, 11.75)
+      ..lineTo(14.344, 13.625)
+      ..lineTo(13.656, 13.625)
+      ..lineTo(12.5, 11.75)
+      ..lineTo(12.5, 14.5)
       ..close();
     canvas.drawPath(k, Paint()..color = KiroTokens.onPrimaryContainer);
     canvas.restore();
