@@ -345,8 +345,8 @@ class MangaRail extends StatelessWidget {
 }
 
 /// Opens the reader at a saved position (continue row, history). An entry
-/// without a chapter opens the detail instead. No unlock gate: chapters are
-/// free in Suraj.
+/// without a chapter opens the detail instead. Through the chapter gate, as
+/// every chapter open is (see openMangaReader).
 void resumeMangaEntry(MangaContinueEntry e) {
   if (e.chapterId.isEmpty) {
     openMangaDetail(e.slug);

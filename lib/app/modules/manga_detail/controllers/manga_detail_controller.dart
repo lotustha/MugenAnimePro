@@ -281,14 +281,15 @@ class MangaDetailController extends GetxController {
 
   // ---- reading -------------------------------------------------------------
 
-  /// Records [ch] as this title's last-opened chapter and opens the reader;
-  /// the resume point is refreshed when the reader closes.
+  /// Opens the reader on [ch] (through the chapter gate: a free reader outside
+  /// the ad-free window is asked for a short video first) and, once it is
+  /// actually opening, records it as this title's last-opened chapter -- a
+  /// chapter turned down at the gate leaves Continue where it was. The resume
+  /// point is refreshed when the reader closes.
   Future<void> read(MangaChapter ch, {int pageIndex = 0}) async {
     final d = detail.value;
     if (d == null) return;
     final key = slug;
-    await _local.setLastChapter(key, ch.id);
-    localLastChapter.value = ch.id;
     await openMangaReader(
       chapterId: ch.id,
       title: d.title,
@@ -296,6 +297,11 @@ class MangaDetailController extends GetxController {
       slug: key,
       pageIndex: pageIndex,
       thumbnail: d.thumbnail,
+      beforeOpen: () async {
+        await _local.setLastChapter(key, ch.id);
+        localLastChapter.value = ch.id;
+      },
+      stillWanted: () => !isClosed,
     );
     if (isClosed) return;
     _loadLocalHints();

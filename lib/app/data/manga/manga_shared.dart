@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/manga/chapter_gate.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 
@@ -68,8 +71,17 @@ String? slugFromChapterId(String chapterId) {
 /// Opens the reader. [replace] swaps the current route (chapter → chapter)
 /// so chaining through a series doesn't stack a reader per chapter.
 /// Completes when the reader route is popped (the detail page refreshes its
-/// resume point then).
-Future<dynamic>? openMangaReader({
+/// resume point then), or at once with null when the chapter was not opened.
+///
+/// Every chapter opens through here, so this is where the rewarded-ad gate
+/// stands ([MangaChapterGate], the episode's rule): a free reader outside the
+/// 45-minute window is asked for a short video (or VIP) first, after the
+/// chapter's pages are known to exist. [automatic] is the reader's
+/// auto-advance, which never raises the dialog. [beforeOpen] runs only once
+/// the chapter is actually opening (records the last chapter, flushes the
+/// previous chapter's progress). [stillWanted] is false once the caller has
+/// gone (the reader that was advancing was closed).
+Future<dynamic> openMangaReader({
   required String chapterId,
   required String title,
   required String chapterTitle,
@@ -77,7 +89,10 @@ Future<dynamic>? openMangaReader({
   int? pageIndex,
   String? thumbnail,
   bool replace = false,
-}) {
+  bool automatic = false,
+  FutureOr<void> Function()? beforeOpen,
+  bool Function()? stillWanted,
+}) async {
   final args = MangaReaderContext(
     chapterId: chapterId,
     displayTitle: title,
@@ -86,13 +101,46 @@ Future<dynamic>? openMangaReader({
     pageIndex: pageIndex,
     thumbnail: thumbnail,
   ).toJson();
-  // preventDuplicates off: chapter → chapter replaces the reader route with
-  // another reader route, which GetX would otherwise drop as a duplicate.
-  return replace
-      ? Get.offNamed(Routes.READ_MANGA_PAGE,
-          arguments: args, preventDuplicates: false)
-      : Get.toNamed(Routes.READ_MANGA_PAGE, arguments: args);
+
+  Future<dynamic>? pushed;
+  Future<void> open() async {
+    await beforeOpen?.call();
+    // preventDuplicates off: chapter → chapter replaces the reader route with
+    // another reader route, which GetX would otherwise drop as a duplicate.
+    pushed = replace
+        ? Get.offNamed(Routes.READ_MANGA_PAGE,
+            arguments: args, preventDuplicates: false)
+        : Get.toNamed(Routes.READ_MANGA_PAGE, arguments: args);
+  }
+
+  final gate = MangaChapterGate.resolve();
+  if (gate == null) {
+    await open();
+    return pushed;
+  }
+  // One chapter start at a time: a second tap while the first is still at
+  // the page check, the dialog or the ad would ask for a second video.
+  if (_chapterStartInFlight) return null;
+  _chapterStartInFlight = true;
+  try {
+    await gate.start(
+      ticket: ChapterUnlockTicket(
+        chapterId: chapterId,
+        title: title,
+        chapterTitle: chapterTitle,
+        thumbnail: thumbnail,
+      ),
+      automatic: automatic,
+      open: open,
+      stillWanted: stillWanted,
+    );
+  } finally {
+    _chapterStartInFlight = false;
+  }
+  return pushed;
 }
+
+bool _chapterStartInFlight = false;
 
 /// FCM topic for a title's new-chapter alerts. Must match the server's
 /// `mangaTopicForSlug` (manga_user.php): `manga_` + the slug with `-` → `_`.

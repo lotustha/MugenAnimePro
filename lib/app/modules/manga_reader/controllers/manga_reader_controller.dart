@@ -16,6 +16,7 @@ import 'package:suraj_anime/app/data/manga/manga_api.dart';
 import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
 import 'package:suraj_anime/app/data/manga/manga_local.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
+import 'package:suraj_anime/app/data/manga/chapter_gate.dart';
 import 'package:suraj_anime/app/data/manga/manga_shared.dart';
 import 'package:suraj_anime/app/data/manga/reader_extras.dart';
 import 'package:suraj_anime/app/data/manga/reader_mode.dart';
@@ -108,6 +109,9 @@ class MangaReaderController extends GetxController {
   /// The page sources of [id]: its saved files when it is downloaded (no
   /// network call at all), else the server's page list.
   Future<List<String>> pagesOf(String id) async {
+    // Already fetched by the chapter gate before it asked for the ad.
+    final handed = ChapterPagesHandoff.take(id);
+    if (handed != null) return handed;
     final dl = _downloads;
     if (dl != null) {
       if (!dl.isReady) await dl.ready;
@@ -500,8 +504,14 @@ class MangaReaderController extends GetxController {
         loadingNext = true;
         update();
         // Brief beat so the overlay is perceivable before the route swaps.
-        Future.delayed(const Duration(milliseconds: 600), () {
-          if (!isClosed) openChapter(n);
+        Future.delayed(const Duration(milliseconds: 600), () async {
+          if (isClosed) return;
+          // An auto-advance never raises the unlock dialog: a free reader
+          // outside the ad-free window stays on the end card and taps Next.
+          await openChapter(n, automatic: true);
+          if (isClosed) return;
+          loadingNext = false;
+          update();
         });
       }
     }
@@ -635,9 +645,13 @@ class MangaReaderController extends GetxController {
 
   // ---- navigation ----------------------------------------------------------
 
-  void openChapter(MangaChapter ch) {
-    _saver?.flush();
-    openMangaReader(
+  /// Next / previous / the chapter sheet / the end card, and the
+  /// auto-advance ([automatic]). Goes through the chapter gate like every
+  /// other open; the chapter being read is never interrupted -- a window that
+  /// lapsed mid-chapter is asked about here, at the next one. Completes at
+  /// once when the chapter was not opened.
+  Future<void> openChapter(MangaChapter ch, {bool automatic = false}) async {
+    await openMangaReader(
       chapterId: ch.id,
       title: displayTitle,
       chapterTitle: ch.title,
@@ -645,6 +659,12 @@ class MangaReaderController extends GetxController {
       thumbnail: args.thumbnail ??
           ((detail?.thumbnail.isEmpty ?? true) ? null : detail!.thumbnail),
       replace: true,
+      automatic: automatic,
+      // Not awaited, as before: the save must not hold the page turn.
+      beforeOpen: () {
+        _saver?.flush();
+      },
+      stillWanted: () => !isClosed,
     );
   }
 
