@@ -10,6 +10,11 @@ const String kTestAdmobAppId = 'ca-app-pub-3940256099942544~3347511713';
 const String kTestAdmobInterstitialId = 'ca-app-pub-3940256099942544/1033173712';
 const String kTestAdmobRewardedId = 'ca-app-pub-3940256099942544/5224354917';
 
+/// Mugen Pro's own AdMob app and units (owner, 2026-12-15).
+const String kMugenAdmobAppId = 'ca-app-pub-1368455939381864~6115946233';
+const String kMugenAdmobInterstitialId = 'ca-app-pub-1368455939381864/1285079930';
+const String kMugenAdmobRewardedId = 'ca-app-pub-1368455939381864/2798683603';
+
 /// The config a first launch starts from before Firestore has answered.
 ///
 /// Kiro waits for its `appConfig` document on a first launch. Mugen Pro's
@@ -33,12 +38,12 @@ const Map<String, dynamic> kDefaultServerConfig = {
   'refererHindiAnime': 'https://animesky.top',
   'showAds': true,
   'isAdmob': true,
-  'noonMLAdmobID': kTestAdmobAppId,
-  'noonMLAdmobInterstitialID': kTestAdmobInterstitialId,
-  'noonMLAdmobRewardID': kTestAdmobRewardedId,
-  'noonAdmobAppID': kTestAdmobAppId,
-  'noonAdmobInterstitialID': kTestAdmobInterstitialId,
-  'noonAdmobRewardID': kTestAdmobRewardedId,
+  'noonMLAdmobID': kMugenAdmobAppId,
+  'noonMLAdmobInterstitialID': kMugenAdmobInterstitialId,
+  'noonMLAdmobRewardID': kMugenAdmobRewardedId,
+  'noonAdmobAppID': kMugenAdmobAppId,
+  'noonAdmobInterstitialID': kMugenAdmobInterstitialId,
+  'noonAdmobRewardID': kMugenAdmobRewardedId,
   'minSupportedVersionCode': 0,
   'secureScreen': false,
   'watchPartyEnabled': true,

@@ -17,13 +17,13 @@ void main() {
         reason: 'no forced updates in Mugen Pro');
   });
 
-  test('ads in the seed are Google test units, never a real account', () {
+  test('ads in the seed are Mugen Pro\'s own AdMob account', () {
     for (final key in [
       'noonMLAdmobID',
       'noonMLAdmobInterstitialID',
       'noonMLAdmobRewardID',
     ]) {
-      expect(kDefaultServerConfig[key], startsWith('ca-app-pub-3940256099942544'),
+      expect(kDefaultServerConfig[key], startsWith('ca-app-pub-1368455939381864'),
           reason: key);
     }
   });
