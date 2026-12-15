@@ -1,0 +1,794 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/api_service_provider.dart';
+import 'package:suraj_anime/app/data/comment_service.dart';
+import 'package:suraj_anime/app/data/offline/download_service.dart';
+import 'package:suraj_anime/app/data/rating_service.dart';
+import 'package:suraj_anime/app/data/storage_service_provider.dart';
+import 'package:suraj_anime/app/model/download_item.dart';
+import 'package:suraj_anime/app/model/episode.dart';
+import 'package:suraj_anime/app/model/full_anime_detail.dart';
+import 'package:suraj_anime/app/model/season.dart';
+import 'package:suraj_anime/app/model/small_anime_detail.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/controllers/anime_detail_controller.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/views/anime_detail_view.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_episodes.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_header.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_overview.dart';
+import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_trending.dart';
+import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart'
+    show WatchOpenIntent, watchOpenIntentOf;
+import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
+import 'package:suraj_anime/theme/kiro_tokens.dart';
+
+// The detail page of the Kiro redesign ("Kiro — Naruto Shippuden
+// (Compact)"): header card, action row, the three sections, and that none
+// of it overflows on the phones and the text sizes it has to fit.
+
+class _FakeApi extends GetxService implements ApiServiceProvider {
+  @override
+  Future<Episode?> nextReleaseDate(String? title) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeStorage extends GetxService implements LocalStorageService {
+  bool favourite = false;
+  bool subscribed = false;
+  Season? savedSeason;
+  List<Episode> watched = [];
+
+  @override
+  bool isAnimeInMyList(SmallAnimeDetail anime) => favourite;
+  @override
+  void toggleFavorite(SmallAnimeDetail anime) => favourite = !favourite;
+  @override
+  bool isNotificationSubscribed(String animeTitle) => subscribed;
+  @override
+  void addNotificationSubscriptionList(String title) => subscribed = true;
+  @override
+  void removeNotificationSubscriptionList(String title) => subscribed = false;
+  @override
+  Season? getSelectedSeason(SmallAnimeDetail a) => savedSeason;
+  @override
+  void setSelectedSeason(SmallAnimeDetail a, Season value) =>
+      savedSeason = value;
+  @override
+  List<Episode> getThisAnimeWatchedEpisodeList(SmallAnimeDetail a) => watched;
+  @override
+  void updateFavoriteAnimeDetails({required SmallAnimeDetail anime}) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeRatings extends GetxService implements RatingService {
+  RatingSummary summary =
+      const RatingSummary(average: 4.3, count: 2306, myScore: null);
+  final rated = <int>[];
+
+  @override
+  Future<RatingSummary> summaryFor(
+          {required String targetType, required String targetId}) async =>
+      summary;
+
+  @override
+  Future<RatingSummary?> rate({
+    required String targetType,
+    required String targetId,
+    required int score,
+  }) async {
+    rated.add(score);
+    return RatingSummary(average: 4.3, count: 2307, myScore: score);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final _comment = AnimeComment.fromJson({
+  'id': 1,
+  'uid': 'u1',
+  'displayName': 'Kalpana Singh',
+  'body': 'best anime',
+  'createdAt': '2026-12-14 10:00:00',
+  'targetType': 'anime',
+  'targetId': '/series/naruto',
+})!;
+
+class _FakeComments extends GetxService implements CommentService {
+  @override
+  bool get isSignedIn => true;
+
+  @override
+  Future<CommentSummary> summary(
+          {required String targetType, required String targetId}) async =>
+      CommentSummary(total: 264, latest: _comment);
+
+  @override
+  Future<List<AnimeComment>> list({
+    required String targetType,
+    required String targetId,
+    int page = 1,
+    CommentSort sort = CommentSort.latest,
+  }) async =>
+      [_comment, _comment];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeDownloads extends GetxService implements DownloadService {
+  @override
+  final items = <DownloadItem>[].obs;
+
+  @override
+  DownloadItem? itemFor(String episodeLink) {
+    final key = downloadKeyFromEpisodeLink(episodeLink);
+    return items.firstWhereOrNull((i) => i.key == key);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final _item = SmallAnimeDetail(
+  title: 'Naruto Shippuden',
+  imageUrl: '',
+  detailUrl: '/series/naruto',
+  subCount: 0,
+  source: 'hindi',
+);
+
+Anime _details(
+        {String title = 'Naruto Shippuden',
+        int synopsisWords = 40,
+        bool isAdult = false}) =>
+    Anime(
+      title: title,
+      japaneseTitle: '',
+      imageUrl: '',
+      watchUrl: '/watch/naruto',
+      ageRating: 'PG-13',
+      quality: 'HD',
+      subbedEpisodes: 0,
+      dubbedEpisodes: 0,
+      totalEpisodes: 393,
+      type: 'tv',
+      duration: '23m',
+      status: 'Finished',
+      aired: 'Feb 15, 2007',
+      premiered: 'Winter 2007',
+      malScore: 8,
+      genres: const ['Action', 'Adventure', 'Fantasy', 'Shounen'],
+      studio: 'Pierrot',
+      producers: const ['TV Tokyo', 'Aniplex'],
+      synopsis: List.filled(synopsisWords, 'word').join(' '),
+      shareCount: 0,
+      watch2getherUrl: '',
+      isAdult: isAdult,
+    );
+
+final _seasons = [
+  Season(season: '1', title: 'Kazekage Rescue', link: 'naruto-s1'),
+  Season(season: '2', title: 'Season 2', link: 'naruto-s2'),
+];
+
+List<Episode> _episodesOf(String season, int n) => [
+      for (var i = 1; i <= n; i++)
+        Episode(
+          id: i,
+          order: i,
+          title: i == 1 ? 'Homecoming' : 'Episode $i',
+          episodeLink: '/episode/naruto-shippuden-${season}x$i/',
+          isFiller: i == 3,
+        ),
+    ];
+
+class _Controller extends AnimeDetailController {
+  _Controller({this.details, this.fail = false});
+  final Anime? details;
+  bool fail;
+  int detailCalls = 0;
+  final paths = <String>[];
+
+  @override
+  Future<List<dynamic>> fetchDetails() async {
+    detailCalls++;
+    if (fail) throw StateError('offline');
+    return [
+      details ?? _details(),
+      _seasons,
+      [
+        for (var i = 0; i < 6; i++)
+          SmallAnimeDetail(
+            title: 'Rec $i',
+            imageUrl: '',
+            detailUrl: '/series/rec-$i',
+            subCount: 12,
+            dubCount: i.isEven ? 12 : 0,
+            source: i < 3 ? 'anikoto' : 'hindi',
+            type: 'tv',
+          ),
+      ],
+    ];
+  }
+
+  @override
+  Future<List<Episode>> fetchEpisodes(String path) async {
+    paths.add(path);
+    return _episodesOf(path.contains('naruto-s2') ? '2' : '1', 12);
+  }
+}
+
+late _FakeStorage _storage;
+late _FakeRatings _ratings;
+late _FakeDownloads _downloads;
+final _navigations = <List<dynamic>>[];
+var _downloadsOpened = 0;
+var _commentsOpened = 0;
+
+Future<_Controller> _pump(
+  WidgetTester t, {
+  Size size = const Size(393, 852),
+  double textScale = 1,
+  Anime? details,
+  bool fail = false,
+}) async {
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  Get.put<ApiServiceProvider>(_FakeApi());
+  _storage = _FakeStorage();
+  Get.put<LocalStorageService>(_storage);
+  _ratings = _FakeRatings();
+  Get.put<RatingService>(_ratings);
+  Get.put<CommentService>(_FakeComments());
+  _downloads = _FakeDownloads();
+  Get.put<DownloadService>(_downloads);
+  Get.routing.args = _item;
+  final c = _Controller(details: details, fail: fail);
+  Get.put<AnimeDetailController>(c);
+  await t.pumpWidget(GetMaterialApp(
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(textScale)),
+      child: child!,
+    ),
+    home: const AnimeDetailView(),
+  ));
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 300));
+  return c;
+}
+
+Future<void> _tab(WidgetTester t, DetailTab tab) async {
+  await t.tap(find.byKey(KiroDetailTabs.keyOf(tab)));
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 200));
+}
+
+/// No layout error so far; the error's whole report when there is one.
+void _expectClean(WidgetTester t, [String where = '']) {
+  final e = t.takeException();
+  expect(e, isNull,
+      reason: '$where ${e is FlutterError ? e.toStringDeep() : e}');
+}
+
+Finder _textIn(Finder of, String text) =>
+    find.descendant(of: of, matching: find.text(text));
+
+void main() {
+  setUp(() {
+    _navigations.clear();
+    _downloadsOpened = 0;
+    _commentsOpened = 0;
+    detailWatchNavigateOverride = (args) async => _navigations.add(args);
+    detailOpenDownloadsOverride = () => _downloadsOpened++;
+    detailOpenCommentsOverride = () => _commentsOpened++;
+  });
+
+  tearDown(() {
+    detailWatchNavigateOverride = null;
+    detailOpenDownloadsOverride = null;
+    detailOpenCommentsOverride = null;
+    detailOpenRelatedOverride = null;
+    detailOpenAdultSettingsOverride = null;
+    AdultMode.debugInstance = null;
+    Get.routing.args = null;
+    Get.reset();
+  });
+
+  group('adult-content banner', () {
+    late Map<String, Object?> flags;
+    late AdultMode mode;
+    var settingsOpened = 0;
+
+    setUp(() {
+      flags = {};
+      mode = AdultMode(read: (k) => flags[k], write: (k, v) => flags[k] = v);
+      AdultMode.debugInstance = mode;
+      settingsOpened = 0;
+      detailOpenAdultSettingsOverride = () => settingsOpened++;
+    });
+
+    final banner = find.byKey(AnimeDetailView.adultBannerKey);
+
+    test('isAdult is read from the details, false when missing or malformed',
+        () {
+      Anime parse(Object? raw) => Anime.fromJson({
+            'title': 't',
+            if (raw != #missing) 'isAdult': raw,
+          });
+      expect(parse(true).isAdult, isTrue);
+      expect(parse(1).isAdult, isTrue);
+      expect(parse('true').isAdult, isTrue);
+      expect(parse(#missing).isAdult, isFalse);
+      expect(parse(false).isAdult, isFalse);
+      expect(parse(null).isAdult, isFalse);
+      expect(parse('yes please').isAdult, isFalse);
+      expect(parse(const {'a': 1}).isAdult, isFalse);
+      expect(Anime.fromJson(parse(true).toJson()).isAdult, isTrue);
+    });
+
+    testWidgets('hidden for a title that is not adult', (t) async {
+      await _pump(t);
+      expect(banner, findsNothing);
+      expect(find.text(kAdultBannerTitle), findsNothing);
+    });
+
+    testWidgets('shown under the header, above the tabs, for an adult title',
+        (t) async {
+      await _pump(t, details: _details(isAdult: true));
+      _expectClean(t);
+      expect(banner, findsOneWidget);
+      expect(find.text(kAdultBannerTitle), findsOneWidget);
+      final rect = t.getRect(banner);
+      expect(rect.height, greaterThanOrEqualTo(44));
+      expect(rect.bottom,
+          lessThanOrEqualTo(t.getRect(find.byType(KiroDetailTabs)).top));
+      expect(rect.top,
+          greaterThanOrEqualTo(t.getRect(find.byType(KiroDetailSummary)).bottom));
+    });
+
+    testWidgets('the subline follows 18+ mode, live', (t) async {
+      await _pump(t, details: _details(isAdult: true));
+      expect(find.text(kAdultBannerOffLine), findsOneWidget);
+      expect(find.text(kAdultBannerOnLine), findsNothing);
+
+      mode.setEnabled(true);
+      await t.pump();
+      expect(find.text(kAdultBannerOnLine), findsOneWidget);
+      expect(find.text(kAdultBannerOffLine), findsNothing);
+    });
+
+    testWidgets('a tap opens Settings at the 18+ switch', (t) async {
+      await _pump(t, details: _details(isAdult: true));
+      await t.tap(banner);
+      await t.pump();
+      expect(settingsOpened, 1);
+    });
+
+    testWidgets('large text: the banner does not overflow', (t) async {
+      await _pump(t, details: _details(isAdult: true), textScale: 2);
+      _expectClean(t);
+      expect(banner, findsOneWidget);
+    });
+  });
+
+  group('pure helpers', () {
+    test('play label: Play / Resume, season when there are seasons', () {
+      final ep = Episode(order: 5, episodeLink: '/e/5');
+      expect(detailPlayLabel(target: null, resume: false), 'Play');
+      expect(detailPlayLabel(target: ep, resume: false, season: '1'),
+          'Play S1 · Ep 5');
+      expect(detailPlayLabel(target: ep, resume: true, season: '2'),
+          'Resume S2 · Ep 5');
+      expect(detailPlayLabel(target: ep, resume: false), 'Play Ep 5');
+    });
+
+    test('visible episodes: jump, sort, filler', () {
+      final all = _episodesOf('1', 12);
+      List<int?> orders(List<Episode> l) => [for (final e in l) e.order];
+      expect(
+          orders(detailVisibleEpisodes(all,
+                  query: '', ascending: true, showFiller: true))
+              .take(3),
+          [1, 2, 3]);
+      expect(
+          orders(detailVisibleEpisodes(all,
+                  query: '', ascending: false, showFiller: true))
+              .first,
+          12);
+      expect(
+          orders(detailVisibleEpisodes(all,
+              query: '', ascending: true, showFiller: false)),
+          isNot(contains(3)));
+      expect(
+          orders(detailVisibleEpisodes(all,
+              query: '1', ascending: true, showFiller: true)),
+          [1, 10, 11, 12]);
+    });
+
+    test('season heading', () {
+      expect(detailSeasonHeading(_seasons[0], 0), 'Season 1 · Kazekage Rescue');
+      expect(detailSeasonHeading(_seasons[1], 1), 'Season 2');
+      expect(detailSeasonHeading(Season(), 2), 'Season 3');
+    });
+
+    test('header meta: seasons and eps; the type for a single season', () {
+      expect(detailHeaderMeta(_details(), seasonCount: 22),
+          '22 Seasons · 393 eps');
+      expect(detailHeaderMeta(_details(), seasonCount: 1), 'TV · 393 eps');
+    });
+
+    test('episode title and line', () {
+      final eps = _episodesOf('1', 3);
+      expect(
+          detailEpisodeTitle(eps[0], showTitle: 'Naruto'), 'Ep 1 · Homecoming');
+      expect(detailEpisodeTitle(eps[1], showTitle: 'Naruto'), 'Ep 2');
+      expect(
+          detailEpisodeLine(eps[2],
+              duration: '23m', languages: 'Hindi', watched: true),
+          '23m · Hindi · Filler · Watched');
+    });
+
+    test('the watch page reads a download intent only with an episode', () {
+      expect(watchOpenIntentOf(['a', 'b', '/e/1', WatchOpenIntent.download]),
+          WatchOpenIntent.download);
+      expect(watchOpenIntentOf(['a', 'b', '/e/1', 42]), isNull);
+      expect(
+          watchOpenIntentOf(['a', 'b', '', WatchOpenIntent.download]), isNull);
+      expect(watchOpenIntentOf(['a', 'b']), isNull);
+      expect(watchOpenIntentOf(null), isNull);
+    });
+  });
+
+  group('header', () {
+    testWidgets('sticky top bar: 61 tall, back, search and the bell',
+        (t) async {
+      final c = await _pump(t);
+      final bar = t.getRect(find.byType(KiroDetailTopBar));
+      expect(bar.top, 0);
+      expect(bar.height, KiroDetailTopBar.height);
+      final semantics = t.ensureSemantics();
+      expect(find.bySemanticsLabel('Go back'), findsOneWidget);
+      expect(find.bySemanticsLabel('Search anime and manga'), findsOneWidget);
+      expect(find.bySemanticsLabel('Episode notifications'), findsOneWidget);
+      await t.tap(find.bySemanticsLabel('Episode notifications'));
+      await t.pump();
+      expect(c.isNotificationSubscribed.value, isTrue);
+      expect(find.byIcon(Icons.notifications_active), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets(
+        'split card: 5/12 poster at 3:4 with HINDI, meta, title, '
+        'genres and the rating chip', (t) async {
+      await _pump(t);
+      final poster = t.getRect(find.byKey(KiroDetailSummary.posterKey));
+      // 393 less two 16 margins, the 12-column grid with 12 gaps.
+      const inner = 393 - 32.0;
+      const col = (inner - 11 * 12) / 12;
+      expect(poster.left, 16);
+      expect(poster.width, closeTo(5 * col + 4 * 12, 0.01));
+      expect(poster.height, closeTo(poster.width * 4 / 3, 0.01));
+      expect(_textIn(find.byKey(KiroDetailSummary.posterKey), 'HINDI'),
+          findsOneWidget);
+
+      expect(find.text('2 Seasons · 393 eps'), findsOneWidget);
+      final title = t.widget<Text>(find.descendant(
+          of: find.byType(KiroDetailSummary),
+          matching: find.text('Naruto Shippuden')));
+      expect(title.style, KiroText.headlineLg);
+      expect(t.getRect(find.text('Naruto Shippuden')).left,
+          closeTo(poster.right + 12, 0.01));
+      expect(find.textContaining('Action · Adventure'), findsOneWidget);
+      final chip = find.byType(KiroRatingChip);
+      expect(_textIn(chip, '4.3'), findsOneWidget);
+      expect(_textIn(chip, '(2,306)'), findsOneWidget);
+      // The chip sits at the bottom of the column, level with the poster.
+      expect(t.getRect(chip).bottom, closeTo(poster.bottom, 0.01));
+    });
+
+    testWidgets(
+        'while the details load: Play spins, the synopsis is a '
+        'skeleton', (t) async {
+      t.view.physicalSize = const Size(393, 852);
+      final c = await _pump(t);
+      c.isLoadingDetails.value = true;
+      await t.pump();
+      expect(find.byKey(const ValueKey('detail-synopsis-skeleton')),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byKey(KiroDetailActions.playKey),
+              matching: find.byType(CircularProgressIndicator)),
+          findsOneWidget);
+      await t.tap(find.byKey(KiroDetailActions.playKey));
+      expect(_navigations, isEmpty);
+    });
+
+    testWidgets('a failed load: an error card, and Retry loads again',
+        (t) async {
+      final c = await _pump(t, fail: true);
+      expect(find.text("Couldn't load this title"), findsOneWidget);
+      c.fail = false;
+      await t.tap(find.text('Retry'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(c.detailCalls, 2);
+      expect(find.text("Couldn't load this title"), findsNothing);
+      // AppNotice's timer.
+      await t.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('action row', () {
+    testWidgets('Play S1 · Ep 1 starts that episode', (t) async {
+      await _pump(t);
+      expect(_textIn(find.byKey(KiroDetailActions.playKey), 'Play S1 · Ep 1'),
+          findsOneWidget);
+      final play = t.getRect(find.byKey(KiroDetailActions.playKey));
+      expect(play.height, greaterThanOrEqualTo(44));
+      await t.tap(find.byKey(KiroDetailActions.playKey));
+      await t.pump();
+      expect(_navigations.single[2], '/episode/naruto-shippuden-1x1/');
+      expect(_navigations.single.length, 3);
+    });
+
+    testWidgets('Resume at the season\'s last watched episode', (t) async {
+      final c = await _pump(t);
+      _storage.watched = [
+        Episode(order: 5, episodeLink: '/episode/naruto-shippuden-1x5/'),
+      ];
+      c.refreshWatched();
+      await t.pump();
+      expect(find.text('Resume S1 · Ep 5'), findsOneWidget);
+    });
+
+    testWidgets('List toggles Saved; download opens the Episodes tab',
+        (t) async {
+      final c = await _pump(t);
+      await t.tap(find.byKey(KiroDetailActions.listKey));
+      await t.pump();
+      expect(_textIn(find.byKey(KiroDetailActions.listKey), 'Saved'),
+          findsOneWidget);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      await t.tap(find.byKey(KiroDetailActions.downloadKey));
+      await t.pump();
+      expect(c.selectedTab.value, DetailTab.episodes);
+      expect(t.getSize(find.byKey(KiroDetailActions.downloadKey)),
+          const Size(44, 44));
+      await t.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('sections', () {
+    testWidgets(
+        'the selected tab is the inverse-surface pill; each tab '
+        'shows its own section', (t) async {
+      await _pump(t);
+      expect(find.text('Synopsis'), findsOneWidget);
+      expect(find.text('Reviews (264)'), findsOneWidget);
+      for (final tab in DetailTab.values) {
+        expect(t.getSize(find.byKey(KiroDetailTabs.keyOf(tab))).height,
+            greaterThanOrEqualTo(44));
+      }
+
+      await _tab(t, DetailTab.episodes);
+      expect(find.text('Synopsis'), findsNothing);
+      expect(find.text('Season 1 · Kazekage Rescue'), findsOneWidget);
+      expect(find.text('12 EPS'), findsOneWidget);
+      final pill = find.descendant(
+          of: find.byKey(KiroDetailTabs.keyOf(DetailTab.episodes)),
+          matching: find.byType(AnimatedContainer));
+      final deco =
+          t.widget<AnimatedContainer>(pill).decoration as BoxDecoration;
+      expect(deco.color, KiroTokens.inverseSurface);
+
+      await _tab(t, DetailTab.reviews);
+      expect(find.text('4.3 / 5'), findsOneWidget);
+      expect(find.text('Based on 2,306 ratings'), findsOneWidget);
+      expect(find.text('264 COMMENTS'), findsOneWidget);
+      expect(find.text('best anime'), findsNWidgets(2));
+
+      await _tab(t, DetailTab.overview);
+      expect(find.text('Synopsis'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Overview: rate card stars rate; preview opens comments; '
+        'More like this is a 3-column grid with See all', (t) async {
+      final c = await _pump(t);
+      expect(find.text('Rate this series'), findsOneWidget);
+      expect(find.text('Kalpana Singh'), findsOneWidget);
+      await t.tap(find.byKey(KiroRateCard.starKey(4)));
+      await t.pump();
+      expect(_ratings.rated, [4]);
+      expect(c.rating.value.myScore, 4);
+      expect(find.byIcon(Icons.star), findsWidgets);
+
+      await t
+          .ensureVisible(find.byKey(const ValueKey('detail-comment-preview')));
+      await t.tap(find.byKey(const ValueKey('detail-comment-preview')));
+      expect(_commentsOpened, 1);
+
+      await t.scrollUntilVisible(find.text('More like this'), 200);
+      expect(find.byType(KiroPosterTile), findsNWidgets(3));
+      final tiles = find.byType(KiroPosterTile);
+      expect(t.getRect(tiles.at(0)).top, t.getRect(tiles.at(2)).top);
+      expect(find.text('DUB'), findsNWidgets(2));
+      await t.tap(find.byKey(const ValueKey('seeAll:More like this')));
+      await t.pump();
+      expect(
+          find.byType(KiroPosterTile, skipOffstage: false), findsNWidgets(6));
+    });
+
+    testWidgets('Episodes: rows play, the next one is lit, download icons',
+        (t) async {
+      final c = await _pump(t);
+      await _tab(t, DetailTab.episodes);
+      final rows = find.byType(KiroEpisodeRow);
+      expect(rows, findsWidgets);
+      final first = t.widget<KiroEpisodeRow>(rows.first);
+      expect(first.title, 'Ep 1 · Homecoming');
+      expect(first.line, '23m · Hindi');
+      expect(first.current, isTrue);
+      expect(t.widget<KiroEpisodeRow>(rows.at(1)).current, isFalse);
+
+      await t.tap(find.text('Ep 2'));
+      await t.pump();
+      expect(_navigations.last[2], '/episode/naruto-shippuden-1x2/');
+      expect(_navigations.last.length, 3);
+
+      // Not on the device: the watch page opens that episode and downloads.
+      await t.tap(find.byKey(KiroEpisodeRow.downloadKeyOf('Ep 2')));
+      await t.pump();
+      expect(_navigations.last[2], '/episode/naruto-shippuden-1x2/');
+      expect(_navigations.last[3], WatchOpenIntent.download);
+      final hit = t.getSize(find.byKey(KiroEpisodeRow.downloadKeyOf('Ep 2')));
+      expect(hit.width, greaterThanOrEqualTo(44));
+      expect(hit.height, greaterThanOrEqualTo(44));
+
+      // Downloaded: the icon says so and opens Downloads.
+      _downloads.items.add(DownloadItem(
+        key: downloadKeyFromEpisodeLink('/episode/naruto-shippuden-1x2/'),
+        animeTitle: 'Naruto Shippuden',
+        animeDetailUrl: '/series/naruto',
+        posterUrl: '',
+        episodeTitle: 'Episode 2',
+        episodeLink: '/episode/naruto-shippuden-1x2/',
+        season: 1,
+        episodeNumber: 2,
+        resolution: '720p',
+        audioName: '',
+        audioLang: '',
+        totalBytes: 0,
+        videoSegmentCount: 0,
+        audioSegmentCount: 0,
+        status: DownloadStatus.done,
+        createdAt: DateTime(2026),
+      ));
+      await t.pump();
+      expect(find.byIcon(Icons.download_done), findsOneWidget);
+      final before = _navigations.length;
+      await t.tap(find.byKey(KiroEpisodeRow.downloadKeyOf('Ep 2')));
+      expect(_downloadsOpened, 1);
+      expect(_navigations.length, before);
+      expect(c.episodeList.length, 12);
+    });
+
+    testWidgets('Episodes: jump, sort, fillers and the season picker',
+        (t) async {
+      final c = await _pump(t);
+      await _tab(t, DetailTab.episodes);
+      await t.enterText(find.byKey(KiroEpisodeTools.fieldKey), '11');
+      await t.pump();
+      expect(find.byType(KiroEpisodeRow), findsOneWidget);
+      await t.enterText(find.byKey(KiroEpisodeTools.fieldKey), '');
+      await t.pump();
+
+      await t.tap(find.byKey(KiroEpisodeTools.sortKey));
+      await t.pump();
+      expect(t.widget<KiroEpisodeRow>(find.byType(KiroEpisodeRow).first).title,
+          'Ep 12');
+
+      await t.tap(find.byKey(KiroEpisodeTools.fillerKey));
+      await t.pump();
+      expect(c.visibleEpisodes.map((e) => e.order), isNot(contains(3)));
+
+      await t.tap(find.byKey(KiroSeasonHeader.pickKey));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tap(find.text('Season 2').last);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(c.paths.last, contains('naruto-s2'));
+      expect(_storage.savedSeason, same(_seasons[1]));
+      expect(find.text('Season 2'), findsOneWidget);
+      await t.tap(find.byKey(KiroDetailActions.playKey));
+      await t.pump();
+      expect(_navigations.last[2], '/episode/naruto-shippuden-2x1/');
+    });
+
+    testWidgets('Reviews: Open comments opens the thread', (t) async {
+      await _pump(t);
+      await _tab(t, DetailTab.reviews);
+      await t.tap(find.byKey(const ValueKey('detail-open-comments')));
+      expect(_commentsOpened, 1);
+    });
+  });
+
+  group('fits', () {
+    const sizes = {
+      '360x800': Size(360, 800),
+      '393x852': Size(393, 852),
+      'landscape 915x412': Size(915, 412),
+    };
+    for (final MapEntry(key: name, value: size) in sizes.entries) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('$name at $scale: no overflow in any section', (t) async {
+          final reported = <FlutterErrorDetails>[];
+          final previous = FlutterError.onError;
+          FlutterError.onError = reported.add;
+          addTearDown(() => FlutterError.onError = previous);
+          final c = await _pump(t,
+              size: size,
+              textScale: scale,
+              details: _details(
+                  title: 'That Time I Got Reincarnated as a Slime: The '
+                      'Scarlet Bond of Tempest',
+                  synopsisWords: 200));
+          _expectClean(t);
+          for (final tab in DetailTab.values) {
+            c.selectTab(tab);
+            await t.pump();
+            final sc = c.scrollController;
+            sc.jumpTo(sc.position.maxScrollExtent);
+            await t.pump();
+            _expectClean(t, '$tab');
+            sc.jumpTo(0);
+            await t.pump();
+          }
+          FlutterError.onError = previous;
+          expect(reported.map((d) => d.toString()).toList(), isEmpty);
+          // Landscape keeps the mock's 448 column, centred.
+          final poster = t.getRect(find.byKey(KiroDetailSummary.posterKey));
+          expect(
+              poster.left, size.width > 448 ? (size.width - 448) / 2 + 16 : 16);
+        });
+      }
+    }
+  });
+
+  testWidgets('semantics: the design\'s labels', (t) async {
+    final handle = t.ensureSemantics();
+    await _pump(t);
+    for (final label in [
+      'Download episodes for offline viewing',
+      'Rate 1 star',
+      'Rate 5 stars',
+      'Add Naruto Shippuden to My List',
+    ]) {
+      expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+    }
+    expect(
+        t.getSemantics(find.byKey(KiroDetailTabs.keyOf(DetailTab.overview))),
+        isSemantics(isSelected: true, isButton: true));
+    handle.dispose();
+  });
+
+  testWidgets('More like this opens the tapped title', (t) async {
+    final opened = <SmallAnimeDetail>[];
+    detailOpenRelatedOverride = opened.add;
+    await _pump(t);
+    await t.scrollUntilVisible(find.text('Rec 0'), 200);
+    await t.tap(find.text('Rec 0'));
+    expect(opened.single.title, 'Rec 0');
+    expect(trendingBadge(opened.single), 'DUB');
+  });
+}

@@ -1,0 +1,182 @@
+import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/manga/manga_models.dart';
+import 'package:suraj_anime/app/routes/app_pages.dart';
+
+// ---- reader route arguments ----------------------------------------------
+
+/// What the reader route receives as `Get.arguments`: enough context to
+/// render the top bar, resume, and re-derive next/prev. Travels as the object
+/// itself or as its JSON map ([toJson] / [MangaReaderContext.from]).
+class MangaReaderContext {
+  /// The chapter to open (`<slug>/<chapter-slug>`).
+  final String chapterId;
+  final String displayTitle;
+  final String chapterTitle;
+  final String? slug;
+
+  /// 0-based page index to resume at; null = start (or the local hint).
+  final int? pageIndex;
+  final String? thumbnail;
+
+  const MangaReaderContext({
+    required this.chapterId,
+    required this.displayTitle,
+    this.chapterTitle = '',
+    this.slug,
+    this.pageIndex,
+    this.thumbnail,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'chapterId': chapterId,
+        'title': displayTitle,
+        'chapter': chapterTitle,
+        'slug': slug,
+        if (pageIndex != null && pageIndex! > 0) 'pageIndex': pageIndex,
+        if (thumbnail != null && thumbnail!.isNotEmpty) 'thumbnail': thumbnail,
+      };
+
+  /// Accepts a [MangaReaderContext], its JSON map, or null / anything else
+  /// (a context with no chapter, which the reader treats as an error state).
+  static MangaReaderContext from(Object? args) {
+    if (args is MangaReaderContext) return args;
+    if (args is Map) {
+      final page = args['pageIndex'];
+      final slug = args['slug']?.toString();
+      final thumb = args['thumbnail']?.toString();
+      return MangaReaderContext(
+        chapterId: (args['chapterId'] ?? '').toString(),
+        displayTitle: (args['title'] ?? 'Reader').toString(),
+        chapterTitle: (args['chapter'] ?? '').toString(),
+        slug: slug == null || slug.isEmpty ? null : slug,
+        pageIndex: page is int ? page : int.tryParse('${page ?? ''}'),
+        thumbnail: thumb == null || thumb.isEmpty ? null : thumb,
+      );
+    }
+    return const MangaReaderContext(chapterId: '', displayTitle: 'Reader');
+  }
+}
+
+/// The title slug inside a chapter id (`<slug>/<chapter-slug>` → `<slug>`),
+/// so a reader opened without a slug can still find its chapter list. Null
+/// for any other id shape.
+String? slugFromChapterId(String chapterId) {
+  final i = chapterId.indexOf('/');
+  return i > 0 && i < chapterId.length - 1 ? chapterId.substring(0, i) : null;
+}
+
+/// Opens the reader. [replace] swaps the current route (chapter → chapter)
+/// so chaining through a series doesn't stack a reader per chapter.
+/// Completes when the reader route is popped (the detail page refreshes its
+/// resume point then).
+Future<dynamic>? openMangaReader({
+  required String chapterId,
+  required String title,
+  required String chapterTitle,
+  String? slug,
+  int? pageIndex,
+  String? thumbnail,
+  bool replace = false,
+}) {
+  final args = MangaReaderContext(
+    chapterId: chapterId,
+    displayTitle: title,
+    chapterTitle: chapterTitle,
+    slug: slug ?? slugFromChapterId(chapterId),
+    pageIndex: pageIndex,
+    thumbnail: thumbnail,
+  ).toJson();
+  // preventDuplicates off: chapter → chapter replaces the reader route with
+  // another reader route, which GetX would otherwise drop as a duplicate.
+  return replace
+      ? Get.offNamed(Routes.READ_MANGA_PAGE,
+          arguments: args, preventDuplicates: false)
+      : Get.toNamed(Routes.READ_MANGA_PAGE, arguments: args);
+}
+
+/// FCM topic for a title's new-chapter alerts. Must match the server's
+/// `mangaTopicForSlug` (manga_user.php): `manga_` + the slug with `-` → `_`.
+String mangaTopicForSlug(String slug) => 'manga_${slug.replaceAll('-', '_')}';
+
+// ---- chapter ordering ----------------------------------------------------
+
+/// Chapter number from a title like "Chapter 12.5".
+double? chapterNumberFromTitle(String title) {
+  final m = RegExp(r'(\d+(\.\d+)?)').firstMatch(title);
+  return m == null ? null : double.tryParse(m.group(0)!);
+}
+
+double? chapterNumberOf(MangaChapter c) =>
+    c.number ?? chapterNumberFromTitle(c.title);
+
+/// Chapters oldest → newest. Upstream order isn't guaranteed, so sort by the
+/// chapter number; unnumbered extras go last, keeping their upstream order.
+List<MangaChapter> orderedChapters(List<MangaChapter> chapters) {
+  final indexed = [
+    for (var i = 0; i < chapters.length; i++)
+      (i: i, c: chapters[i], n: chapterNumberOf(chapters[i])),
+  ]..sort((a, b) {
+      final x = a.n, y = b.n;
+      if (x != null && y != null && x != y) return x.compareTo(y);
+      if (x == null && y != null) return 1;
+      if (x != null && y == null) return -1;
+      return a.i.compareTo(b.i);
+    });
+  return [for (final e in indexed) e.c];
+}
+
+/// The chapter after [currentChapterId] by number (not array position, which
+/// may run either direction upstream). Null at the end or when unknown.
+MangaChapter? nextChapter(List<MangaChapter> chapters, String currentChapterId) =>
+    _neighbour(chapters, currentChapterId, forward: true);
+
+/// The chapter before [currentChapterId] by number.
+MangaChapter? prevChapter(List<MangaChapter> chapters, String currentChapterId) =>
+    _neighbour(chapters, currentChapterId, forward: false);
+
+MangaChapter? _neighbour(List<MangaChapter> chapters, String id,
+    {required bool forward}) {
+  final cur = chapters.where((c) => c.id == id).firstOrNull;
+  if (cur == null) return null;
+  final curNum = chapterNumberOf(cur);
+  if (curNum == null) return null;
+  MangaChapter? best;
+  double? bestNum;
+  for (final c in chapters) {
+    final n = chapterNumberOf(c);
+    if (n == null || c.id == id) continue;
+    if (forward ? n <= curNum : n >= curNum) continue;
+    if (bestNum == null || (forward ? n < bestNum : n > bestNum)) {
+      best = c;
+      bestNum = n;
+    }
+  }
+  return best;
+}
+
+/// "12" / "115.6" — drops the ".0" a float number would otherwise carry.
+String? chapterNumLabel(MangaChapter c) {
+  final n = c.number;
+  if (n == null) return null;
+  return n == n.truncateToDouble() ? '${n.toInt()}' : '$n';
+}
+
+/// "Ch 12" for buttons; falls back to the full title.
+String chapterShortLabel(MangaChapter c) {
+  final n = chapterNumLabel(c);
+  return n == null ? c.title : 'Ch $n';
+}
+
+/// "Manhwa" from "manhwa"; "One-shot" from "one-shot".
+String titleCaseWord(String s) =>
+    s.isEmpty ? s : s[0].toUpperCase() + s.substring(1).toLowerCase();
+
+/// Label for a readlist status value.
+String readStatusLabel(String s) => switch (s) {
+      'reading' => 'Reading',
+      'plan_to_read' => 'Plan to read',
+      'completed' => 'Completed',
+      'on_hold' => 'On hold',
+      'dropped' => 'Dropped',
+      _ => s,
+    };

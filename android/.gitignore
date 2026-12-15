@@ -12,3 +12,7 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Committed on purpose (private repo) so any clone can sign a release.
+!suraj-anime.jks
+!key.properties

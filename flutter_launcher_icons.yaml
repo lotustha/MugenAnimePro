@@ -1,0 +1,26 @@
+# The launcher icon, written by `dart run flutter_launcher_icons`.
+# This file is the only launcher-icon config: the tool reads it before it
+# looks in pubspec.yaml. Both images are drawn by tool/make_kiro_assets.py.
+flutter_launcher_icons:
+  image_path: "assets/logo/kiro_icon.png"
+
+  # The name AndroidManifest.xml (android:icon) uses. Being adaptive, this icon
+  # must never be a notification's small icon (a filled shape on Android 8.1+,
+  # a SystemUI crash on 8.0): that one is drawable/ic_stat_kiro, drawn by the
+  # same script.
+  android: "ic_launcher"
+  min_sdk_android: 23
+  adaptive_icon_background: "#1D1D1F"
+  adaptive_icon_foreground: "assets/logo/kiro_icon_foreground.png"
+  # The foreground image already keeps the mark inside the safe zone, so the
+  # tool's default 16% inset would only shrink it.
+  adaptive_icon_foreground_inset: 0
+
+  ios: true
+  remove_alpha_ios: true
+
+  web:
+    generate: true
+    image_path: "assets/logo/kiro_icon.png"
+    background_color: "#1D1D1F"
+    theme_color: "#1D1D1F"

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Kiro accent: tints the notification small icon. -->
+    <color name="kiro_accent">#007AFF</color>
+	<color name="ic_launcher_background">#1D1D1F</color>
+</resources>

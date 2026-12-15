@@ -1,0 +1,578 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/recommendation_service.dart';
+import 'package:suraj_anime/app/data/api_service_provider.dart';
+import 'package:suraj_anime/app/model/episode.dart';
+import 'package:suraj_anime/app/model/full_anime_detail.dart';
+import 'package:suraj_anime/app/model/season.dart';
+import 'package:suraj_anime/app/model/small_anime_detail.dart';
+import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/crash_reporting.dart';
+
+import '../../../data/storage_service_provider.dart';
+import 'package:suraj_anime/app/views/views/app_notice.dart';
+import 'package:suraj_anime/app/data/sources/catalogue.dart';
+import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
+import 'package:suraj_anime/app/data/sources/related_mix.dart';
+import 'package:suraj_anime/app/data/comment_service.dart';
+import 'package:suraj_anime/app/data/offline/offline_mode_service.dart';
+import 'package:suraj_anime/app/data/rating_service.dart';
+import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart'
+    show resumeTargetIn, watchedKeysOf, isEpisodeWatched;
+import 'package:suraj_anime/app/views/views/rating_controls.dart'
+    show applyOptimisticVote, ratingTargetId;
+
+/// The three sections of the detail page, in the segmented control's order.
+enum DetailTab { overview, episodes, reviews }
+
+/// "Play S1 · Ep 1" / "Resume S2 · Ep 5" for the action row: what the Play
+/// button will start. [season] is left out for a title without seasons
+/// (Sub/Dub lists its episodes directly); plain "Play" until the episodes
+/// are known.
+String detailPlayLabel(
+    {Episode? target, required bool resume, String? season}) {
+  if (target == null || target.order == null) return 'Play';
+  final s = (season ?? '').trim();
+  return '${resume ? 'Resume' : 'Play'} '
+      '${s.isEmpty ? '' : 'S$s · '}Ep ${target.order}';
+}
+
+/// The Episodes tab's rows: [all] in the catalogue's order, ascending or not,
+/// fillers dropped when [showFiller] is off, and narrowed to episode numbers
+/// containing [query] (the jump field), as the watch page's list filters.
+List<Episode> detailVisibleEpisodes(
+  List<Episode> all, {
+  required String query,
+  required bool ascending,
+  required bool showFiller,
+}) {
+  final q = query.trim();
+  final list = [
+    for (final ep in all)
+      if ((showFiller || !ep.isFiller) &&
+          (q.isEmpty || '${ep.order ?? ''}'.contains(q)))
+        ep,
+  ];
+  list.sort((a, b) => ascending
+      ? (a.order ?? 0).compareTo(b.order ?? 0)
+      : (b.order ?? 0).compareTo(a.order ?? 0));
+  return list;
+}
+
+/// "Season 1 · Kazekage Rescue" for a season row: its number and, when the
+/// catalogue gave it one, its name. A name that already says "Season ..."
+/// is shown as it is.
+String detailSeasonHeading(Season season, int index) {
+  final number = (season.season ?? '').trim().isEmpty
+      ? '${index + 1}'
+      : season.season!.trim();
+  final name = (season.title ?? '').trim();
+  if (name.isEmpty) return 'Season $number';
+  if (name.toLowerCase().startsWith('season')) return name;
+  return 'Season $number · $name';
+}
+
+class AnimeDetailController extends GetxController {
+  late Rx<SmallAnimeDetail> anime;
+  final ApiServiceProvider apiServiceProvider = Get.find<ApiServiceProvider>();
+  late ScrollController scrollController;
+  RxList<Episode> episodeList = <Episode>[].obs;
+  Rx<bool> isLoadingDetails = true.obs;
+  RxList<Anime> favoriteList = <Anime>[].obs;
+  RxList<Season> seasonList = <Season>[].obs;
+  RxList<SmallAnimeDetail> recommendedList = <SmallAnimeDetail>[].obs;
+  RxBool isFavorite = false.obs;
+  late Rx<Anime> animeDetails;
+  bool _openedWithoutArguments = false;
+  RxList<SmallAnimeDetail> moreLikeThis = <SmallAnimeDetail>[].obs;
+  RxBool moreLikeThisLoading = false.obs;
+  Rx<Episode> nextReleaseEpisodeDate = Episode().obs;
+  final LocalStorageService localStorageService =
+      Get.find<LocalStorageService>();
+  Rx<bool> isNotificationSubscribed = false.obs;
+
+  // ── Page state ─────────────────────────────────────────────────────────────
+
+  /// The segmented control's section.
+  final selectedTab = DetailTab.overview.obs;
+
+  /// The detail load failed: the page offers Retry in place of what it
+  /// could not show.
+  final loadFailed = false.obs;
+
+  // ── Episodes (the Episodes tab and the Play label) ─────────────────────────
+
+  final selectedSeason = Rxn<Season>();
+  final episodesLoading = false.obs;
+  final episodesFailed = false.obs;
+  final episodeQuery = ''.obs;
+  final episodesAscending = true.obs;
+  final showFiller = true.obs;
+
+  /// The paths of this title's episodes stored as watched.
+  final watchedKeys = <String>{}.obs;
+
+  /// Identifies the newest episode load; an older one that answers late is
+  /// dropped (the viewer switched season meanwhile).
+  int _episodeLoad = 0;
+
+  // ── Rating and comments (header chip, Overview card, Reviews tab) ──────────
+
+  final rating = const RatingSummary.empty().obs;
+  final ratingSubmitting = false.obs;
+  final commentSummary = const CommentSummary().obs;
+  final commentsLoading = true.obs;
+  final comments = <AnimeComment>[].obs;
+  final commentListLoading = false.obs;
+  bool _commentListWanted = false;
+
+  /// What ratings and comments of this title are keyed by: the detail path,
+  /// not the title (sequels and dub/sub variants share a title string).
+  String get targetId => ratingTargetId(anime.value.detailUrl);
+
+  checkNotificationSubscription() {
+    bool isSubscribed =
+        localStorageService.isNotificationSubscribed(anime.value.title);
+    isNotificationSubscribed.value = isSubscribed;
+  }
+
+  @override
+  void onInit() {
+    scrollController = ScrollController();
+    // Android can restore this route after killing the process, and the home
+    // feed can hand it something that is not an anime; either way `Get.arguments`
+    // is not the SmallAnimeDetail this page needs, and casting it blind threw
+    // `type 'Null' is not a subtype of type 'SmallAnimeDetail'` for 34 users a
+    // day. Build one inert frame and let onReady navigate away, the same way
+    // WatchAnimeController does.
+    final args = Get.arguments;
+    _openedWithoutArguments = args is! SmallAnimeDetail;
+    anime = (args is SmallAnimeDetail ? args : SmallAnimeDetail.empty()).obs;
+    // Every field we do not know yet is empty, not a placeholder word. These
+    // used to be the literal strings 'status', 'aired', 'quality', 'synopsis'
+    // and so on, which the view rendered verbatim -- the loading page showed
+    // rows reading "Status: status" until the real values snapped in. The
+    // view's `if (anime.status != '')` guards now hide those rows instead, and
+    // the skeleton stands in for them. Title and poster stay: they came from
+    // the list item that was tapped, so they are real from the first frame.
+    animeDetails = Anime(
+            title: anime.value.title,
+            japaneseTitle: '',
+            imageUrl: anime.value.imageUrl,
+            watchUrl: anime.value.imageUrl,
+            ageRating: anime.value.ageRating ?? '',
+            quality: '',
+            subbedEpisodes: 0,
+            dubbedEpisodes: 0,
+            totalEpisodes: anime.value.subCount,
+            type: '',
+            duration: '',
+            status: '',
+            aired: '',
+            premiered: '',
+            malScore: 0,
+            genres: [],
+            studio: '',
+            producers: [],
+            synopsis: '',
+            shareCount: 0,
+            watch2getherUrl: '')
+        .obs;
+    if (!_openedWithoutArguments) {
+      getAnimeDetails();
+      isMyFavorite();
+      checkNotificationSubscription();
+      loadRating();
+      loadComments();
+    } else {
+      isLoadingDetails.value = false;
+    }
+    super.onInit();
+  }
+
+  @override
+  void onReady() {
+    super.onReady();
+    if (_openedWithoutArguments) {
+      Get.offAllNamed(Routes.HOME_SCREEN);
+      AppNotice.show(
+        title: 'Could not reopen that title',
+        message: 'Pick the anime again to carry on.',
+        icon: Icons.refresh_rounded,
+      );
+    }
+  }
+
+  updateFavoriteAnimeDetails(SmallAnimeDetail anime) {
+    localStorageService.updateFavoriteAnimeDetails(anime: anime);
+  }
+
+  /// Loads the full detail for [anime].
+  ///
+  /// Wrapped because it was not: when the API answered with anything other than
+  /// the expected three-element list this threw, `isLoadingDetails` stayed true,
+  /// and the page sat on its skeleton forever while Crashlytics logged a fatal.
+  ///
+  /// Clearing the flag falls back to what the tapped list item already gave us
+  /// -- title and poster are real from the first frame, and the view hides the
+  /// rows it has no value for. There is no retry on this page, so the notice
+  /// says how to get one.
+  getAnimeDetails() async {
+    isLoadingDetails.value = true;
+    loadFailed.value = false;
+    try {
+      await _loadAnimeDetails();
+    } catch (error, stack) {
+      isLoadingDetails.value = false;
+      loadFailed.value = true;
+      // Reported, because catching it hid it. The notice below blames the
+      // connection, and the time it was wrong nobody could tell: a favourite
+      // with an absolute detailUrl fetched the source site's html, the parser
+      // threw, and all that surfaced was "Could not load this title". The
+      // parser's message now says the payload was HTML and names the url --
+      // worth nothing unless it reaches the dashboard.
+      recordNonFatal(error, stack,
+          what: 'AnimeDetailController.getAnimeDetails');
+      AppNotice.show(
+        title: 'Could not load this title',
+        message: 'Check your connection, then open it again.',
+        icon: Icons.cloud_off_rounded,
+      );
+    }
+  }
+
+  /// The detail payload as `[Anime, List<Season>, List<SmallAnimeDetail>]`;
+  /// tests replace it.
+  @visibleForTesting
+  Future<List<dynamic>> fetchDetails() async => (await Get.find<Catalogue>()
+          .sourceFor(anime.value)
+          .details(anime.value.detailUrl))
+      .toLegacyList();
+
+  Future<void> _loadAnimeDetails() async {
+    // By the item's own catalogue, not the mode on screen: a Hindi favourite
+    // opened from My List while browsing Sub still loads from hindianime.
+    var response = await fetchDetails();
+    animeDetails.value = response[0];
+    anime.value = SmallAnimeDetail(
+        title: animeDetails.value.title,
+        imageUrl: animeDetails.value.imageUrl,
+        detailUrl: anime.value.detailUrl,
+        source: anime.value.sourceId.key,
+        subCount: animeDetails.value.subbedEpisodes,
+        dubCount: animeDetails.value.dubbedEpisodes,
+        type: animeDetails.value.type,
+        ageRating: animeDetails.value.ageRating,
+        episodeCount: animeDetails.value.totalEpisodes);
+    updateFavoriteAnimeDetails(anime.value);
+    // Genres only ever arrive here — favourites persist SmallAnimeDetail, which
+    // has none. Recording them as titles are opened is what lets the
+    // recommendation profile know what a favourite actually is.
+    if (Get.isRegistered<RecommendationService>()) {
+      Get.find<RecommendationService>()
+          .noteGenres(anime.value.detailUrl, animeDetails.value.genres);
+    }
+    List<Season> list = response[1];
+
+    seasonList.value = list
+        .where((s) => !animeDetails.value.watchUrl.contains(s.link.toString()))
+        .toList();
+    recommendedList.value = response[2];
+    // The other catalogue's side arrives after the page is up.
+    unawaited(_mixInOtherCatalogue(
+        List<SmallAnimeDetail>.from(response[2] as List)));
+    nextEpisodeReleaseDate();
+    isLoadingDetails.value = false;
+    _initEpisodes();
+  }
+
+  /// Fetches the other catalogue's version of this show and its
+  /// recommendations and alternates them into "More like this". Tests replace
+  /// [fetchOtherRelated].
+  @visibleForTesting
+  Future<List<SmallAnimeDetail>> fetchOtherRelated() {
+    if (!Get.isRegistered<Catalogue>()) return Future.value(const []);
+    final other = anime.value.sourceId == CatalogueId.hindi
+        ? CatalogueId.anikoto
+        : CatalogueId.hindi;
+    return otherCatalogueRelated(
+        Get.find<Catalogue>().sourceById(other), animeDetails.value.title);
+  }
+
+  Future<void> _mixInOtherCatalogue(List<SmallAnimeDetail> own) async {
+    final url = anime.value.detailUrl;
+    final other = await fetchOtherRelated();
+    // Gone, or already showing another title: drop the late answer.
+    if (isClosed || anime.value.detailUrl != url || other.isEmpty) return;
+    recommendedList.value =
+        mixRelated(own, other, selfDetailUrl: url);
+  }
+
+  /// Retry from the page's error card. Offline, it says so instead.
+  void retry() {
+    if (OfflineModeService.noNetwork) {
+      OfflineModeService.needsInternet(
+          'Connect to the internet to load this title.');
+      return;
+    }
+    getAnimeDetails();
+    loadRating();
+    loadComments();
+  }
+
+  // ── Episodes ──────────────────────────────────────────────────────────────
+
+  /// Whether this title has something to play once its details are in: the
+  /// same rule the Play button always had.
+  bool get playable =>
+      animeDetails.value.watchUrl != '' &&
+      (seasonList.isNotEmpty || animeDetails.value.totalEpisodes > 0);
+
+  /// The season the watch page would open: the one this viewer last picked
+  /// (stored per title), else the first.
+  void _initEpisodes() {
+    if (seasonList.isEmpty) {
+      selectedSeason.value = null;
+    } else {
+      Season? saved;
+      try {
+        saved = localStorageService.getSelectedSeason(anime.value);
+      } catch (_) {
+        saved = null;
+      }
+      selectedSeason.value = seasonList.firstWhereOrNull((s) =>
+              saved != null &&
+              s.season == saved.season &&
+              s.link == saved.link) ??
+          seasonList.first;
+    }
+    loadEpisodes();
+  }
+
+  /// Switches the Episodes tab to [season], and remembers it as the watch
+  /// page does, so Play starts in the season on screen.
+  void selectSeason(Season season) {
+    if (identical(season, selectedSeason.value)) return;
+    selectedSeason.value = season;
+    try {
+      localStorageService.setSelectedSeason(anime.value, season);
+    } catch (_) {}
+    episodeQuery.value = '';
+    loadEpisodes();
+  }
+
+  /// The catalogue path the selected season's (or the title's) episodes are
+  /// listed under -- the watch page's paths, so both lists match.
+  String get _episodesPath {
+    final season = selectedSeason.value;
+    if (season != null) {
+      return '/season?post-season=${season.season}&post-data=${season.link}';
+    }
+    return animeDetails.value.watchUrl.isNotEmpty
+        ? animeDetails.value.watchUrl
+        : anime.value.detailUrl;
+  }
+
+  /// Reaches the catalogue; tests replace it.
+  @visibleForTesting
+  Future<List<Episode>> fetchEpisodes(String path) =>
+      Get.find<Catalogue>().sourceFor(anime.value).episodes(path);
+
+  Future<void> loadEpisodes() async {
+    final token = ++_episodeLoad;
+    episodesLoading.value = true;
+    episodesFailed.value = false;
+    episodeList.clear();
+    try {
+      final list = await fetchEpisodes(_episodesPath);
+      if (token != _episodeLoad || isClosed) return;
+      refreshWatched();
+      episodeList.assignAll(list);
+    } catch (error, stack) {
+      if (token != _episodeLoad || isClosed) return;
+      episodesFailed.value = true;
+      recordNonFatal(error, stack, what: 'AnimeDetailController.loadEpisodes');
+    } finally {
+      if (token == _episodeLoad && !isClosed) episodesLoading.value = false;
+    }
+  }
+
+  /// Re-reads what is stored as watched: called on the way back from the
+  /// watch page, which is where episodes get watched.
+  void refreshWatched() {
+    try {
+      watchedKeys.assignAll(watchedKeysOf(
+          localStorageService.getThisAnimeWatchedEpisodeList(anime.value)));
+    } catch (_) {}
+  }
+
+  bool isWatched(Episode ep) => isEpisodeWatched(ep, watchedKeys);
+
+  /// The episode Play starts: where the watch page resumes (the season's
+  /// highest watched episode), else the season's first.
+  Episode? get playTarget {
+    if (episodeList.isEmpty) return null;
+    return resumeTargetIn(episodeList, watchedKeys) ??
+        episodeList.reduce((a, b) => (a.order ?? 0) <= (b.order ?? 0) ? a : b);
+  }
+
+  String get playLabel {
+    final target = playTarget;
+    return detailPlayLabel(
+      target: target,
+      resume: target != null && isWatched(target),
+      season: seasonList.isEmpty ? null : selectedSeason.value?.season,
+    );
+  }
+
+  List<Episode> get visibleEpisodes => detailVisibleEpisodes(
+        episodeList,
+        query: episodeQuery.value,
+        ascending: episodesAscending.value,
+        showFiller: showFiller.value,
+      );
+
+  bool get hasFillers => episodeList.any((e) => e.isFiller);
+
+  // ── Tabs ──────────────────────────────────────────────────────────────────
+
+  void selectTab(DetailTab tab) {
+    selectedTab.value = tab;
+    if (tab == DetailTab.reviews && !_commentListWanted) {
+      _commentListWanted = true;
+      loadCommentList();
+    }
+  }
+
+  // ── Rating ────────────────────────────────────────────────────────────────
+
+  Future<void> loadRating() async {
+    final id = targetId;
+    if (id.isEmpty || !Get.isRegistered<RatingService>()) return;
+    final summary = await Get.find<RatingService>()
+        .summaryFor(targetType: 'anime', targetId: id);
+    if (isClosed || id != targetId) return;
+    rating.value = summary;
+  }
+
+  bool get _signedIn =>
+      Get.isRegistered<CommentService>() &&
+      Get.find<CommentService>().isSignedIn;
+
+  /// A star tapped: shown at once, taken back if it did not save -- the
+  /// rules RatingControls has always had.
+  Future<void> rate(int score) async {
+    if (!_signedIn) {
+      AppNotice.show(
+        title: 'Sign in to rate',
+        message:
+            'Ratings are saved to your account. Sign in from Settings to rate this anime.',
+        icon: Icons.star_outline_rounded,
+      );
+      return;
+    }
+    if (OfflineModeService.noNetwork) {
+      OfflineModeService.needsInternet('Connect to the internet to rate.');
+      return;
+    }
+    if (ratingSubmitting.value || !Get.isRegistered<RatingService>()) return;
+    final previous = rating.value;
+    final id = targetId;
+    rating.value = applyOptimisticVote(previous, score);
+    ratingSubmitting.value = true;
+    final saved = await Get.find<RatingService>()
+        .rate(targetType: 'anime', targetId: id, score: score);
+    if (isClosed) return;
+    ratingSubmitting.value = false;
+    rating.value = saved ?? previous;
+    if (saved == null) {
+      AppNotice.show(
+        title: "Rating didn't save",
+        message: 'Check your connection and tap a star again.',
+        icon: Icons.wifi_off_rounded,
+      );
+    }
+  }
+
+  // ── Comments ──────────────────────────────────────────────────────────────
+
+  Future<void> loadComments() async {
+    final id = targetId;
+    if (id.isEmpty || !Get.isRegistered<CommentService>()) {
+      commentsLoading.value = false;
+      return;
+    }
+    final summary = await Get.find<CommentService>()
+        .summary(targetType: 'anime', targetId: id);
+    if (isClosed || id != targetId) return;
+    commentSummary.value = summary;
+    commentsLoading.value = false;
+    if (_commentListWanted) loadCommentList();
+  }
+
+  /// The first page of comments, newest first, for the Reviews tab. Loaded
+  /// the first time the tab is opened, not with the page.
+  Future<void> loadCommentList() async {
+    final id = targetId;
+    if (id.isEmpty || !Get.isRegistered<CommentService>()) return;
+    commentListLoading.value = true;
+    final list = await Get.find<CommentService>()
+        .list(targetType: 'anime', targetId: id);
+    if (isClosed || id != targetId) return;
+    comments.assignAll(list);
+    commentListLoading.value = false;
+  }
+
+  nextEpisodeReleaseDate() async {
+    Episode? episode = await apiServiceProvider
+        .nextReleaseDate(animeDetails.value.japaneseTitle);
+    if (episode != null) {
+      nextReleaseEpisodeDate.value = episode;
+    }
+  }
+
+  isMyFavorite() {
+    isFavorite.value = localStorageService.isAnimeInMyList(anime.value);
+  }
+
+  toggleFavorite() {
+    localStorageService.toggleFavorite(anime.value);
+
+    if (isFavorite.value) {
+      AppNotice.show(
+        title: "Favorite Removed",
+        message: "${anime.value.title} removed from favorite.",
+      );
+    } else {
+      AppNotice.show(
+        title: "Favorite Added",
+        message: "${anime.value.title} added to favorite.",
+      );
+    }
+    isMyFavorite();
+    checkNotificationSubscription();
+  }
+
+  @override
+  void onClose() {
+    // Dispose the scroll controller when the controller is removed
+    scrollController.dispose();
+    super.onClose();
+  }
+
+  void toggleNotification() {
+    bool isSubscribed =
+        localStorageService.isNotificationSubscribed(anime.value.title);
+
+    if (isSubscribed) {
+      localStorageService.removeNotificationSubscriptionList(anime.value.title);
+      isNotificationSubscribed.value = false;
+    } else {
+      localStorageService.addNotificationSubscriptionList(anime.value.title);
+      isNotificationSubscribed.value = true;
+    }
+    checkNotificationSubscription();
+  }
+}

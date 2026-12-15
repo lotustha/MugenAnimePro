@@ -1,0 +1,190 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Search — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <main class="min-h-[884px] w-full max-w-[390px] mx-auto bg-background flex flex-col gap-gutter-lg px-page-margin py-gutter-md" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Search Bar Header -->
+    <header class="flex items-center gap-gutter-sm">
+      <button type="button" aria-label="Back" class="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-full text-on-surface hover:bg-surface-card">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">arrow_back</span>
+      </button>
+      <div class="relative flex-1 flex items-center">
+        <span class="material-symbols-outlined text-secondary-text text-title-md absolute left-3.5 pointer-events-none" aria-hidden="true">search</span>
+        <input id="search-input" type="search" value="Blade" placeholder="Search anime, manga, genres" class="w-full rounded-card bg-surface-card border border-outline pl-10 pr-10 py-2.5 font-body text-body-md text-on-surface placeholder:text-hint-text focus:border-primary focus:ring-0 focus:outline-none">
+        <button type="button" aria-label="Clear search" onclick="document.getElementById(&#39;search-input&#39;).value=&#39;&#39;; document.getElementById(&#39;search-input&#39;).focus();" class="absolute right-2.5 w-7 h-7 inline-flex items-center justify-center rounded-full text-secondary-text hover:text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Language Pills -->
+    <div class="flex items-center gap-gutter-sm">
+      <button type="button" class="px-4 py-1.5 rounded-full bg-primary text-on-primary font-label text-label-md" data-design-text-token="label-md">All</button>
+      <button type="button" class="px-4 py-1.5 rounded-full bg-surface-card border border-outline text-on-surface font-label text-label-md" data-design-text-token="label-md">Sub/Dub</button>
+      <button type="button" class="px-4 py-1.5 rounded-full bg-surface-card border border-outline text-on-surface font-label text-label-md" data-design-text-token="label-md">Hindi</button>
+    </div>
+
+    <!-- Recent Searches -->
+    <section class="flex flex-col gap-gutter-sm">
+      <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Recent searches</h2>
+      <ul class="flex flex-col divide-y divide-outline">
+        <li class="flex items-center justify-between py-2.5">
+          <span class="font-body text-body-md text-secondary-text" data-design-text-token="body-md">Azure Blade Hindi</span>
+          <span class="material-symbols-outlined text-secondary-text text-title-md" aria-hidden="true">north_west</span>
+        </li>
+        <li class="flex items-center justify-between py-2.5">
+          <span class="font-body text-body-md text-secondary-text" data-design-text-token="body-md">Shadow Temple</span>
+          <span class="material-symbols-outlined text-secondary-text text-title-md" aria-hidden="true">north_west</span>
+        </li>
+      </ul>
+    </section>
+
+    <!-- Genre Chips -->
+    <section class="flex flex-col gap-gutter-sm">
+      <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Genres</h2>
+      <div class="flex flex-wrap gap-gutter-sm">
+        <button type="button" class="px-3 py-1.5 rounded-full bg-surface-card border border-outline font-label text-label-md text-on-surface" data-design-text-token="label-md">Action</button>
+        <button type="button" class="px-3 py-1.5 rounded-full bg-surface-card border border-outline font-label text-label-md text-on-surface" data-design-text-token="label-md">Fantasy</button>
+        <button type="button" class="px-3 py-1.5 rounded-full bg-surface-card border border-outline font-label text-label-md text-on-surface" data-design-text-token="label-md">Sci-Fi</button>
+        <button type="button" class="px-3 py-1.5 rounded-full bg-surface-card border border-outline font-label text-label-md text-on-surface" data-design-text-token="label-md">Slice of Life</button>
+        <button type="button" class="px-3 py-1.5 rounded-full bg-surface-card border border-outline font-label text-label-md text-on-surface" data-design-text-token="label-md">Mystery</button>
+      </div>
+    </section>
+
+    <!-- 3-Column Results Grid -->
+    <section class="flex flex-col gap-gutter-sm pb-gutter-lg">
+      <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Results</h2>
+      <div class="grid grid-cols-3 gap-gutter-sm">
+        <article class="flex flex-col gap-gutter-xs">
+          <div class="relative rounded-poster overflow-hidden bg-surface-card">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDxp3GIVHVZ8pYPg8i-a-IiF_-9lKSMtmPPzasg3aFSXVKBfLf2RgJXAlpK-fgWe3P50AacFr-mooFul99AocDzBeKow2uT7vLLkTymi8WAuODdh8RhIbMWtOCDo4eWuVRZadovTUBzdh1O8Trv6R6Y_Pqm4rn6UvjHDdUNyM9McyBbS6ZKHxwQD9C2n94a4u7AP3-ZXLnbcN04JnrIdewMch-kqoKy-NVlBX0SFtPrtpQVcifmUQ" alt="Azure Blade" class="w-full h-36 object-cover">
+            <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-background/90 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Hindi</span>
+          </div>
+          <h3 class="font-label text-label-sm text-on-surface truncate" data-design-text-token="label-sm">Azure Blade</h3>
+        </article>
+        <article class="flex flex-col gap-gutter-xs">
+          <div class="relative rounded-poster overflow-hidden bg-surface-card">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBHq8YYbDIp8CdYF-jmmk78BRQn6k-IA-hd1CvIkfSUjZ5pNdNnEnXM2ai9EbLXmf7pXNCxUZJjYO49s-djyyeKby-_AmT--fzgjxFAxqMudgVO3Md3_L4KlCY8gH987yREwGB9BQVVfXQMY0HjJiu1NZW_05LYjP39ldSKI358_R0DND-BrsRVgoS3hSo9EvYnjfvhWV4YKH1rj6NNYjQDu_vE1n3OPkRry2fJ5mDncVk1FLZbtPgb" alt="Shadow Temple" class="w-full h-36 object-cover">
+            <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-background/90 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Sub/Dub</span>
+          </div>
+          <h3 class="font-label text-label-sm text-on-surface truncate" data-design-text-token="label-sm">Shadow Temple</h3>
+        </article>
+        <article class="flex flex-col gap-gutter-xs">
+          <div class="relative rounded-poster overflow-hidden bg-surface-card">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCf9K1MuGtPMxfK4-w9BQ3Ls0_Hp9ZaC6EYGSiFjZjSbE_S34aCIHGHM9hD30_pe5AP8zLvHIrrKflhqOTQDgwRiC8BeI_P4qvlQ1bPfRFWA-srftxmwhNZIAslAypUvhF2U00515l1PEQQU_Ef1G_28rkDyj5dKRfpXQLmO9mVyXr7A6kejxtX3VEoXlQPdkY2W0Ta2bEUAu6E-J-yh4L23oX2OFJXu-CWNxzm27tE__wZQN3BFA" alt="Unit Zero" class="w-full h-36 object-cover">
+            <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-background/90 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Hindi</span>
+          </div>
+          <h3 class="font-label text-label-sm text-on-surface truncate" data-design-text-token="label-sm">Unit Zero</h3>
+        </article>
+        <article class="flex flex-col gap-gutter-xs">
+          <div class="relative rounded-poster overflow-hidden bg-surface-card">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBGjfftn8JL-6FumJHAXPNozJcQa2_2aT2Rc9EYLCYigbOkGSx7kKcLxf6MrmK6j9ycP8K81-1pEE-e6kTptb9jCfTNn9P65YPHcPgNukpNn7LDrv4mTdT6LyKzQwtUBxn1OmStnz8fV0Vo0ASg3uxbfBsvMuE4hYCWpU8LvY1yYEeb8CDj_KzQIn1hxQYMDrHN3K0_io60G952wvSqpkhjV5bw4pCmnvAUhMDhITxjef4K7v8" alt="Skyward Drift" class="w-full h-36 object-cover">
+            <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-background/90 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Sub/Dub</span>
+          </div>
+          <h3 class="font-label text-label-sm text-on-surface truncate" data-design-text-token="label-sm">Skyward Drift</h3>
+        </article>
+        <article class="flex flex-col gap-gutter-xs">
+          <div class="relative rounded-poster overflow-hidden bg-surface-card">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBbaaZD3cq9WYYSZ0FZVJeUurkYOFn9jwNOcRdIamsvXaJamiVrT5ie6WuD6E3T5KCLHztDjYGlbgbiq2ToBsA44LKPuOkteqMN2Lf0e1EyuKxVHzdxIOBWeIvJRjB0gDRVFfEikR4v8LYf1JpaRa6xWxR4JsJM1iB_6gswtfdfX7jokzsMojJfmnMP6ENwPp6srRpSnmsmTfYyd40P_gdMKPuJ6shRwxjzV35v9kmEmBF1Bo1ijsfD" alt="Fox Shrine" class="w-full h-36 object-cover">
+            <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-background/90 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Hindi</span>
+          </div>
+          <h3 class="font-label text-label-sm text-on-surface truncate" data-design-text-token="label-sm">Fox Shrine</h3>
+        </article>
+        <article class="flex flex-col gap-gutter-xs">
+          <div class="relative rounded-poster overflow-hidden bg-surface-card">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDxp3GIVHVZ8pYPg8i-a-IiF_-9lKSMtmPPzasg3aFSXVKBfLf2RgJXAlpK-fgWe3P50AacFr-mooFul99AocDzBeKow2uT7vLLkTymi8WAuODdh8RhIbMWtOCDo4eWuVRZadovTUBzdh1O8Trv6R6Y_Pqm4rn6UvjHDdUNyM9McyBbS6ZKHxwQD9C2n94a4u7AP3-ZXLnbcN04JnrIdewMch-kqoKy-NVlBX0SFtPrtpQVcifmUQ" alt="Blade Zero" class="w-full h-36 object-cover">
+            <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-background/90 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Sub/Dub</span>
+          </div>
+          <h3 class="font-label text-label-sm text-on-surface truncate" data-design-text-token="label-sm">Blade Zero</h3>
+        </article>
+      </div>
+    </section>
+  </main>
+
+
+</body></html>

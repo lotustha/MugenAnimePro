@@ -1,0 +1,783 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart' hide Response;
+import 'package:get_storage/get_storage.dart';
+import 'package:suraj_anime/app/data/global_settings_provider.dart';
+import 'package:suraj_anime/app/data/notification_service_provider.dart';
+import 'package:suraj_anime/app/data/storage_service_provider.dart';
+import 'package:suraj_anime/app/model/small_anime_detail.dart';
+
+import 'support/storage_probe.dart';
+
+/// What LocalStorageService writes and sends when nothing changed, and that
+/// it still writes and sends everything when something did.
+///
+/// The service is the real one over the real default box; only Firebase and
+/// the network are stand-ins.
+class _User implements User {
+  @override
+  String get uid => 'uid-1';
+  @override
+  String? get email => 'viewer@example.test';
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Auth implements FirebaseAuth {
+  @override
+  User? get currentUser => _User();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Notifications extends GetxController implements NotificationService {
+  final subscribed = <String>[];
+  final unsubscribed = <String>[];
+
+  @override
+  Future<void> subscribeToTopic(String topic) async => subscribed.add(topic);
+
+  @override
+  Future<void> unsubscribeFromTopic(String topic) async =>
+      unsubscribed.add(topic);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The `/user` endpoint: answers GET with [row] (or "no such row" when it is
+/// null) and records every POST body.
+class _UserApi implements HttpClientAdapter {
+  Map<String, dynamic>? row;
+  final posts = <Map<String, dynamic>>[];
+  int gets = 0;
+
+  /// Set when a test ends, so a push still pending from it reaches nothing
+  /// (a push that succeeds goes on to write to the box the tests share).
+  bool down = false;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,
+      Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    if (down) throw StateError('the test that owned this server is over');
+    Object body;
+    if (options.method == 'GET') {
+      gets++;
+      body = row == null
+          ? {'success': false, 'message': 'not found'}
+          : {'success': true, 'data': row};
+    } else {
+      posts.add(jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>);
+      body = {'success': true};
+    }
+    return ResponseBody.fromString(jsonEncode(body), 200, headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    });
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _Service extends LocalStorageService {
+  _Service(this._client);
+  final Dio _client;
+
+  @override
+  FirebaseAuth get firebaseAuth => _Auth();
+
+  @override
+  Dio? get dio => _client;
+}
+
+SmallAnimeDetail _a(String title, {int subCount = 12, String? duration}) =>
+    SmallAnimeDetail(
+      title: title,
+      imageUrl: 'https://img.test/$title.jpg',
+      detailUrl: '/series/$title/',
+      subCount: subCount,
+      dubCount: 12,
+      episodeCount: 12,
+      type: 'TV',
+      // Set, as on every entry the detail page builds: a null one is read
+      // back from the box as ''.
+      ageRating: 'PG-13',
+      duration: duration,
+      source: 'hindi',
+    );
+
+List<Map<String, dynamic>> _json(Iterable<SmallAnimeDetail> l) =>
+    [for (final a in l) a.toJson()];
+
+/// The burst window of the `/user` push, and then some.
+Future<void> _afterSyncBurst() =>
+    Future<void>.delayed(const Duration(milliseconds: 600));
+
+void main() {
+  late GetStorage box;
+  late _UserApi api;
+  late _Notifications notifications;
+  late String dir;
+
+  setUpAll(() async {
+    dir = useTempStorageDir('gs_storage_sync');
+    await GetStorage.init();
+    box = GetStorage();
+  });
+
+  setUp(() async {
+    await emptyBox(box);
+    Get.reset();
+    api = _UserApi();
+    notifications = Get.put<NotificationService>(_Notifications())
+        as _Notifications;
+    Get.put(GlobalSettingsProvider());
+  });
+
+  tearDown(() {
+    api.down = true;
+    stopProbing(box);
+  });
+
+  /// A service whose lists were loaded from [box], as on a cold start. Not
+  /// `Get.put`: onInit would start the account sync by itself.
+  _Service service() {
+    final s = _Service(Dio()..httpClientAdapter = api)
+      ..loadMyAnimeList()
+      ..loadMyWatchedHistoryList();
+    addTearDown(s.onClose);
+    return s;
+  }
+
+  /// Counts writes of [key] from here on.
+  int Function() writesOf(String key) {
+    var n = 0;
+    final stop = box.listenKey(key, (_) => n++);
+    addTearDown(stop);
+    return () => n;
+  }
+
+  /// Counts flushes of the whole box from here on.
+  Future<FlushProbe> countFlushes() async {
+    final disk = probeFlushes(box);
+    await disk.settled();
+    disk.flushes = 0;
+    return disk;
+  }
+
+  /// What the account sync of an earlier launch left in the box, and the
+  /// session started from it as on a cold start.
+  Future<void> seedEntitlement({required bool showAds, String? proUntil}) async {
+    await box.write('globalShowAdsKey', showAds);
+    if (proUntil != null) await box.write('globalProUntilKey', proUntil);
+    Get.find<GlobalSettingsProvider>().loadShowAds();
+  }
+
+  /// Counts reassignments of [list] from here on.
+  int Function() notifiesOf(RxList<SmallAnimeDetail> list) {
+    var n = 0;
+    final worker = ever(list, (_) => n++);
+    addTearDown(worker.dispose);
+    return () => n;
+  }
+
+  Map<String, dynamic> serverRow({
+    required List<SmallAnimeDetail> favourites,
+    required List<SmallAnimeDetail> history,
+    List<String> topics = const [],
+    int showAds = 1,
+    String? proUntil,
+    String? email = 'viewer@example.test',
+  }) =>
+      {
+        'showAds': showAds,
+        'proUntil': proUntil,
+        'email': email,
+        // The backend stores each list as a JSON string.
+        'favoriteAnimeList': jsonEncode(_json(favourites)),
+        'watchAnimeHistory': jsonEncode(_json(history)),
+        'notificationSubscriptionList': jsonEncode(topics),
+      };
+
+  group('opening a favourite (updateFavoriteAnimeDetails)', () {
+    test('unchanged details: no write, no rebuild, no upload', () async {
+      await box.write('myAnimeList', _json([_a('Naruto'), _a('Bleach')]));
+      final s = service();
+      final writes = writesOf('myAnimeList');
+      final notifies = notifiesOf(s.myAnimeList);
+      final disk = probeFlushes(box);
+      await disk.settled();
+      disk.flushes = 0;
+
+      // The detail page builds a fresh object with the same fields each time.
+      s.updateFavoriteAnimeDetails(anime: _a('Bleach'));
+      s.updateFavoriteAnimeDetails(anime: _a('Bleach'));
+      await _afterSyncBurst();
+      await disk.settled();
+
+      expect(writes(), 0);
+      expect(notifies(), 0);
+      expect(disk.flushes, 0);
+      expect(api.posts, isEmpty);
+    });
+
+    test('a changed episode count is saved and uploaded', () async {
+      await box.write('myAnimeList', _json([_a('Naruto'), _a('Bleach')]));
+      final s = service();
+      final writes = writesOf('myAnimeList');
+
+      s.updateFavoriteAnimeDetails(anime: _a('Bleach', subCount: 13));
+      await _afterSyncBurst();
+
+      expect(writes(), 1);
+      expect(s.myAnimeList[1].subCount, 13);
+      expect((box.read<List>('myAnimeList')![1] as Map)['subCount'], 13);
+      expect(api.posts, hasLength(1));
+      expect(api.posts.single['favoriteAnimeList'],
+          _json([_a('Naruto'), _a('Bleach', subCount: 13)]));
+      expect(api.posts.single['uid'], 'uid-1');
+    });
+
+    // A card carries `duration`; the entry the detail page builds does not.
+    test('any differing field counts, a null one included', () async {
+      await box
+          .write('myAnimeList', _json([_a('Bleach', duration: '24m')]));
+      final s = service();
+      s.updateFavoriteAnimeDetails(anime: _a('Bleach'));
+      await _afterSyncBurst();
+      expect((box.read<List>('myAnimeList')!.single as Map)['duration'],
+          isNull);
+      expect(api.posts, hasLength(1));
+    });
+
+    test('a title that is not a favourite changes nothing', () async {
+      await box.write('myAnimeList', _json([_a('Naruto')]));
+      final s = service();
+      final writes = writesOf('myAnimeList');
+      s.updateFavoriteAnimeDetails(anime: _a('Bleach'));
+      await _afterSyncBurst();
+      expect(writes(), 0);
+      expect(api.posts, isEmpty);
+    });
+  });
+
+  group('the account sync on launch (loadMyDataFromServer)', () {
+    final favourites = [_a('Naruto'), _a('Bleach')];
+    final history = [_a('Bleach'), _a('One Piece'), _a('Naruto')];
+
+    Future<void> seedLocal({List<String>? topics}) async {
+      await box.write('myAnimeList', _json(favourites));
+      await box.write('myWatchedHistoryList', _json(history));
+      await box.write('notificationSubscriptionList',
+          topics ?? ['Naruto', 'Bleach']);
+    }
+
+    test('the server holds what the phone holds: nothing is rewritten, '
+        'rebuilt, flushed or sent back', () async {
+      await seedLocal();
+      await seedEntitlement(showAds: true);
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach']);
+      final s = service();
+      final favWrites = writesOf('myAnimeList');
+      final histWrites = writesOf('myWatchedHistoryList');
+      final favNotifies = notifiesOf(s.myAnimeList);
+      final histNotifies = notifiesOf(s.myWatchedHistoryList);
+      final disk = await countFlushes();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      await disk.settled();
+
+      expect(favWrites(), 0);
+      expect(histWrites(), 0);
+      expect(favNotifies(), 0);
+      expect(histNotifies(), 0);
+      expect(disk.flushes, 0,
+          reason: 'one write of any key encodes the whole box, lists included');
+      expect(api.posts, isEmpty,
+          reason: 'the lists just came from the server');
+      expect(s.myAnimeList.map((a) => a.title), ['Naruto', 'Bleach']);
+      expect(box.read('globalShowAdsKey'), isTrue);
+    });
+
+    test('a subscriber whose entitlement did not change costs no flush',
+        () async {
+      await seedLocal();
+      await seedEntitlement(showAds: false, proUntil: '2099-01-01');
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach'],
+          showAds: 0,
+          proUntil: '2099-01-01');
+      final s = service();
+      final disk = await countFlushes();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      await disk.settled();
+
+      expect(disk.flushes, 0);
+      expect(Get.find<GlobalSettingsProvider>().globalShowAds.value, isFalse);
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isFalse);
+      expect(boxOnDisk(dir)['globalProUntilKey'], '2099-01-01');
+    });
+
+    test('the first sync of an install stores the entitlement, on disk',
+        () async {
+      await seedLocal();
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach']);
+      final s = service();
+      final disk = await countFlushes();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await disk.settled();
+
+      expect(disk.flushes, 1);
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isTrue);
+      expect(boxOnDisk(dir).containsKey('globalProUntilKey'), isFalse);
+    });
+
+    test('a subscription bought since the last launch is stored, on disk',
+        () async {
+      await seedLocal();
+      await seedEntitlement(showAds: true);
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach'],
+          showAds: 0,
+          proUntil: '2099-01-01');
+      final s = service();
+      final disk = await countFlushes();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await disk.settled();
+
+      expect(disk.flushes, 1);
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isFalse);
+      expect(boxOnDisk(dir)['globalProUntilKey'], '2099-01-01');
+    });
+
+    test('a renewed end date is stored, on disk', () async {
+      await seedLocal();
+      await seedEntitlement(showAds: false, proUntil: '2099-01-01');
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach'],
+          showAds: 0,
+          proUntil: '2099-02-01');
+      final s = service();
+      final disk = await countFlushes();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await disk.settled();
+
+      expect(disk.flushes, 1);
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isFalse);
+      expect(boxOnDisk(dir)['globalProUntilKey'], '2099-02-01');
+    });
+
+    // The session of a lapsed subscriber starts with ads on while the box
+    // still says "ad-free": the box, not the session, is what must be
+    // compared, or the stale grant would never be replaced.
+    test('a lapsed subscription the server confirms is stored as ads on',
+        () async {
+      await seedLocal();
+      await seedEntitlement(showAds: false, proUntil: '2020-01-01');
+      final settings = Get.find<GlobalSettingsProvider>();
+      expect(settings.globalShowAds.value, isTrue);
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach'],
+          showAds: 1,
+          proUntil: '2020-01-01');
+      final s = service();
+      final disk = await countFlushes();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await disk.settled();
+
+      expect(disk.flushes, 1);
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isTrue);
+      expect(boxOnDisk(dir)['globalProUntilKey'], '2020-01-01');
+    });
+
+    test('a grant with no end date drops the stored date, on disk', () async {
+      await seedLocal();
+      await seedEntitlement(showAds: false, proUntil: '2099-01-01');
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach'],
+          showAds: 0);
+      final s = service();
+      final disk = await countFlushes();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await disk.settled();
+
+      expect(disk.flushes, 1);
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isFalse);
+      expect(boxOnDisk(dir).containsKey('globalProUntilKey'), isFalse);
+    });
+
+    test('after a sign-out the next sync stores the entitlement again',
+        () async {
+      await seedLocal();
+      await seedEntitlement(showAds: false, proUntil: '2099-01-01');
+      Get.find<GlobalSettingsProvider>().clearEntitlement();
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach'],
+          showAds: 0,
+          proUntil: '2099-01-01');
+      final s = service();
+      final disk = await countFlushes();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await disk.settled();
+
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isFalse);
+      expect(boxOnDisk(dir)['globalProUntilKey'], '2099-01-01');
+    });
+
+    test('after the box is erased the next sync stores the entitlement again',
+        () async {
+      await seedLocal();
+      await seedEntitlement(showAds: true);
+      final s = service();
+      await s.eraseAll();
+      api.row = serverRow(favourites: const [], history: const []);
+      final disk = await countFlushes();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await disk.settled();
+
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isTrue);
+    });
+
+    test('the entitlement is still saved when the lists are unchanged',
+        () async {
+      await seedLocal();
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach'],
+          showAds: 0)
+        ..['proUntil'] = '2099-01-01';
+      expect(await service().loadMyDataFromServer(), isTrue);
+      expect(Get.find<GlobalSettingsProvider>().globalShowAds.value, isFalse);
+      expect(box.read('globalShowAdsKey'), isFalse);
+      expect(box.read('globalProUntilKey'), '2099-01-01');
+    });
+
+    test('the server has a different list: the phone takes it and saves it',
+        () async {
+      await seedLocal();
+      final serverFavs = [_a('Naruto'), _a('Bleach'), _a('Monster')];
+      final serverHistory = [_a('Monster'), ...history];
+      api.row = serverRow(
+          favourites: serverFavs,
+          history: serverHistory,
+          topics: ['Naruto', 'Bleach', 'Monster']);
+      final s = service();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+
+      expect(s.myAnimeList.map((a) => a.title),
+          ['Naruto', 'Bleach', 'Monster']);
+      expect(box.read<List>('myAnimeList'), _json(serverFavs));
+      expect(s.myWatchedHistoryList.first.title, 'Monster');
+      expect(box.read<List>('myWatchedHistoryList'), _json(serverHistory));
+    });
+
+    test('the same titles in another order is a different list', () async {
+      await seedLocal();
+      final reordered = history.reversed.toList();
+      api.row = serverRow(
+          favourites: favourites,
+          history: reordered,
+          topics: ['Naruto', 'Bleach']);
+      final s = service();
+      final favWrites = writesOf('myAnimeList');
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+
+      expect(s.myWatchedHistoryList.map((a) => a.title),
+          ['Naruto', 'One Piece', 'Bleach']);
+      expect(box.read<List>('myWatchedHistoryList'), _json(reordered));
+      expect(favWrites(), 0, reason: 'the favourites did not change');
+    });
+
+    test('one changed field in one entry is a different list', () async {
+      await seedLocal();
+      final changed = [_a('Naruto'), _a('Bleach', subCount: 99)];
+      api.row = serverRow(
+          favourites: changed, history: history, topics: ['Naruto', 'Bleach']);
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      expect(s.myAnimeList[1].subCount, 99);
+      expect((box.read<List>('myAnimeList')![1] as Map)['subCount'], 99);
+    });
+
+    test('an empty server list empties the phone, on disk too', () async {
+      await seedLocal();
+      api.row = serverRow(favourites: const [], history: const []);
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      expect(s.myAnimeList, isEmpty);
+      expect(s.myWatchedHistoryList, isEmpty);
+      expect(box.read<List>('myAnimeList'), isEmpty);
+      expect(box.read<List>('myWatchedHistoryList'), isEmpty);
+    });
+
+    test('a first launch (nothing stored) takes the server lists', () async {
+      api.row = serverRow(
+          favourites: favourites, history: history, topics: ['Naruto']);
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      expect(box.read<List>('myAnimeList'), _json(favourites));
+      expect(box.read<List>('myWatchedHistoryList'), _json(history));
+    });
+
+    test('a favourite with no alert gets one, and that is uploaded',
+        () async {
+      await seedLocal(topics: ['Naruto']);
+      api.row =
+          serverRow(favourites: favourites, history: history, topics: ['Naruto']);
+      final s = service();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      await _afterSyncBurst();
+
+      expect(s.notificationSubscriptionList(), ['Naruto', 'Bleach']);
+      expect(notifications.subscribed, contains('bleach_hindi'));
+      expect(api.posts.last['notificationSubscriptionList'],
+          ['Naruto', 'Bleach']);
+      expect(api.posts.last['favoriteAnimeList'], _json(favourites));
+      expect(api.posts.last['watchAnimeHistory'], _json(history));
+    });
+
+    test('alerts the server knows and the phone does not are taken, and the '
+        'merged list is uploaded', () async {
+      await seedLocal(topics: ['Naruto', 'Bleach']);
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach', 'Old Show']);
+      final s = service();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+
+      expect(s.notificationSubscriptionList(),
+          ['Naruto', 'Bleach', 'Old Show']);
+      expect(api.posts.last['notificationSubscriptionList'],
+          ['Naruto', 'Bleach', 'Old Show']);
+    });
+
+    // An alert switched on while offline never reached the server; the
+    // upload that used to follow every sync is what carried it there.
+    test('alerts the phone has and the server lacks are still uploaded',
+        () async {
+      await seedLocal(topics: ['Naruto', 'Bleach', 'Offline Pick']);
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach']);
+      final s = service();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+
+      expect(api.posts, isNotEmpty);
+      expect(api.posts.last['notificationSubscriptionList'],
+          ['Naruto', 'Bleach', 'Offline Pick']);
+    });
+
+    test('an email the row does not have yet is uploaded', () async {
+      await seedLocal();
+      api.row = serverRow(
+          favourites: favourites,
+          history: history,
+          topics: ['Naruto', 'Bleach'],
+          email: '');
+      final s = service();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+
+      expect(api.posts, hasLength(1));
+      expect(api.posts.single['email'], 'viewer@example.test');
+      expect(api.posts.single['favoriteAnimeList'], _json(favourites));
+    });
+
+    test('no row on the server yet: the phone creates it with its lists',
+        () async {
+      await seedLocal();
+      api.row = null;
+      final s = service();
+
+      expect(await s.loadMyDataFromServer(), isTrue);
+
+      expect(api.posts, hasLength(1));
+      expect(api.posts.single['favoriteAnimeList'], _json(favourites));
+      expect(api.posts.single['watchAnimeHistory'], _json(history));
+      expect(s.myAnimeList, hasLength(2), reason: 'nothing local is dropped');
+    });
+  });
+
+  group('the stored entitlement (saveEntitlement)', () {
+    late GlobalSettingsProvider settings;
+
+    setUp(() => settings = Get.find<GlobalSettingsProvider>());
+
+    test('the same answer again is one flush, not one per sync', () async {
+      final disk = await countFlushes();
+      settings.globalShowAds.value = false;
+
+      settings.saveEntitlement(proUntil: '2099-01-01');
+      await disk.settled();
+      expect(disk.flushes, 1);
+
+      settings.saveEntitlement(proUntil: '2099-01-01');
+      settings.saveEntitlement(proUntil: '2099-01-01');
+      await disk.settled();
+      expect(disk.flushes, 1);
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isFalse);
+      expect(boxOnDisk(dir)['globalProUntilKey'], '2099-01-01');
+    });
+
+    test('no end date, sent as null or as empty, is not written twice',
+        () async {
+      final disk = await countFlushes();
+      settings.saveEntitlement();
+      await disk.settled();
+      expect(disk.flushes, 1);
+
+      settings.saveEntitlement(proUntil: '');
+      settings.saveEntitlement();
+      await disk.settled();
+      expect(disk.flushes, 1);
+      expect(box.hasData('globalProUntilKey'), isFalse);
+    });
+
+    test('a flag that changed with the same date is stored', () async {
+      settings.globalShowAds.value = false;
+      settings.saveEntitlement(proUntil: '2099-01-01');
+      settings.globalShowAds.value = true;
+      settings.saveEntitlement(proUntil: '2099-01-01');
+      final disk = await countFlushes();
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isTrue);
+      expect(boxOnDisk(dir)['globalProUntilKey'], '2099-01-01');
+      expect(disk.flushes, 0);
+    });
+
+    // Nothing in the app stores these, but the box must end up holding
+    // exactly what an unconditional save would have left there.
+    test('a stored value of the wrong kind is replaced', () async {
+      await box.write('globalShowAdsKey', 'yes');
+      await box.write('globalProUntilKey', '');
+      settings.globalShowAds.value = true;
+
+      settings.saveEntitlement();
+      final disk = await countFlushes();
+
+      expect(boxOnDisk(dir)['globalShowAdsKey'], isTrue);
+      expect(boxOnDisk(dir).containsKey('globalProUntilKey'), isFalse);
+      expect(disk.flushes, 0);
+    });
+
+    test('what the build before this one stored is read as before', () async {
+      await box.write('globalShowAdsKey', false);
+      await box.write('globalProUntilKey', '2099-01-01');
+      Get.reset();
+      final restarted = Get.put(GlobalSettingsProvider());
+      expect(restarted.globalShowAds.value, isFalse);
+      expect(restarted.isVip, isTrue);
+    });
+  });
+
+  group('what must keep writing', () {
+    // ProfileController clears the Rx list first and then calls the setter:
+    // the list is already equal in memory, and the write must still happen.
+    test('clearing history writes the empty list and uploads it', () async {
+      await box.write('myWatchedHistoryList', _json([_a('Naruto')]));
+      await box.write('myAnimeList', _json([_a('Bleach')]));
+      final s = service();
+
+      s.myWatchedHistoryList.clear();
+      s.setMyWatchedAnimeHistoryList(const []);
+      await _afterSyncBurst();
+
+      expect(box.read<List>('myWatchedHistoryList'), isEmpty);
+      expect(api.posts, hasLength(1));
+      expect(api.posts.single['watchAnimeHistory'], isEmpty);
+      expect(api.posts.single['favoriteAnimeList'], _json([_a('Bleach')]));
+    });
+
+    test('clearing favourites writes the empty list and uploads it',
+        () async {
+      await box.write('myAnimeList', _json([_a('Bleach')]));
+      final s = service();
+
+      s.myAnimeList.clear();
+      s.setMyAnimeList(const []);
+      await _afterSyncBurst();
+
+      expect(box.read<List>('myAnimeList'), isEmpty);
+      expect(api.posts.single['favoriteAnimeList'], isEmpty);
+    });
+
+    test('watching an episode writes history at once and uploads it',
+        () async {
+      await box.write('myWatchedHistoryList', _json([_a('Naruto')]));
+      final s = service();
+      final disk = probeFlushes(box);
+      await disk.settled();
+      disk.flushes = 0;
+
+      s.updateMyWatchedHistoryList(_a('Bleach'));
+      await disk.settled();
+      expect(disk.flushes, 1, reason: 'history is on disk before any pause');
+      await _afterSyncBurst();
+
+      expect(box.read<List>('myWatchedHistoryList'),
+          _json([_a('Bleach'), _a('Naruto')]));
+      expect(api.posts.single['watchAnimeHistory'],
+          _json([_a('Bleach'), _a('Naruto')]));
+    });
+
+    test('lists stored by the build before this one load unchanged',
+        () async {
+      // NooN-era entries carry no `source` and no `views`.
+      await box.write('myAnimeList', [
+        {
+          'title': 'Naruto',
+          'imageUrl': 'https://img.test/n.jpg',
+          'detailUrl': '/series/naruto/',
+          'subCount': 220,
+        }
+      ]);
+      final s = service();
+      expect(s.myAnimeList.single.title, 'Naruto');
+      expect(s.myAnimeList.single.detailUrl, '/series/naruto/');
+      expect(s.myAnimeList.single.subCount, 220);
+    });
+  });
+}

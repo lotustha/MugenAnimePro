@@ -1,11 +1,11 @@
 {
-    "name": "anime_stream",
-    "short_name": "anime_stream",
+    "name": "Kiro",
+    "short_name": "Kiro",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#1D1D1F",
+    "theme_color": "#1D1D1F",
+    "description": "Anime in Sub, Dub and Hindi, with manga, news and wallpapers.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

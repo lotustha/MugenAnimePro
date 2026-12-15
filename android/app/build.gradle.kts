@@ -1,48 +1,89 @@
+import java.util.Properties
 plugins {
     id("com.android.application")
     id("kotlin-android")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
-    // Firebase (Messaging + Remote Config). Reads android/app/google-services.json.
     id("com.google.gms.google-services")
+    id("com.google.firebase.crashlytics")
 }
 
 android {
-    namespace = "com.mugenstream.anime_stream"
+    namespace = "com.surajanime.watch"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
-
+    packaging {
+            jniLibs {
+                pickFirsts += listOf("lib/**/libc++_shared.so")
+            }
+        }
     compileOptions {
-        // Required by flutter_local_notifications (uses java.time backport).
-        isCoreLibraryDesugaringEnabled = true
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        isCoreLibraryDesugaringEnabled  = true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+        
     }
 
     kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
+        jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
     defaultConfig {
-        // Must match a client in android/app/google-services.json (Firebase
-        // project mugenanime-7482f). "com.mugenstream.pro" is the MugenAnimePro
-        // entry; the old scaffold default "com.mugenstream.anime_stream" had no
-        // Firebase client, so push/Remote Config never worked under it.
-        applicationId = "com.mugenstream.pro"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        // Firebase Remote Config requires API 23+.
-        minSdk = maxOf(flutter.minSdkVersion, 23)
+        applicationId = "com.surajanime.watch"
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    // Release signing comes from android/key.properties (committed to this
+    // private repo on purpose, with android/suraj-anime.jks, so any clone can
+    // sign). A missing file fails the build loudly rather than silently
+    // falling back to the debug key.
+    signingConfigs {
+        create("release") {
+            val props = Properties()
+            val propsFile = rootProject.file("key.properties")
+            require(propsFile.exists()) {
+                "android/key.properties is missing; it holds the release signing config."
+            }
+            propsFile.inputStream().use { props.load(it) }
+            storeFile = file(props.getProperty("storeFile"))
+            storePassword = props.getProperty("storePassword")
+            keyAlias = props.getProperty("keyAlias")
+            keyPassword = props.getProperty("keyPassword")
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
+            // R8 minification, re-enabled as a trial. It was previously off
+            // because Pigeon channel registration broke; the keep rules and
+            // enableR8.fullMode=false from that investigation are still in
+            // place, and the dependency set has moved on a long way since
+            // (Firebase 4.x/6.x, google_mobile_ads 5.3.1, newer AGP/Flutter),
+            // with modern Firebase/GMS artifacts shipping their own consumer
+            // ProGuard rules.
+            //
+            // MUST be runtime-tested before shipping: Pigeon failures surface
+            // as "Unable to establish connection on channel dev.flutter.pigeon.*"
+            // at runtime, so a green build proves nothing. Exercise Google
+            // sign-in, Firestore reads, FCM and an AdMob ad. If any channel
+            // breaks, check build/app/outputs/mapping/release/missing_rules.txt
+            // (R8 lists exactly what it could not resolve) and add those keeps
+            // rather than guessing -- or set this back to false.
+            //
+            // The old comment justified leaving this off by pointing at
+            // ffmpeg-kit-full-gpl and libvlc; neither is a dependency of this
+            // app. Actual split is ~29 MB of .dex (which R8 shrinks) against
+            // ~58 MB of .so (which it cannot).
+            isMinifyEnabled = true
+            // Left off deliberately: resource shrinking is a separate failure
+            // mode, and this trial changes one variable at a time.
+            isShrinkResources = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            ndk {
+                debugSymbolLevel = "FULL"
+            }
         }
     }
 }
@@ -50,7 +91,6 @@ android {
 flutter {
     source = "../.."
 }
-
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

@@ -1,0 +1,590 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:get/get.dart';
+import 'package:suraj_anime/app/controllers/ads_service.dart';
+import 'package:suraj_anime/app/data/offline/download_service.dart';
+import 'package:suraj_anime/app/data/offline/offline_mode_service.dart';
+import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
+import 'package:suraj_anime/app/data/sources/mixed_feed.dart';
+import 'package:suraj_anime/app/model/download_item.dart';
+import 'package:suraj_anime/app/model/episode.dart';
+import 'package:suraj_anime/app/model/season.dart';
+import 'package:suraj_anime/app/model/small_anime_detail.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/controllers/anime_detail_controller.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_episodes.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_header.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_overview.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_reviews.dart';
+import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_home_header.dart';
+import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_parts.dart';
+import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_trending.dart';
+import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart'
+    show WatchOpenIntent;
+import 'package:suraj_anime/app/modules/settings/bindings/settings_binding.dart';
+import 'package:suraj_anime/app/modules/settings/views/settings_view.dart';
+import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/ad_free_window.dart';
+import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
+import 'package:suraj_anime/app/views/views/comments_sheet.dart';
+import 'package:suraj_anime/app/views/views/vip_badge.dart';
+import 'package:suraj_anime/theme/kiro_tokens.dart';
+import 'package:suraj_anime/widget/latestEpisodeContainer.dart'
+    show replaceAnimeDetail;
+import 'package:suraj_anime/widget/ui/meta_line.dart';
+
+/// Test seams: the routes this page opens.
+@visibleForTesting
+Future<void> Function(List<dynamic> arguments)? detailWatchNavigateOverride;
+@visibleForTesting
+VoidCallback? detailOpenDownloadsOverride;
+@visibleForTesting
+VoidCallback? detailOpenCommentsOverride;
+@visibleForTesting
+ValueChanged<SmallAnimeDetail>? detailOpenRelatedOverride;
+@visibleForTesting
+VoidCallback? detailOpenAdultSettingsOverride;
+
+/// The anime detail page of the Kiro redesign ("Kiro — Naruto Shippuden
+/// (Compact)"): a sticky header, the split summary card with its action row,
+/// then Overview, Episodes and Reviews behind a segmented control.
+///
+/// One scroll view whatever the section: the header card scrolls away, and
+/// each section is its own slivers, so a long season's rows and a page of
+/// comments are built only as they come into view.
+class AnimeDetailView extends StatefulWidget {
+  const AnimeDetailView({super.key});
+
+  /// The tabs, for tests.
+  static const tabsKey = ValueKey('detail-tabs');
+
+  /// The adult-content banner, for tests.
+  static const adultBannerKey = ValueKey('detail-adult-banner');
+
+  @override
+  State<AnimeDetailView> createState() => _AnimeDetailViewState();
+}
+
+class _AnimeDetailViewState extends State<AnimeDetailView> {
+  final _tabsAnchor = GlobalKey();
+
+  /// "See all" on "More like this" was tapped: every title, not one row.
+  bool _allRelated = false;
+
+  AnimeDetailController get c => Get.find<AnimeDetailController>();
+
+  // ── Actions ───────────────────────────────────────────────────────────────
+
+  void _selectTab(DetailTab tab) {
+    c.selectTab(tab);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealTabs());
+  }
+
+  /// Puts the tabs at the top when the page was scrolled past them, so a
+  /// new section starts at its beginning rather than mid-way.
+  void _revealTabs() {
+    if (!mounted) return;
+    final ro = _tabsAnchor.currentContext?.findRenderObject();
+    final sc = c.scrollController;
+    if (ro == null || !sc.hasClients) return;
+    final viewport = RenderAbstractViewport.maybeOf(ro);
+    if (viewport == null) return;
+    final target = viewport.getOffsetToReveal(ro, 0).offset;
+    if (sc.offset > target) {
+      sc.jumpTo(target.clamp(0.0, sc.position.maxScrollExtent));
+    }
+  }
+
+  /// Opens the watch page on [episode] (or where it resumes when null);
+  /// [download] asks it to start that episode's download once it plays.
+  /// Every unlock, ad and VIP rule is the watch page's own, unchanged.
+  Future<void> _openWatch(Episode? episode, {bool download = false}) async {
+    if (OfflineModeService.noNetwork) {
+      OfflineModeService.needsInternet(download
+          ? 'Connect to the internet to download this episode.'
+          : 'Connect to the internet to watch this.');
+      return;
+    }
+    final main = c.animeDetails.value;
+    main.seasonList = c.seasonList.map((s) => s as Season?).toList();
+    final link = episode?.episodeLink ?? '';
+    final args = <dynamic>[
+      c.anime.value,
+      main,
+      if (link.isNotEmpty) link,
+      if (link.isNotEmpty && download) WatchOpenIntent.download,
+    ];
+    final navigate = detailWatchNavigateOverride;
+    if (navigate != null) {
+      await navigate(args);
+    } else {
+      await Get.toNamed(Routes.WATCH_ANIME, arguments: args);
+    }
+    // Episodes are watched over there: the ticks and the Resume label follow.
+    if (mounted && Get.isRegistered<AnimeDetailController>()) {
+      c.refreshWatched();
+    }
+  }
+
+  void _openDownloads() {
+    final open = detailOpenDownloadsOverride;
+    if (open != null) return open();
+    Get.toNamed(Routes.DOWNLOADS);
+  }
+
+  void _onEpisodeDownload(Episode ep, DownloadItem? item) {
+    switch (item?.status) {
+      case DownloadStatus.done:
+      case DownloadStatus.queued:
+      case DownloadStatus.fetching:
+      case DownloadStatus.downloading:
+        _openDownloads();
+      case DownloadStatus.paused:
+      case DownloadStatus.failed:
+        if (OfflineModeService.noNetwork) {
+          OfflineModeService.needsInternet(
+              'Connect to the internet to finish this download.');
+          return;
+        }
+        Get.find<DownloadService>().resume(item!.key);
+      case null:
+        _openWatch(ep, download: true);
+    }
+  }
+
+  Future<void> _openComments() async {
+    final open = detailOpenCommentsOverride;
+    if (open != null) return open();
+    if (OfflineModeService.noNetwork) {
+      OfflineModeService.needsInternet(
+          'Connect to the internet to read comments.');
+      return;
+    }
+    final id = c.targetId;
+    if (id.isEmpty) return;
+    await CommentsSheet.show(
+      context,
+      targetType: 'anime',
+      targetId: id,
+      title: c.anime.value.title,
+    );
+    // They may have added the newest comment themselves.
+    if (mounted) c.loadComments();
+  }
+
+  void _openRelated(SmallAnimeDetail item) {
+    final open = detailOpenRelatedOverride;
+    if (open != null) return open(item);
+    replaceAnimeDetail(item);
+  }
+
+  /// The adult-content banner: Settings, scrolled to the 18+ switch. Pushed
+  /// like the profile card pushes it; the binding's lazyPuts are ignored
+  /// where the controllers already exist, so nothing is swapped. The banner
+  /// follows the flag, so it shows the new mode on the way back.
+  void _openAdultSettings() {
+    final open = detailOpenAdultSettingsOverride;
+    if (open != null) return open();
+    Get.to(() => const SettingsView(focusAdultMode: true),
+        binding: SettingsBinding());
+  }
+
+  void _pickSeason() {
+    showKiroSeasonPicker(
+      context,
+      seasons: c.seasonList.toList(),
+      selected: c.selectedSeason.value,
+      onPick: c.selectSeason,
+    );
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = c;
+    return Scaffold(
+      backgroundColor: KiroTokens.surface,
+      appBar: KiroDetailTopBar(
+        onBack: () => Get.back(),
+        onSearch: () {
+          Get.back();
+          openHomeSearch();
+        },
+        bell: Obx(() {
+          final on = controller.isNotificationSubscribed.value;
+          return KiroIconButton(
+            icon: on ? Icons.notifications_active : Icons.notifications_none,
+            tooltip: 'Episode notifications',
+            toggled: on,
+            iconColor: on ? KiroTokens.tertiary : KiroTokens.onSurface,
+            onPressed: controller.toggleNotification,
+          );
+        }),
+      ),
+      body: LayoutBuilder(builder: (context, box) {
+        final side = detailSidePadding(context, box.maxWidth);
+        final width = box.maxWidth - side * 2;
+        return CustomScrollView(
+          controller: controller.scrollController,
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(side, KiroTokens.gutterMd, side, 0),
+              sliver: SliverToBoxAdapter(child: _top(controller)),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: side),
+              sliver: Obx(() => switch (controller.selectedTab.value) {
+                    DetailTab.overview => _overview(controller, width),
+                    DetailTab.episodes => _episodes(controller),
+                    DetailTab.reviews => _reviews(controller),
+                  }),
+            ),
+            SliverToBoxAdapter(
+              child:
+                  SizedBox(height: MediaQuery.paddingOf(context).bottom + 48),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
+  /// Summary card, actions and tabs.
+  Widget _top(AnimeDetailController controller) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Obx(() {
+          final anime = controller.animeDetails.value;
+          final seasons = controller.seasonList.length;
+          return KiroDetailSummary(
+            item: controller.anime.value,
+            anime: anime,
+            seasonCount: seasons,
+            loading: controller.isLoadingDetails.value,
+            rating: controller.rating.value,
+          );
+        }),
+        const SizedBox(height: KiroTokens.gutterMd),
+        Obx(() {
+          final loading = controller.isLoadingDetails.value;
+          // Read so the label follows the episodes and the watched ticks.
+          controller.episodeList.length;
+          controller.watchedKeys.length;
+          controller.selectedSeason.value;
+          return KiroDetailActions(
+            title: controller.anime.value.title,
+            playLabel: loading ? 'Play' : controller.playLabel,
+            showPlay: loading || controller.playable,
+            playLoading: loading,
+            onPlay: () => _openWatch(controller.playTarget),
+            saved: controller.isFavorite.value,
+            onToggleList: controller.toggleFavorite,
+            onDownload: () => _selectTab(DetailTab.episodes),
+          );
+        }),
+        // Titles the backend marks adult carry a warning, under the header
+        // and above the tabs and episodes.
+        Obx(() => controller.animeDetails.value.isAdult
+            ? Padding(
+                padding: const EdgeInsets.only(top: KiroTokens.gutterLg),
+                child: AdultTitleBanner(
+                  key: AnimeDetailView.adultBannerKey,
+                  onTap: _openAdultSettings,
+                ),
+              )
+            : const SizedBox.shrink()),
+        const SizedBox(height: KiroTokens.gutterXl),
+        Obx(() {
+          final total = controller.commentSummary.value.total;
+          return KiroDetailTabs(
+            key: _tabsAnchor,
+            selected: controller.selectedTab.value,
+            reviewsLabel: controller.commentsLoading.value
+                ? 'Reviews'
+                : 'Reviews (${detailCount(total)})',
+            onSelect: _selectTab,
+          );
+        }),
+        const SizedBox(height: KiroTokens.gutterXl),
+      ],
+    );
+  }
+
+  // ── Overview ──────────────────────────────────────────────────────────────
+
+  Widget _overview(AnimeDetailController controller, double width) {
+    final anime = controller.animeDetails.value;
+    final loading = controller.isLoadingDetails.value;
+    final next = controller.nextReleaseEpisodeDate.value;
+    final related = controller.recommendedList.toList(growable: false);
+    final cols = trendingColumns(context, width);
+    final facts = loading ? const <(String, String)>[] : detailFacts(anime);
+    final producers = anime.studio != '' ? anime.producers : const <String>[];
+    final shown = _allRelated ? related : related.take(cols).toList();
+    final scaler = MediaQuery.textScalerOf(context);
+    final tile = (width - (cols - 1) * KiroTokens.gutterMd) / cols;
+    final tileHeight = tile * 4 / 3 +
+        KiroTokens.gutterXs +
+        scaler.scale(15) * 20 / 15 +
+        KiroTokens.gutterXs +
+        scaler.scale(12) * 16 / 12 +
+        1;
+
+    final sections = <Widget>[
+      if (controller.loadFailed.value)
+        KiroHomeError(
+          title: "Couldn't load this title",
+          message: 'Check your connection, then try again.',
+          onRetry: controller.retry,
+        ),
+      if (next.title != null) KiroNextEpisodeCard(episode: next),
+      if (loading)
+        const KiroSynopsisSkeleton()
+      else if (anime.synopsis.trim().isNotEmpty)
+        KiroSynopsis(anime.synopsis, key: ValueKey(anime.synopsis)),
+      KiroRateCard(
+        title: controller.anime.value.title,
+        rating: controller.rating.value,
+        onRate: controller.rate,
+        latest: controller.commentSummary.value.latest,
+        loadingComments: controller.commentsLoading.value,
+        onOpenComments: _openComments,
+      ),
+      if (facts.isNotEmpty || producers.isNotEmpty)
+        KiroDetailsCard(facts: facts, producers: producers),
+    ];
+
+    return SliverMainAxisGroup(slivers: [
+      SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < sections.length; i++) ...[
+              if (i > 0) const SizedBox(height: KiroTokens.gutterXl),
+              sections[i],
+            ],
+          ],
+        ),
+      ),
+      if (related.isNotEmpty) ...[
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(top: kKiroSectionGap),
+            child: KiroSectionHeading(
+              title: 'More like this',
+              onSeeAll: !_allRelated && related.length > cols
+                  ? () => setState(() => _allRelated = true)
+                  : null,
+            ),
+          ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: kKiroHeadingGap)),
+        SliverGrid.builder(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: KiroTokens.gutterMd,
+            mainAxisSpacing: KiroTokens.gutterLg,
+            mainAxisExtent: tileHeight,
+          ),
+          itemCount: shown.length,
+          itemBuilder: (context, i) {
+            final item = shown[i];
+            return KiroPosterTile(
+              item: item,
+              onTap: () => _openRelated(item),
+              subtitle:
+                  KiroPosterTile.subtitleText(capitaliseType(item.type ?? '')),
+            );
+          },
+        ),
+      ],
+    ]);
+  }
+
+  // ── Episodes ──────────────────────────────────────────────────────────────
+
+  bool _locked() {
+    final adFree = Get.isRegistered<AdsService>() &&
+        adFreeWindowActive(
+            Get.find<AdsService>().adFreeUntil.value, DateTime.now());
+    return !(adFree || viewerIsVip());
+  }
+
+  String _languagesOf(Episode ep) {
+    final anime = c.animeDetails.value;
+    return switch (catalogueOfItem(c.anime.value)) {
+      CatalogueId.hindi => 'Hindi',
+      CatalogueId.anikoto =>
+        anime.dubbedEpisodes >= (ep.order ?? 1 << 30) ? 'Sub / Dub' : 'Sub',
+    };
+  }
+
+  Widget _episodes(AnimeDetailController controller) {
+    final seasons = controller.seasonList;
+    final selected = controller.selectedSeason.value;
+    final index = selected == null ? -1 : seasons.indexOf(selected);
+    final heading = selected == null
+        ? 'Episodes'
+        : detailSeasonHeading(selected, index < 0 ? 0 : index);
+    final loading =
+        controller.isLoadingDetails.value || controller.episodesLoading.value;
+    final all = controller.episodeList;
+    final visible = controller.visibleEpisodes;
+    final target = controller.playTarget;
+    final showTitle = controller.animeDetails.value.title;
+    final duration = controller.animeDetails.value.duration;
+    final downloads = Get.isRegistered<DownloadService>()
+        ? Get.find<DownloadService>()
+        : null;
+
+    final Widget body;
+    if (loading) {
+      body = SliverList.separated(
+        itemCount: 4,
+        separatorBuilder: (_, __) =>
+            const SizedBox(height: KiroTokens.gutterSm),
+        itemBuilder: (_, __) => const KiroEpisodeRowSkeleton(),
+      );
+    } else if (controller.episodesFailed.value) {
+      body = SliverToBoxAdapter(
+        child: KiroHomeError(
+          title: "Couldn't load episodes",
+          message: 'Check your connection, then try again.',
+          onRetry: () {
+            if (OfflineModeService.noNetwork) {
+              OfflineModeService.needsInternet(
+                  'Connect to the internet to load the episodes.');
+              return;
+            }
+            controller.loadEpisodes();
+          },
+        ),
+      );
+    } else if (visible.isEmpty) {
+      body = SliverToBoxAdapter(
+        child: KiroDetailCard(
+          child: Text(
+            all.isEmpty
+                ? (controller.playable || controller.loadFailed.value
+                    ? 'No episodes here yet.'
+                    : 'Nothing to play for this title yet.')
+                : 'No episode matches that number.',
+            style: KiroText.bodyMd.copyWith(color: KiroTokens.onSurfaceVariant),
+          ),
+        ),
+      );
+    } else {
+      body = SliverList.separated(
+        itemCount: visible.length,
+        separatorBuilder: (_, __) =>
+            const SizedBox(height: KiroTokens.gutterSm),
+        itemBuilder: (context, i) {
+          final ep = visible[i];
+          final title = detailEpisodeTitle(ep, showTitle: showTitle);
+          final watched = controller.isWatched(ep);
+          final line = detailEpisodeLine(ep,
+              duration: duration,
+              languages: _languagesOf(ep),
+              watched: watched);
+          final current = target != null && identical(ep, target);
+          return Obx(() {
+            // Always one observable read, even with no download service.
+            controller.watchedKeys.length;
+            final link = ep.episodeLink ?? '';
+            downloads?.items.length;
+            final item = link.isEmpty ? null : downloads?.itemFor(link);
+            return KiroEpisodeRow(
+              title: title,
+              line: line,
+              current: current,
+              locked: _locked(),
+              watched: watched,
+              download: item,
+              onPlay: () => _openWatch(ep),
+              onDownload: () => _onEpisodeDownload(ep, item),
+            );
+          });
+        },
+      );
+    }
+
+    return SliverMainAxisGroup(slivers: [
+      SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            KiroSeasonHeader(
+              heading: heading,
+              count: loading ? null : all.length,
+              onPick: seasons.length > 1 ? _pickSeason : null,
+            ),
+            const SizedBox(height: KiroTokens.gutterSm),
+            if (!loading && all.length > 1) ...[
+              KiroEpisodeTools(
+                query: controller.episodeQuery.value,
+                onQuery: (v) => controller.episodeQuery.value = v,
+                ascending: controller.episodesAscending.value,
+                onToggleSort: controller.episodesAscending.toggle,
+                showFillerToggle: controller.hasFillers,
+                fillerOn: controller.showFiller.value,
+                onToggleFiller: controller.showFiller.toggle,
+              ),
+              const SizedBox(height: KiroTokens.gutterMd),
+            ],
+          ],
+        ),
+      ),
+      body,
+    ]);
+  }
+
+  // ── Reviews ───────────────────────────────────────────────────────────────
+
+  Widget _reviews(AnimeDetailController controller) {
+    final summary = controller.commentSummary.value;
+    final comments = controller.comments.toList(growable: false);
+    final loadingList = controller.commentListLoading.value && comments.isEmpty;
+    return SliverMainAxisGroup(slivers: [
+      SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            KiroReviewSummary(
+              rating: controller.rating.value,
+              comments: summary.total,
+            ),
+            const SizedBox(height: KiroTokens.gutterSm),
+            KiroButton(
+              key: const ValueKey('detail-open-comments'),
+              primary: false,
+              large: true,
+              expand: true,
+              icon: Icons.forum_outlined,
+              label: summary.total == 0
+                  ? 'Write the first comment'
+                  : 'Open comments',
+              onPressed: _openComments,
+            ),
+            const SizedBox(height: KiroTokens.gutterSm),
+          ],
+        ),
+      ),
+      if (loadingList)
+        SliverList.separated(
+          itemCount: 3,
+          separatorBuilder: (_, __) =>
+              const SizedBox(height: KiroTokens.gutterMd),
+          itemBuilder: (_, __) => const KiroCommentSkeleton(),
+        )
+      else
+        SliverList.separated(
+          itemCount: comments.length,
+          separatorBuilder: (_, __) =>
+              const SizedBox(height: KiroTokens.gutterMd),
+          itemBuilder: (_, i) =>
+              KiroCommentCard(comment: comments[i], onTap: _openComments),
+        ),
+    ]);
+  }
+}

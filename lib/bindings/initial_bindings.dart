@@ -1,0 +1,72 @@
+import 'package:get/get.dart';
+import 'package:suraj_anime/app/controllers/ads_service.dart';
+import 'package:suraj_anime/app/controllers/billing_service.dart';
+import 'package:suraj_anime/app/data/api_service_provider.dart';
+import 'package:suraj_anime/app/data/auth_service_provider.dart';
+import 'package:suraj_anime/app/data/global_settings_provider.dart';
+import 'package:suraj_anime/app/data/offline/download_service.dart';
+import 'package:suraj_anime/app/data/offline/offline_mode_service.dart';
+import 'package:suraj_anime/app/data/storage_service_provider.dart';
+import 'package:suraj_anime/app/data/comment_service.dart';
+import 'package:suraj_anime/app/data/content/mugen_content_api.dart';
+import 'package:suraj_anime/app/data/manga/manga_api.dart';
+import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
+import 'package:suraj_anime/app/data/manga/manga_local.dart';
+import 'package:suraj_anime/app/data/recommendation_service.dart';
+import 'package:suraj_anime/app/data/mugen_api_service.dart';
+import 'package:suraj_anime/app/data/rating_service.dart';
+import 'package:suraj_anime/app/modules/home_screen/controllers/home_screen_controller.dart';
+import 'package:suraj_anime/app/modules/login/controllers/login_controller.dart';
+import 'package:suraj_anime/app/data/sources/catalogue.dart';
+import 'package:suraj_anime/app/data/sources/home_filter.dart';
+
+class InitialBinding extends Bindings {
+  @override
+  void dependencies() {
+    Get.put<ApiServiceProvider>(ApiServiceProvider(), permanent: true);
+    // The two catalogues (Hindi, anikoto Sub/Dub) behind one door.
+    Get.put<Catalogue>(Catalogue(), permanent: true);
+    // Which catalogue(s) Home shows: All | Sub/Dub | Hindi.
+    Get.put<HomeFilter>(HomeFilter(), permanent: true);
+    Get.lazyPut<GlobalSettingsProvider>(() => GlobalSettingsProvider());
+    Get.lazyPut<AuthServiceProvider>(() => AuthServiceProvider());
+    Get.lazyPut<LoginController>(() => LoginController());
+    Get.lazyPut<HomeScreenController>(() => HomeScreenController());
+    Get.put(MugenApiService());
+    // News posts and wallpapers. Lazy: nothing is built or fetched until one
+    // of those tabs is first shown.
+    Get.lazyPut<MugenContentApi>(() => MugenContentApi(), fenix: true);
+    // AdsService initializes AdMob only when serverConfig.showAds is true.
+    Get.put(AdsService());
+    // Play Billing for VIP — permanent: the purchase stream must survive
+    // navigation (Play can deliver purchase updates at any point, including
+    // next launch for slow payment methods).
+    Get.put(BillingService(), permanent: true);
+    // permanent: the service's only state is an in-memory summary cache, and
+    // that cache is what keeps star rows from flashing empty every time a detail
+    // page is reopened. Letting GetX dispose it on route teardown would put a
+    // request behind every single page open for no visible benefit.
+    Get.put(RatingService(), permanent: true);
+    Get.put(RecommendationService(), permanent: true);
+    Get.put(CommentService(), permanent: true);
+    // permanent: an active download must survive navigation, and the loopback
+    // media server it owns backs any offline playback in progress.
+    Get.put(DownloadService(), permanent: true);
+    // Manga: Suraj's own /manga/* API (after ApiServiceProvider, whose client
+    // it uses) and the device-local reader state.
+    Get.put(MangaApi(), permanent: true);
+    Get.put(MangaLocal(), permanent: true);
+    // permanent: the chapter download queue must survive navigation.
+    Get.put(MangaDownloads(), permanent: true);
+    // permanent: decides online vs offline home before the splash leaves,
+    // and keeps watching the network for the rest of the session.
+    final offline = Get.put(OfflineModeService(), permanent: true);
+    // History written while offline could not reach the server; send it the
+    // moment the network is back rather than waiting for the next change.
+    offline.addReconnectListener(() {
+      if (Get.isRegistered<LocalStorageService>()) {
+        Get.find<LocalStorageService>().flushPendingSync();
+      }
+    });
+  }
+}

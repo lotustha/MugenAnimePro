@@ -1,0 +1,203 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Onboarding — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <main class="relative min-h-[884px] w-full max-w-[390px] mx-auto bg-background overflow-hidden flex flex-col justify-between" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Full-bleed anime key art -->
+    <div class="absolute inset-0 z-0">
+      <img id="slide-image-0" src="https://lh3.googleusercontent.com/aida/ALJJyrAoo1xTsangC4GqdJdBKdEgAusejqA1DzJIheb9Wptmub33zz093xlNTJXOkS3RwGpiSqdaDP7x7xeyGLIRmZF0kPuaJbramliRjY7ENGAXGduhLkf5C6wa2qidEiMIiAMLV_2kgDhgFEfUlh_M9Tn_mYDrxGWVIBoqYcT8k3nVaREUOcxfTZUh5AohkLEWkh7UpiGheKGY37BTcL230njfDHO-2E-bwWW_RwyTRYrvjh0qwY4Sg8PpbBAJ" alt="Anime traveler overlooking a twilight city" class="w-full h-full object-cover">
+      <img id="slide-image-1" src="https://lh3.googleusercontent.com/aida/ALJJyrAPNve0eAo9AB5Wl6LCyOMv4uSdAWiA-3IVKfQI6Chzj0RcND8W9CJ5aBp-0l1OS9WTF9nfBd_k8gZCsEZoYIfqZtX18r576ox7O9aiqPCMl6J6VhXbHEmq8HCLvWDitsGOWNzK5Ombr80AXp39KW3EeQY5_HgkrovrVtctiASyxARSP-GzW1v6FUXLHa9IK-nhAeFREZKXasCjxBhBOHAKmrGRljuDwTcJKrs4kvXSsuGSyDpSTQRQYkk" alt="Anime swordswoman beneath a crimson moon" class="w-full h-full object-cover hidden">
+      <img id="slide-image-2" src="https://lh3.googleusercontent.com/aida/ALJJyrCTcJAtMuo02Pr-0HHkxSp_zNg9tbWlhkrxaW1smJPKQJU2bWRF_Wx4nxH2VZp7qr13KJw_aVX0a1YFyQg-IjrXh5tSdJNZqeO2Cm9BMBu7RhrXlV8_R8V4U5xiG5zGeiY5mPU2LdH5a0q1T1z_L3WCaw--Tu5HPup1fhyPW_9x5TpfFWcvmBzV8PcmF9v3nshMS_t0Ifrjn5bNhom0RHk95Trg89LZ2XzuDffbTPN1GBSGMdCbzdtM0RQK" alt="Atmospheric anime train station at night" class="w-full h-full object-cover hidden">
+      <div class="absolute inset-0 bg-gradient-to-t from-background via-background/85 to-background/20"></div>
+    </div>
+
+    <!-- Top spacer -->
+    <header class="relative z-10 flex items-center justify-end px-page-margin pt-gutter-lg"></header>
+
+    <!-- Bottom content -->
+    <section class="relative z-10 px-page-margin pb-gutter-xl pt-gutter-xl flex flex-col gap-gutter-lg">
+      <div class="flex flex-col gap-gutter-sm">
+        <h1 id="slide-title" data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-on-surface text-balance">Anime in Sub, Dub &amp; Hindi</h1>
+        <p id="slide-body" data-component-id="typography-body" data-component-type="typography" data-component-variant="body" data-design-text-token="body-md" class="font-body text-body-md text-secondary-text text-pretty max-w-prose">Stream top series and films in the language you love.</p>
+      </div>
+
+      <!-- Page dots -->
+      <div class="flex items-center gap-gutter-sm" role="tablist" aria-label="Onboarding slides">
+        <button type="button" data-dot="0" aria-label="Slide 1" aria-selected="true" class="h-1.5 w-6 rounded-full bg-accent transition-colors duration-state-change ease-state-change"></button>
+        <button type="button" data-dot="1" aria-label="Slide 2" aria-selected="false" class="h-1.5 w-1.5 rounded-full bg-outline transition-colors duration-state-change ease-state-change"></button>
+        <button type="button" data-dot="2" aria-label="Slide 3" aria-selected="false" class="h-1.5 w-1.5 rounded-full bg-outline transition-colors duration-state-change ease-state-change"></button>
+      </div>
+
+      <!-- Two-button action bar -->
+      <div class="grid grid-cols-2 gap-gutter-sm">
+        <button id="skip-btn" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center rounded-full bg-primary/20 text-primary px-gutter-lg py-3.5 font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          <span data-design-text-token="label-lg">Skip</span>
+        </button>
+        <button id="next-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center rounded-full bg-primary text-on-primary px-gutter-lg py-3.5 font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-on-surface active:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          <span id="next-btn-label" data-design-text-token="label-lg">Next</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var slides = [
+        {
+          title: 'Anime in Sub, Dub & Hindi',
+          body: 'Stream top series and films in the language you love.',
+          cta: 'Next'
+        },
+        {
+          title: 'Built for smooth streaming',
+          body: 'Crisp playback, offline downloads, and zero clutter.',
+          cta: 'Next'
+        },
+        {
+          title: 'Manga, news & wallpapers',
+          body: 'Read chapters, follow updates, and save artwork.',
+          cta: 'Get started'
+        }
+      ];
+
+      var current = 0;
+      var titleEl = document.getElementById('slide-title');
+      var bodyEl = document.getElementById('slide-body');
+      var btnLabel = document.getElementById('next-btn-label');
+      var nextBtn = document.getElementById('next-btn');
+      var skipBtn = document.getElementById('skip-btn');
+      var dots = document.querySelectorAll('[data-dot]');
+
+      function render(index) {
+        current = index;
+        titleEl.textContent = slides[index].title;
+        bodyEl.textContent = slides[index].body;
+        btnLabel.textContent = slides[index].cta;
+
+        for (var i = 0; i < slides.length; i++) {
+          var img = document.getElementById('slide-image-' + i);
+          if (i === index) {
+            img.classList.remove('hidden');
+          } else {
+            img.classList.add('hidden');
+          }
+        }
+
+        dots.forEach(function (dot, i) {
+          if (i === index) {
+            dot.classList.remove('w-1.5', 'bg-outline');
+            dot.classList.add('w-6', 'bg-accent');
+            dot.setAttribute('aria-selected', 'true');
+          } else {
+            dot.classList.remove('w-6', 'bg-accent');
+            dot.classList.add('w-1.5', 'bg-outline');
+            dot.setAttribute('aria-selected', 'false');
+          }
+        });
+      }
+
+      nextBtn.addEventListener('click', function () {
+        if (current < slides.length - 1) {
+          render(current + 1);
+        } else {
+          render(0);
+        }
+      });
+
+      skipBtn.addEventListener('click', function () {
+        render(slides.length - 1);
+      });
+
+      dots.forEach(function (dot) {
+        dot.addEventListener('click', function () {
+          render(Number(dot.getAttribute('data-dot')));
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

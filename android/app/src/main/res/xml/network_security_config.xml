@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Offline playback serves downloaded episodes from a loopback HTTP server
+  (http://127.0.0.1:<port>/…), and ExoPlayer refuses cleartext by default on
+  API 28+. Permit cleartext to localhost ONLY; every other host keeps the
+  platform default (cleartext denied), so this does not loosen the app's
+  network posture for any real remote host.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

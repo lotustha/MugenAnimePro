@@ -1,0 +1,160 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <main class="min-h-[884px] w-full max-w-[390px] mx-auto bg-background flex flex-col gap-gutter-lg px-page-margin py-gutter-md" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <header class="flex flex-col gap-gutter-xs">
+      <button type="button" aria-label="Back" class="w-10 h-10 -ml-2 inline-flex items-center justify-center rounded-full text-on-surface hover:bg-surface-card">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">arrow_back</span>
+      </button>
+      <h1 class="font-display text-display-lg-mobile text-on-surface" data-design-text-token="display-lg-mobile">Settings</h1>
+    </header>
+
+    <!-- Apple ID Style Profile Header -->
+    <section class="flex items-center gap-gutter-md p-gutter-md rounded-card bg-surface-card border border-outline">
+      <div class="w-14 h-14 rounded-full bg-accent/20 flex items-center justify-center font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">AS</div>
+      <div class="flex flex-col flex-1 min-w-0">
+        <h2 class="font-headline text-title-md text-on-surface truncate" data-design-text-token="title-md">Aarav Sharma</h2>
+        <span class="font-body text-body-sm text-secondary-text truncate" data-design-text-token="body-sm">aarav.sharma@gmail.com</span>
+      </div>
+      <span class="material-symbols-outlined text-secondary-text text-title-md" aria-hidden="true">chevron_right</span>
+    </section>
+
+    <!-- Apple Inset Grouped Rows with Icon Badges -->
+    <section class="rounded-card bg-surface-card border border-outline divide-y divide-outline">
+      <a href="#account" class="flex items-center justify-between px-gutter-md py-3">
+        <div class="flex items-center gap-gutter-md">
+          <span class="w-7 h-7 rounded bg-accent/15 text-accent inline-flex items-center justify-center"><span class="material-symbols-outlined text-title-md" aria-hidden="true">person</span></span>
+          <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Account</span>
+        </div>
+        <span class="material-symbols-outlined text-secondary-text text-title-md" aria-hidden="true">chevron_right</span>
+      </a>
+      <a href="#playback" class="flex items-center justify-between px-gutter-md py-3">
+        <div class="flex items-center gap-gutter-md">
+          <span class="w-7 h-7 rounded bg-accent/15 text-accent inline-flex items-center justify-center"><span class="material-symbols-outlined text-title-md" aria-hidden="true">play_circle</span></span>
+          <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Playback</span>
+        </div>
+        <span class="material-symbols-outlined text-secondary-text text-title-md" aria-hidden="true">chevron_right</span>
+      </a>
+      <a href="#downloads" class="flex items-center justify-between px-gutter-md py-3">
+        <div class="flex items-center gap-gutter-md">
+          <span class="w-7 h-7 rounded bg-accent/15 text-accent inline-flex items-center justify-center"><span class="material-symbols-outlined text-title-md" aria-hidden="true">download</span></span>
+          <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Downloads</span>
+        </div>
+        <span class="material-symbols-outlined text-secondary-text text-title-md" aria-hidden="true">chevron_right</span>
+      </a>
+      <a href="#notifications" class="flex items-center justify-between px-gutter-md py-3">
+        <div class="flex items-center gap-gutter-md">
+          <span class="w-7 h-7 rounded bg-accent/15 text-accent inline-flex items-center justify-center"><span class="material-symbols-outlined text-title-md" aria-hidden="true">notifications</span></span>
+          <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Notifications</span>
+        </div>
+        <span class="material-symbols-outlined text-secondary-text text-title-md" aria-hidden="true">chevron_right</span>
+      </a>
+      <a href="#appearance" class="flex items-center justify-between px-gutter-md py-3">
+        <div class="flex items-center gap-gutter-md">
+          <span class="w-7 h-7 rounded bg-accent/15 text-accent inline-flex items-center justify-center"><span class="material-symbols-outlined text-title-md" aria-hidden="true">palette</span></span>
+          <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Appearance</span>
+        </div>
+        <span class="material-symbols-outlined text-secondary-text text-title-md" aria-hidden="true">chevron_right</span>
+      </a>
+      <a href="#about" class="flex items-center justify-between px-gutter-md py-3">
+        <div class="flex items-center gap-gutter-md">
+          <span class="w-7 h-7 rounded bg-accent/15 text-accent inline-flex items-center justify-center"><span class="material-symbols-outlined text-title-md" aria-hidden="true">info</span></span>
+          <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">About</span>
+        </div>
+        <span class="material-symbols-outlined text-secondary-text text-title-md" aria-hidden="true">chevron_right</span>
+      </a>
+    </section>
+
+    <button type="button" class="w-full py-3.5 rounded-card bg-surface-card border border-outline font-label text-label-lg text-secondary-text hover:text-on-surface">
+      <span data-design-text-token="label-lg">Sign out</span>
+    </button>
+  </main>
+
+
+</body></html>
