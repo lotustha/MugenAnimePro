@@ -214,17 +214,17 @@ class SettingsView extends StatelessWidget {
             SettingsSection(
               title: 'About & Support',
               rows: [
-                _linkRow(
-                    'Privacy Policy', 'https://noonanime.com/privacy-policy'),
+                _linkRow('Privacy Policy',
+                    'https://mugenstream.fun/apps/mugen-pro/privacy-policy'),
                 Obx(() => _linkRow(
                     'App Version',
                     settingsController.appVersion.value.isEmpty
                         ? '…'
                         : settingsController.appVersion.value,
                     showArrow: false)),
-                _linkRow('Contact Support', 'https://noonanime.com/contact-us'),
-                _linkRow('Facebook Support',
-                    'https://www.facebook.com/noonanimeapp'),
+                _linkRow(
+                    'Contact Support', 'https://mugenstream.fun/apps/mugen-pro'),
+                _linkRow('Discord Community', 'https://discord.gg/NFzXVHS4Q9'),
               ],
             ),
             const _MoreAppsSection(),

@@ -10,7 +10,7 @@ import 'package:suraj_anime/app/data/global_settings_provider.dart';
 /// A VIP purchase must actually silence ads.
 ///
 /// `AdsService._showAds` used to read only `ServerConfig.showAds` — the global
-/// kill switch cached from the Firestore `surajAnime/appConfig` doc. The
+/// kill switch cached from the Firestore `mugenPro/appConfig` doc. The
 /// *per-user* pro flag is `GlobalSettingsProvider.globalShowAds`, which the
 /// backend derives from `proUntil` and returns on `GET /user`. Because the ad
 /// gate never consulted it, a paying VIP subscriber still got "Unlock this

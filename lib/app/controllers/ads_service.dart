@@ -27,7 +27,7 @@ class AdsService extends GetxService {
   ServerConfig? _config;
   AdmobAdsController? _admob;
 
-  /// Global kill switch, from the Firestore `surajAnime/appConfig` doc cached in
+  /// Global kill switch, from the Firestore `mugenPro/appConfig` doc cached in
   /// GetStorage. Applies to everyone; snapshotted once in [onInit].
   bool get _adsAllowedGlobally => _config?.showAds ?? true;
 

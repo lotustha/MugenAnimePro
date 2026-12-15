@@ -11,6 +11,7 @@ import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/model/server_config.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
+import 'package:suraj_anime/app/utils/default_server_config.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:suraj_anime/app/utils/orientation_policy.dart';
 import 'package:suraj_anime/app/utils/startup_config.dart';
@@ -161,12 +162,15 @@ Future<void> ensureInitialized() async {
   if (kIsWeb || Platform.isWindows) {
     await Firebase.initializeApp(
       options: const FirebaseOptions(
-        apiKey: "AIzaSyCQHLjP1CH_nVQAmkjoAPmPXmXi2rdowWw",
-        authDomain: "suraj-anime-watch.firebaseapp.com",
-        projectId: "suraj-anime-watch",
-        storageBucket: "suraj-anime-watch.firebasestorage.app",
-        messagingSenderId: "355494497847",
-        appId: "1:355494497847:android:dbe8c57bb10617698139b2",
+        // Mugen Pro's own project (mugenanime-7482f). It has no web app
+        // registered, so this borrows the com.mugenstream.pro Android app's
+        // values from android/app/google-services.json.
+        apiKey: "AIzaSyCjS5Cwig2S8sax8ki90Wcsu4a9P7QiF0Q",
+        authDomain: "mugenanime-7482f.firebaseapp.com",
+        projectId: "mugenanime-7482f",
+        storageBucket: "mugenanime-7482f.firebasestorage.app",
+        messagingSenderId: "477116627826",
+        appId: "1:477116627826:android:44d45dde762094658c3beb",
       ),
     );
   } else {
@@ -194,7 +198,7 @@ Future<void> ensureInitialized() async {
 /// Deliberately a field rather than an await in [main]: see the comment there.
 late Future<bool> serverConfigReady;
 
-/// Fetches `surajAnime/appConfig` into GetStorage, cache-first.
+/// Fetches `mugenPro/appConfig` into GetStorage, cache-first.
 ///
 /// Startup used to await a single unguarded Firestore read. One transient
 /// failure (or a slow connection) left `serverConfig` missing for the entire
@@ -213,6 +217,12 @@ late Future<bool> serverConfigReady;
 /// leaves the previous launch's config exactly where it was.
 Future<bool> _loadServerConfig(FirestoreService firestoreService) {
   final storage = GetStorage();
+  // Mugen Pro: a first launch starts from the bundled seed rather than from
+  // nothing (see kDefaultServerConfig), so it is never left without API
+  // hosts. Firestore still refreshes it in the background.
+  if (!storage.hasData('serverConfig')) {
+    storage.write('serverConfig', Map<String, dynamic>.of(kDefaultServerConfig));
+  }
   final hasCachedConfig = storage.hasData('serverConfig');
 
   // The screenshot block (FLAG_SECURE) is scoped to the player pages — see
@@ -222,7 +232,8 @@ Future<bool> _loadServerConfig(FirestoreService firestoreService) {
     hasCachedConfig: hasCachedConfig,
     fetch: () async {
       final snapshot =
-          await firestoreService.getDocument('surajAnime', 'appConfig');
+          await firestoreService.getDocument(
+              kServerConfigCollection, kServerConfigDocument);
       if (snapshot == null || !snapshot.exists) return null;
       final data = snapshot.data();
       return data == null ? null : Map<String, dynamic>.from(data);

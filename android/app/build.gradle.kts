@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    namespace = "com.surajanime.watch"
+    namespace = "com.mugenstream.pro"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
     packaging {
@@ -28,34 +28,35 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.surajanime.watch"
+        // Mugen Pro's Play listing. Must match a client in
+        // android/app/google-services.json (Firebase project mugenanime-7482f).
+        applicationId = "com.mugenstream.pro"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
-    // Release signing comes from android/key.properties (committed to this
-    // private repo on purpose, with android/suraj-anime.jks, so any clone can
-    // sign). A missing file fails the build loudly rather than silently
-    // falling back to the debug key.
+    // Release signing: android/key.properties when it exists (gitignored,
+    // never committed, with its keystore beside it); otherwise the debug
+    // keystore, which is what Mugen Pro 1.0.0 (versionCode 1) shipped with.
+    // See the upload-key note in CLAUDE.md before changing either.
+    val keyPropsFile = rootProject.file("key.properties")
     signingConfigs {
-        create("release") {
-            val props = Properties()
-            val propsFile = rootProject.file("key.properties")
-            require(propsFile.exists()) {
-                "android/key.properties is missing; it holds the release signing config."
+        if (keyPropsFile.exists()) {
+            create("release") {
+                val props = Properties()
+                keyPropsFile.inputStream().use { props.load(it) }
+                storeFile = file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
             }
-            propsFile.inputStream().use { props.load(it) }
-            storeFile = file(props.getProperty("storeFile"))
-            storePassword = props.getProperty("storePassword")
-            keyAlias = props.getProperty("keyAlias")
-            keyPassword = props.getProperty("keyPassword")
         }
     }
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             // R8 minification, re-enabled as a trial. It was previously off
             // because Pigeon channel registration broke; the keep rules and
             // enableR8.fullMode=false from that investigation are still in

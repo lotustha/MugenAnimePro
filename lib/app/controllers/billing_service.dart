@@ -22,9 +22,9 @@ class VipTier {
 /// Product ids must match Play Console EXACTLY (and the server's tier map in
 /// hindianime index.php verifyVipPurchase).
 const List<VipTier> kVipTiers = [
-  VipTier('suraj_vip_1m', '1 Month', r'$1.99'),
-  VipTier('suraj_vip_3m', '3 Months', r'$5.90', badge: 'Popular'),
-  VipTier('suraj_vip_12m', '1 Year', r'$19.00', badge: 'Best value'),
+  VipTier('mugen_vip_1m', '1 Month', r'$1.99'),
+  VipTier('mugen_vip_3m', '3 Months', r'$5.90', badge: 'Popular'),
+  VipTier('mugen_vip_12m', '1 Year', r'$19.00', badge: 'Best value'),
 ];
 
 /// Copy for VIP entry points outside the VIP page.

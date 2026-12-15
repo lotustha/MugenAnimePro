@@ -10,8 +10,8 @@ import 'package:suraj_anime/app/model/in_app_message.dart';
 class MugenApiService extends GetxService {
   static const String baseUrl = 'https://mugenstream.fun';
 
-  /// Slug for Suraj Anime in the MugenStream catalog (register it there too).
-  static const String appSlug = 'suraj-anime';
+  /// Slug for Mugen Pro in the MugenStream catalog (`/api/apps` lists it).
+  static const String appSlug = 'mugen-pro';
 
   final Dio _dio = apiDio(BaseOptions(
     baseUrl: baseUrl,
@@ -25,7 +25,7 @@ class MugenApiService extends GetxService {
 
   // ── App Catalog (cross-promotion) ──────────────────────────────────────────
 
-  static const String _selfPackage = 'com.surajanime.watch';
+  static const String _selfPackage = 'com.mugenstream.pro';
 
   List<CatalogApp>? _catalogCache;
 

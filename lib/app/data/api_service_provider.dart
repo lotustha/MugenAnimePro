@@ -47,7 +47,7 @@ List<dynamic> aniListSearchMedia(Object? payload) {
 }
 
 /// This app's Play package, as the backend's purchase verifier expects it.
-const String kPlayPackage = 'com.surajanime.watch';
+const String kPlayPackage = 'com.mugenstream.pro';
 
 /// Library-level alias so the parser can be tested without constructing the
 /// service, which needs GetStorage and a server config.

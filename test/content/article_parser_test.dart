@@ -528,7 +528,7 @@ void main() {
   group('newsShareText', () {
     test('the Play Store link', () {
       expect(kPlayStoreUrl,
-          'https://play.google.com/store/apps/details?id=com.surajanime.watch');
+          'https://play.google.com/store/apps/details?id=com.mugenstream.pro');
     });
 
     test('with a source', () {
@@ -538,7 +538,7 @@ void main() {
             sourceUrl: 'https://animecorner.me/x/'),
         'SPYAIR Rocked London\nhttps://animecorner.me/x/\n\n'
         'Shared from Kiro\n'
-        'https://play.google.com/store/apps/details?id=com.surajanime.watch',
+        'https://play.google.com/store/apps/details?id=com.mugenstream.pro',
       );
     });
 
@@ -546,7 +546,7 @@ void main() {
       expect(
         newsShareText(title: 'Hell Mode Season 2'),
         'Hell Mode Season 2\n\nRead it on Kiro\n'
-        'https://play.google.com/store/apps/details?id=com.surajanime.watch',
+        'https://play.google.com/store/apps/details?id=com.mugenstream.pro',
       );
     });
   });

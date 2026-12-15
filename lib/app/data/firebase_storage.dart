@@ -19,7 +19,7 @@ class FirestoreService extends GetxService {
       "externalAnimeServer": "https://hianime.to",
       "userDataServer": "https://www.noonanime.com"
     };
-    setDocument('surajAnime', 'appConfig', data);
+    setDocument('mugenPro', 'appConfig', data);
   }
 
   Future<void> setDocument(

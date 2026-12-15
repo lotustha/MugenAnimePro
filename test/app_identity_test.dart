@@ -197,7 +197,7 @@ void main() {
       expect(
         mangaShareText('One Piece'),
         'Read One Piece on Kiro: '
-        'https://play.google.com/store/apps/details?id=com.surajanime.watch',
+        'https://play.google.com/store/apps/details?id=com.mugenstream.pro',
       );
     });
 

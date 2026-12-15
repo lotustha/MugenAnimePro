@@ -24,7 +24,7 @@ import 'package:suraj_anime/widget/kiro/kiro_page_parts.dart';
 
 /// Play Store listing, the app's only public link (there are no deep links).
 const _storeUrl =
-    'https://play.google.com/store/apps/details?id=com.surajanime.watch';
+    'https://play.google.com/store/apps/details?id=com.mugenstream.pro';
 
 /// The text shared for a manga title: its name and where to get the app.
 String mangaShareText(String title) => 'Read $title on $kAppName: $_storeUrl';

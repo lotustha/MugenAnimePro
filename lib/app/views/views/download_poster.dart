@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
+import 'package:suraj_anime/app/utils/app_identity.dart';
 
 /// Finds a poster in the image cache without touching the network: the file
 /// CachedNetworkImage saved when the poster was last shown online, or null.
@@ -159,7 +160,7 @@ class TitleTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = colorFor(title);
-    final shown = title.trim().isEmpty ? 'Kiro' : title.trim();
+    final shown = title.trim().isEmpty ? kAppName : title.trim();
     return DecoratedBox(
       key: const ValueKey('title-tile'),
       decoration: BoxDecoration(

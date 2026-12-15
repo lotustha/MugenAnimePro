@@ -320,7 +320,7 @@ class NotificationService extends GetxController {
     // the installs that were subscribed by the old tabs.
     unsubscribeFromTopic("new_posts");
     unsubscribeFromTopic("new_wallpapers");
-    subscribeToTopic("inapp_com_surajanime_watch");
+    subscribeToTopic("inapp_com_mugenstream_pro");
 
     // Opportunistic, so an install that was already signed in when this
     // shipped picks its topic up on the next launch instead of waiting for a

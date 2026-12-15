@@ -505,7 +505,7 @@ void main() {
           wallpaperShareText(w),
           'Wallpaper from Kiro\n'
           'Source: https://wallhaven.cc/w/8gpwmy\n'
-          'https://play.google.com/store/apps/details?id=com.surajanime.watch');
+          'https://play.google.com/store/apps/details?id=com.mugenstream.pro');
       expect(wallpaperShareText(w), endsWith('\n$kPlayStoreUrl'));
     });
 

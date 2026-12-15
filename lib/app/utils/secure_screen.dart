@@ -35,7 +35,7 @@ class SecureScreen {
   static bool enabled = false;
 
   static const MethodChannel channel =
-      MethodChannel('com.surajanime.watch/secure_screen');
+      MethodChannel('com.mugenstream.pro/secure_screen');
 
   static int _holders = 0;
 

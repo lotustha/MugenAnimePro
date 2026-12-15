@@ -34,7 +34,7 @@
         android:required="false" />
 
     <application
-        android:label="Kiro"
+        android:label="Mugen Pro"
         android:name="${applicationName}"
         android:networkSecurityConfig="@xml/network_security_config"
         android:requestLegacyExternalStorage="true"
@@ -84,16 +84,14 @@
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_stat_kiro" />
 
-        <!-- AdMob App ID: Kiro's own app in the owner's AdMob account (created
-             2026-12-15). Before that this was Google's sample test ID
-             (ca-app-pub-3940256099942544~3347511713), so Kiro earned nothing.
-             Ad *unit* IDs are server-driven (surajAnime/appConfig
-             noonMLAdmobInterstitialID / noonMLAdmobRewardID); only the App ID is
-             baked in, because the SDK reads it from the manifest before any
-             config is available. -->
+        <!-- AdMob App ID: Google's sample TEST app id. Mugen Pro has no AdMob
+             app yet; replace this with its real App ID when the owner creates
+             one (ad *unit* ids are server-driven, mugenPro/appConfig
+             noonMLAdmobInterstitialID / noonMLAdmobRewardID). The SDK reads
+             this from the manifest before any config is available. -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-1368455939381864~6775126365" />
+            android:value="ca-app-pub-3940256099942544~3347511713" />
 
     </application>
     

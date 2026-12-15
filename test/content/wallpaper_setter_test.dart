@@ -29,7 +29,7 @@ void main() {
   });
 
   test('the channel and the wire names', () {
-    expect(WallpaperSetter.channel.name, 'com.surajanime.watch/wallpaper');
+    expect(WallpaperSetter.channel.name, 'com.mugenstream.pro/wallpaper');
     expect(WallpaperTarget.values.map((t) => t.name), ['home', 'lock', 'both']);
   });
 

@@ -34,7 +34,7 @@ class WallpaperSetter {
   const WallpaperSetter();
 
   static const MethodChannel channel =
-      MethodChannel('com.surajanime.watch/wallpaper');
+      MethodChannel('com.mugenstream.pro/wallpaper');
 
   /// The device has wallpapers and lets this user change them. Off Android
   /// the channel is not asked.

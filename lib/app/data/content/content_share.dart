@@ -7,7 +7,7 @@ import 'package:suraj_anime/app/utils/app_identity.dart';
 /// The app's Play Store page: the one link of ours that a shared item can
 /// carry (the site has no page for an article).
 const kPlayStoreUrl =
-    'https://play.google.com/store/apps/details?id=com.surajanime.watch';
+    'https://play.google.com/store/apps/details?id=com.mugenstream.pro';
 
 /// The text shared for a news article: its title, the source's address when
 /// the article names one, and where to get the app.

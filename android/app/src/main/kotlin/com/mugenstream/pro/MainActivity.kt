@@ -1,4 +1,4 @@
-package com.surajanime.watch
+package com.mugenstream.pro
 
 import android.app.WallpaperManager
 import android.graphics.BitmapFactory
@@ -63,7 +63,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "com.surajanime.watch/secure_screen",
+            "com.mugenstream.pro/secure_screen",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "setSecure" -> {
@@ -109,7 +109,7 @@ class MainActivity : FlutterActivity() {
         // API used here exists since API 24 or earlier, and minSdk is 24.
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "com.surajanime.watch/wallpaper",
+            "com.mugenstream.pro/wallpaper",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "isSupported" -> result.success(canSetWallpaper())

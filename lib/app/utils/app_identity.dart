@@ -1,18 +1,22 @@
 /// The name a person reads: launcher label, wordmark, share texts, the
 /// gallery album. Identifiers (the application id, the Dart package, the
 /// Firebase project, storage keys) keep their own values and never use this.
-const String kAppName = 'Kiro';
+const String kAppName = 'Mugen Pro';
 
 /// What a viewer with no usable name of their own is called, next to their
 /// comments and in a watch party. Never the email address.
 const String kDefaultViewerName = '$kAppName viewer';
 
-/// What [kDefaultViewerName] was before the app was called Kiro, and what
-/// the shared backend (and the app this one was forked from) puts where a
-/// name is missing. The server keeps the name each comment and party seat
+/// What [kDefaultViewerName] was before the app was called Mugen Pro, and
+/// what the shared backend (and the apps this one was forked from, Kiro and
+/// NooN) puts where a name is missing. The server keeps the name each comment and party seat
 /// was posted under, and an install that has not updated still posts the
 /// first one. Matched, never shown.
-const Set<String> _kFormerDefaultViewerNames = {'Suraj viewer', 'NooN viewer'};
+const Set<String> _kFormerDefaultViewerNames = {
+  'Kiro viewer',
+  'Suraj viewer',
+  'NooN viewer',
+};
 
 /// The name to show for a viewer the server calls [raw].
 ///
