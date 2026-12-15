@@ -574,7 +574,7 @@ void viewControlCases() {
     }
 
     testWidgets(
-        'the picked quality is the selected Kiro chip; Download is the '
+        'the picked quality is the selected Mugen Pro chip; Download is the '
         'primary-container action', (t) async {
       await t.pumpWidget(host(DownloadPickerSheet(
         master: master,

@@ -328,7 +328,7 @@ void main() {
         list.padding!.resolve(TextDirection.ltr).bottom, kBottomNavHeight + 16);
   });
 
-  testWidgets('ProfileSummaryCard: Kiro card, stats in the headline face',
+  testWidgets('ProfileSummaryCard: Mugen Pro card, stats in the headline face',
       (tester) async {
     await tester.pumpWidget(
         const GetMaterialApp(home: Scaffold(body: ProfileSummaryCard())));

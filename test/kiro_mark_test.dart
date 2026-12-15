@@ -63,7 +63,7 @@ Future<_Bitmap> _decode(File file) async {
   return bitmap;
 }
 
-// The status icon keeps the sun and the K of the 88-unit design and brings
+// The status icon keeps the sun and the M of the 88-unit design and brings
 // the horizon in to x 12..76, y 46.5..50.5, so the drawing is 64 units wide
 // and centred on (44, 33.25). Those 64 units are 22 of the icon's 24 dp.
 int _statusX(double u, int px) => ((12 + (u - 44) * 22 / 64) * px / 24).floor();
@@ -117,21 +117,21 @@ void main() {
         (t) async {
       final handle = t.ensureSemantics();
       await t.pumpWidget(
-          _host(const KiroMark(semanticLabel: 'Kiro is loading')));
-      expect(find.bySemanticsLabel('Kiro is loading'), findsOneWidget);
+          _host(const KiroMark(semanticLabel: 'Mugen Pro is loading')));
+      expect(find.bySemanticsLabel('Mugen Pro is loading'), findsOneWidget);
 
       await t.pumpWidget(_host(const KiroMark(semanticLabel: null)));
       expect(find.bySemanticsLabel(RegExp('Mugen Pro')), findsNothing);
       handle.dispose();
     });
 
-    testWidgets('paints the sun, the K cut into it, then the horizon',
+    testWidgets('paints the sun, the M cut into it, then the horizon',
         (t) async {
       await t.pumpWidget(_host(const KiroMark()));
       expect(
         _canvas(),
         paints
-          ..path(color: const Color(0xFF007AFF))
+          ..path(color: const Color(0xFF3EB489))
           ..path(color: const Color(0xFF1D1D1F))
           ..rrect(color: const Color(0xFFF5F5F7)),
       );
@@ -173,23 +173,23 @@ void main() {
               Offset(15, 43),
             ],
           )
-          // The K: its stem, its upper arm, its lower arm; not the notch
-          // between the arms, not the space above the lower arm's foot.
+          // The M: both stems and the point of its V; not the sun above
+          // the V, under the V, beside it or above it.
           ..path(
             color: AppColors.background,
             includes: const [
-              Offset(38, 30),
-              Offset(38, 43),
-              Offset(50, 29),
-              Offset(50, 43),
-              Offset(42, 36.3),
+              Offset(37, 30),
+              Offset(37, 43),
+              Offset(51, 30),
+              Offset(51, 43),
+              Offset(44, 38),
             ],
             excludes: const [
-              Offset(50, 36.3),
-              Offset(43, 29),
-              Offset(43, 43),
-              Offset(35, 36.3),
-              Offset(38, 27),
+              Offset(44, 32),
+              Offset(41, 43),
+              Offset(47, 43),
+              Offset(34, 36),
+              Offset(44, 27),
             ],
           )
           ..rrect(
@@ -236,8 +236,8 @@ void main() {
           )
           ..path(
             color: AppColors.background,
-            includes: const [Offset(76, 60), Offset(100, 58)],
-            excludes: const [Offset(100, 72.6)],
+            includes: const [Offset(74, 60), Offset(102, 60), Offset(88, 76)],
+            excludes: const [Offset(88, 64), Offset(82, 86)],
           )
           ..rrect(
             rrect: RRect.fromRectAndRadius(
@@ -287,7 +287,7 @@ void main() {
       expect(whole, closeTo(36 + 8 + text, 0.01));
     });
 
-    testWidgets('says Kiro once to a screen reader', (t) async {
+    testWidgets('says Mugen Pro once to a screen reader', (t) async {
       final handle = t.ensureSemantics();
       await t.pumpWidget(_host(const KiroWordmark()));
       expect(find.bySemanticsLabel('Mugen Pro'), findsOneWidget);
@@ -358,21 +358,23 @@ void main() {
       }
     });
 
-    test('is the sun with the K cut out of it, over the horizon', () async {
+    test('is the sun with the M cut out of it, over the horizon', () async {
       const px = 96;
       final bitmap = await _decode(_statusIconFile('xxxhdpi'));
       int at(double u, double v) =>
           bitmap.alpha(_statusX(u, px), _statusY(v, px));
 
-      // The sun: under its top, and on both sides of the K.
+      // The sun: under its top, and on both sides of the M.
       expect(at(44, 19), 255);
       expect(at(28, 38), 255);
       expect(at(60, 38), 255);
-      // The K is cut out: its stem and its upper arm are clear, and the
-      // notch between its arms is sun.
-      expect(at(38.25, 36), 0);
-      expect(at(50, 29), 0);
-      expect(at(50, 36.3), 255);
+      // The M is cut out: both stems and the point of its V are clear, and
+      // the sun shows above the V and under it.
+      expect(at(37, 36), 0);
+      expect(at(51, 36), 0);
+      expect(at(44, 38.5), 0);
+      expect(at(44, 31), 255);
+      expect(at(44, 42.6), 255);
       // A clear gap, then the horizon, which is wider than the sun.
       expect(at(20, 45.25), 0);
       expect(at(44, 48.5), 255);

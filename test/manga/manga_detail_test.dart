@@ -329,7 +329,7 @@ void main() {
   });
 
   group('restyle', () {
-    testWidgets('title is the Kiro headline-lg; buttons are the Kiro ones',
+    testWidgets('title is the Mugen Pro headline-lg; buttons are the Mugen Pro ones',
         (tester) async {
       final h = await _pump(tester, _json());
       final title = find.byWidgetPredicate(
@@ -565,7 +565,7 @@ void main() {
           detailError:
               const MangaApiException(404, 'unavailable', unavailable: true));
       expect(find.byKey(const ValueKey('manga-no-chapters')), findsOneWidget);
-      expect(find.textContaining('This title isn’t available on Kiro. '),
+      expect(find.textContaining('This title isn’t available on Mugen Pro. '),
           findsOneWidget);
       expect(find.text('Retry'), findsNothing);
     });

@@ -71,7 +71,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('Kiro page: navy background, a 44 dp clear button',
+  testWidgets('Mugen Pro page: navy background, a 44 dp clear button',
       (tester) async {
     await pump(tester);
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));

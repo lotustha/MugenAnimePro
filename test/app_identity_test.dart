@@ -148,7 +148,7 @@ void main() {
       // 'NooN viewer' is what the shared backend, and the app this one was
       // forked from, put where a name was missing.
       for (final old in [
-        'Kiro viewer',
+        'Mugen Pro viewer',
         'Suraj viewer',
         ' Suraj viewer ',
         'NooN viewer',
@@ -201,7 +201,7 @@ void main() {
     test('a manga title', () {
       expect(
         mangaShareText('One Piece'),
-        'Read One Piece on Kiro: '
+        'Read One Piece on Mugen Pro: '
         'https://play.google.com/store/apps/details?id=com.mugenstream.pro',
       );
     });
@@ -209,7 +209,7 @@ void main() {
     test('a watch party invite', () {
       expect(
         partyInviteText(animeTitle: 'Frieren', code: 'AB12CD'),
-        'Join my watch party for Frieren on Kiro — code AB12CD',
+        'Join my watch party for Frieren on Mugen Pro — code AB12CD',
       );
     });
   });
@@ -226,7 +226,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 3));
 
-      expect(find.text('Enjoying Kiro?'), findsOneWidget);
+      expect(find.text('Enjoying Mugen Pro?'), findsOneWidget);
       expect(find.textContaining('Suraj'), findsNothing);
 
       // Closed, so no animation outlives the test.

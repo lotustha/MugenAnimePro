@@ -39,7 +39,7 @@ void main() {
     await _loadMulish();
     await loadKiroFonts();
   });
-  testWidgets('SettingsSection: a Kiro label-md caption over one grouped card',
+  testWidgets('SettingsSection: a Mugen Pro label-md caption over one grouped card',
       (tester) async {
     await tester.pumpWidget(_host(const SettingsSection(
       title: 'Playback',
@@ -134,7 +134,7 @@ void main() {
     }
 
     for (final size in const [Size(360, 800), Size(800, 360)]) {
-      testWidgets('Kiro page at $size: no overflow, navy page, 44 dp back',
+      testWidgets('Mugen Pro page at $size: no overflow, navy page, 44 dp back',
           (tester) async {
         billing.storeAvailable.value = true;
         tester.view.physicalSize = size;
@@ -244,8 +244,8 @@ void main() {
       await pump(tester);
       for (final t in [
         'Permanently delete your account and data.',
-        'https://www.facebook.com/noonanimeapp',
-        'https://noonanime.com/privacy-policy',
+        'https://discord.gg/NFzXVHS4Q9',
+        'https://mugenstream.fun/apps/mugen-pro/privacy-policy',
       ]) {
         final para = tester.renderObject<RenderParagraph>(find.text(t));
         expect(para.didExceedMaxLines, isFalse, reason: t);

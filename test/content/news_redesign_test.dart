@@ -567,7 +567,7 @@ void main() {
       expect(find.text('Latest updates'), findsNothing);
     });
 
-    testWidgets('the states: the Kiro skeleton, then the error card',
+    testWidgets('the states: the Mugen Pro skeleton, then the error card',
         (tester) async {
       fake.postsFail = true;
       await pump(tester);

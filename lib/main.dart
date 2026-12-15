@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
-import 'package:suraj_anime/app/model/server_config.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 import 'package:suraj_anime/app/utils/default_server_config.dart';

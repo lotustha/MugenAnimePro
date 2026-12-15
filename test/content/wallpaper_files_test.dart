@@ -503,7 +503,7 @@ void main() {
       );
       expect(
           wallpaperShareText(w),
-          'Wallpaper from Kiro\n'
+          'Wallpaper from Mugen Pro\n'
           'Source: https://wallhaven.cc/w/8gpwmy\n'
           'https://play.google.com/store/apps/details?id=com.mugenstream.pro');
       expect(wallpaperShareText(w), endsWith('\n$kPlayStoreUrl'));
@@ -513,7 +513,7 @@ void main() {
       final w = wallpaperFixture(2, pinterest: true);
       expect(
           wallpaperShareText(w),
-          'Wallpaper from Kiro\n'
+          'Wallpaper from Mugen Pro\n'
           'Source: https://www.pinterest.com/pin/617837642705320002/\n'
           '$kPlayStoreUrl');
     });
@@ -522,7 +522,7 @@ void main() {
       const w = Wallpaper(
           id: 'a', title: 't', fileUrl: 'https://x.test/a.jpg', sourceId: '?');
       expect(
-          wallpaperShareText(w), 'Wallpaper from Kiro\n$kPlayStoreUrl');
+          wallpaperShareText(w), 'Wallpaper from Mugen Pro\n$kPlayStoreUrl');
     });
   });
 }

@@ -229,7 +229,7 @@ void main() {
     });
 
     testWidgets(
-        'the Kiro header: mark, History and Search as 36 dp faces '
+        'the Mugen Pro header: mark, History and Search as 36 dp faces '
         'in 44 dp targets', (tester) async {
       await _pump(tester, popular: [mcard('p0')]);
       expect(find.byType(KiroHeaderBar), findsOneWidget);

@@ -43,7 +43,7 @@ const _tooLarge = 'This picture is too large to preview. Save and Set as '
 const _liveHint = 'Live wallpapers can’t be set from here yet. Save the video '
     'and set it from your gallery.';
 const _cantPlay = 'Preview can’t play on this device. You can still save it.';
-const _saved = 'Saved to gallery. Look in the Kiro album.';
+const _saved = 'Saved to gallery. Look in the Mugen Pro album.';
 const _denied =
     'Photo access needed. Allow photo access in Settings to save wallpapers.';
 const _downloadFailed =

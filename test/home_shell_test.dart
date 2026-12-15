@@ -1120,7 +1120,7 @@ void main() {
         }
       });
 
-      testWidgets('the rail is headed by the Kiro mark, not a picture',
+      testWidgets('the rail is headed by the Mugen Pro mark, not a picture',
           (tester) async {
         final semantics = tester.ensureSemantics();
         await pumpShell(tester, size: const Size(800, 1280), shelves: false);
@@ -1235,7 +1235,7 @@ void main() {
 
       testWidgets(
           'sideways (1164x776): the rail is extended, at least 220 wide, '
-          'labels beside the icons and "Kiro" beside the mark', (tester) async {
+          'labels beside the icons and "Mugen Pro" beside the mark', (tester) async {
         final semantics = tester.ensureSemantics();
         await pumpShell(tester, size: sideways, shelves: false);
         expect(tester.takeException(), isNull);

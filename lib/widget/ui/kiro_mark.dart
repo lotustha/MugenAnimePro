@@ -51,7 +51,9 @@ class KiroWordmark extends StatelessWidget {
       children: [
         KiroMark(width: markWidth, semanticLabel: null),
         const SizedBox(width: 8),
-        Text(kAppName, style: style ?? kRowTitleStyle),
+        // Flexible: "Mugen Pro" is twice Kiro's length, and at the largest
+        // text on a narrow phone it wraps instead of overflowing.
+        Flexible(child: Text(kAppName, style: style ?? kRowTitleStyle)),
       ],
     );
   }

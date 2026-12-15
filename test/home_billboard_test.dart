@@ -563,7 +563,7 @@ void main() {
       expect(headerOpacity(tester), 1);
     });
 
-    testWidgets('the logo beside the name is the Kiro mark, 32 x 20 as drawn',
+    testWidgets('the logo beside the name is the Mugen Pro mark, 32 x 20 as drawn',
         (tester) async {
       _window(_phone);
       final semantics = tester.ensureSemantics();

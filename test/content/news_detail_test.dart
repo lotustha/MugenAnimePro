@@ -323,7 +323,7 @@ void main() {
         (newsShareText(title: 'Post 1', sourceUrl: _sourceUrl), 'Post 1'),
       ]);
       expect(shared.single.$1,
-          'Post 1\n$_sourceUrl\n\nShared from Kiro\n$kPlayStoreUrl');
+          'Post 1\n$_sourceUrl\n\nShared from Mugen Pro\n$kPlayStoreUrl');
     });
 
     testWidgets('Share with no source says where to read it', (tester) async {
@@ -332,7 +332,7 @@ void main() {
       await tester.tap(find.byTooltip('Share'));
       await tester.pump();
       expect(shared.single,
-          ('Post 1\n\nRead it on Kiro\n$kPlayStoreUrl', 'Post 1'));
+          ('Post 1\n\nRead it on Mugen Pro\n$kPlayStoreUrl', 'Post 1'));
     });
 
     testWidgets('Share before the body is in shares the title alone',

@@ -78,7 +78,7 @@ void main() {
   });
 
   group('KiroSearchField', () {
-    testWidgets('Kiro field and clear button', (t) async {
+    testWidgets('Mugen Pro field and clear button', (t) async {
       final c = TextEditingController();
       final changed = <String>[];
       await t.pumpWidget(_wrap(Scaffold(

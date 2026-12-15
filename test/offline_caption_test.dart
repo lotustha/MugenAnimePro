@@ -292,7 +292,7 @@ void main() {
     });
 
     testWidgets(
-        'up next: Play now is Kiro\'s primary action, as on Home',
+        'up next: Play now is Mugen Pro\'s primary action, as on Home',
         (tester) async {
       final page = await pumpPage(tester, subtitlesOn: false);
 

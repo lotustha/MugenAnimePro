@@ -537,7 +537,7 @@ void main() {
             title: 'SPYAIR Rocked London',
             sourceUrl: 'https://animecorner.me/x/'),
         'SPYAIR Rocked London\nhttps://animecorner.me/x/\n\n'
-        'Shared from Kiro\n'
+        'Shared from Mugen Pro\n'
         'https://play.google.com/store/apps/details?id=com.mugenstream.pro',
       );
     });
@@ -545,7 +545,7 @@ void main() {
     test('without a source', () {
       expect(
         newsShareText(title: 'Hell Mode Season 2'),
-        'Hell Mode Season 2\n\nRead it on Kiro\n'
+        'Hell Mode Season 2\n\nRead it on Mugen Pro\n'
         'https://play.google.com/store/apps/details?id=com.mugenstream.pro',
       );
     });

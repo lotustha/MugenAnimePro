@@ -81,7 +81,7 @@ void main() {
     }
 
     for (final size in const [Size(360, 800), Size(800, 360)]) {
-      testWidgets('the Kiro page at $size: navy, no overflow, 44 dp actions',
+      testWidgets('the Mugen Pro page at $size: navy, no overflow, 44 dp actions',
           (tester) async {
         await pump(tester, size);
         expect(tester.takeException(), isNull);
@@ -160,7 +160,7 @@ void main() {
     });
 
     for (final size in const [Size(360, 800), Size(800, 360)]) {
-      testWidgets('the Kiro page at $size: no overflow, Kiro buttons',
+      testWidgets('the Mugen Pro page at $size: no overflow, Mugen Pro buttons',
           (tester) async {
         await pump(tester, size);
         expect(tester.takeException(), isNull);

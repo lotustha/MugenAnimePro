@@ -241,7 +241,7 @@ void main() {
     await pumpSplash(tester);
     await tester.pump(kSplashEntry);
 
-    expect(find.bySemanticsLabel('Kiro is loading'), findsOneWidget);
+    expect(find.bySemanticsLabel('Mugen Pro is loading'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('Suraj')), findsNothing);
     // The mark and the name are not read a second time.
     expect(find.bySemanticsLabel('Mugen Pro'), findsNothing);

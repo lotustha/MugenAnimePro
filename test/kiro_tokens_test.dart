@@ -21,7 +21,7 @@ Color? _fg(WidgetTester t, Finder f) => _material(t, f).textStyle?.color;
 ShapeBorder? _shape(WidgetTester t, Finder f) => _material(t, f).shape;
 
 void main() {
-  group('the Kiro palette', () {
+  group('the Mugen Pro palette', () {
     test('surfaces step from charcoal, text from off-white', () {
       expect(AppColors.background, const Color(0xFF1D1D1F));
       expect(AppColors.surface, const Color(0xFF262629));
@@ -33,17 +33,17 @@ void main() {
     });
 
     test('one blue accent, with its pressed and soft forms', () {
-      expect(AppColors.brand, const Color(0xFF007AFF));
-      expect(AppColors.brandDark, const Color(0xFF0062CC));
-      expect(AppColors.brandSoft, const Color(0x1F007AFF));
+      expect(AppColors.brand, const Color(0xFF3EB489));
+      expect(AppColors.brandDark, const Color(0xFF2E8F6C));
+      expect(AppColors.brandSoft, const Color(0x1F3EB489));
       expect(AppColors.partyAccent, AppColors.brand);
       expect(AppColors.gold, const Color(0xFFFFC107));
     });
 
     test('the legacy accent names all follow the accent', () {
-      expect(AppColors.primaryRed, const Color(0xFF007AFF));
-      expect(AppColors.primary, const Color(0xFF007AFF));
-      expect(AppColors.hiAnime, const Color(0xFF007AFF));
+      expect(AppColors.primaryRed, const Color(0xFF3EB489));
+      expect(AppColors.primary, const Color(0xFF3EB489));
+      expect(AppColors.hiAnime, const Color(0xFF3EB489));
     });
   });
 
@@ -90,13 +90,13 @@ void main() {
     test('primary is the action colour and what sits on it is dark', () {
       expect(darkTheme.colorScheme.primary, const Color(0xFFF5F5F7));
       expect(darkTheme.colorScheme.onPrimary, const Color(0xFF1D1D1F));
-      expect(darkTheme.colorScheme.secondary, const Color(0xFF007AFF));
+      expect(darkTheme.colorScheme.secondary, const Color(0xFF3EB489));
       expect(darkTheme.colorScheme.surface, const Color(0xFF262629));
       expect(darkTheme.scaffoldBackgroundColor, const Color(0xFF1D1D1F));
     });
 
     test('progress is the accent', () {
-      expect(darkTheme.progressIndicatorTheme.color, const Color(0xFF007AFF));
+      expect(darkTheme.progressIndicatorTheme.color, const Color(0xFF3EB489));
     });
 
     testWidgets('a text field is a filled, outlined box of radius 12',
