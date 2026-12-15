@@ -153,5 +153,8 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
     required bool selected,
     required VoidCallback onTap,
   }) =>
-      KiroPill(label: label, selected: selected, onTap: onTap);
+      // IntrinsicWidth: a KiroPill centres itself in the width it is given,
+      // which in the sheet's Wraps is the whole line.
+      IntrinsicWidth(
+          child: KiroPill(label: label, selected: selected, onTap: onTap));
 }

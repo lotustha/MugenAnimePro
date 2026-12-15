@@ -75,4 +75,21 @@ void main() {
     expect(find.text('AUDIO'), findsNothing);
     expect(find.text('720p'), findsOneWidget);
   });
+
+  testWidgets('quality chips hug their labels and sit side by side',
+      (t) async {
+    // A KiroPill centres itself in the width it is given; in a Wrap that is
+    // the whole line, which put one chip per line down the sheet.
+    await _open(
+      t,
+      DownloadPickerSheet(
+          master: _subDub, durationSeconds: 0, onConfirm: (_, __) {}),
+    );
+    final a = t.getRect(find.ancestor(
+        of: find.text('1080p'), matching: find.byType(GestureDetector)).first);
+    final b = t.getRect(find.ancestor(
+        of: find.text('720p'), matching: find.byType(GestureDetector)).first);
+    expect(a.top, b.top);
+    expect(b.left, greaterThan(a.right));
+  });
 }

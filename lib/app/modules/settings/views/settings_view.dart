@@ -61,18 +61,24 @@ class PlayerSelector extends StatelessWidget {
             style: kKiroRowSubtitle,
           ),
           const SizedBox(height: 8),
+          // IntrinsicWidth: a KiroPill centres itself in the width it is
+          // given, which in a Wrap is the whole line.
           Wrap(
             spacing: 8,
             children: [
-              KiroPill(
-                label: 'Native (recommended)',
-                selected: value == PlayerPreference.native,
-                onTap: () => onChanged(PlayerPreference.native),
+              IntrinsicWidth(
+                child: KiroPill(
+                  label: 'Native (recommended)',
+                  selected: value == PlayerPreference.native,
+                  onTap: () => onChanged(PlayerPreference.native),
+                ),
               ),
-              KiroPill(
-                label: 'Web player',
-                selected: value == PlayerPreference.web,
-                onTap: () => onChanged(PlayerPreference.web),
+              IntrinsicWidth(
+                child: KiroPill(
+                  label: 'Web player',
+                  selected: value == PlayerPreference.web,
+                  onTap: () => onChanged(PlayerPreference.web),
+                ),
               ),
             ],
           ),

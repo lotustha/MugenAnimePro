@@ -79,6 +79,23 @@ void main() {
     expect(got, PlayerPreference.web);
   });
 
+  testWidgets('PlayerSelector: pills hug their labels, side by side from the start',
+      (tester) async {
+    // A KiroPill centres itself in the width it is given; in a Wrap that is
+    // the whole line, which stacked the two pills down the middle of the
+    // card on a phone (seen on a Mi, 393 dp wide).
+    tester.view.physicalSize = const Size(900, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_host(PlayerSelector(
+        value: PlayerPreference.native, onChanged: (_) {})));
+    final native = find.widgetWithText(KiroPill, 'Native (recommended)');
+    final web = find.widgetWithText(KiroPill, 'Web player');
+    expect(tester.getTopLeft(native).dy, tester.getTopLeft(web).dy);
+    expect(tester.getTopLeft(native).dx, tester.getTopLeft(find.text('Player')).dx);
+    expect(tester.getTopLeft(web).dx, greaterThan(tester.getTopRight(native).dx));
+  });
+
   testWidgets('PlayerSelector wraps its pills on a narrow screen',
       (tester) async {
     // Tests render with the Ahem font (1em per glyph), far wider than Mulish,
