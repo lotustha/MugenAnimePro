@@ -48,3 +48,37 @@ const Map<String, dynamic> kDefaultServerConfig = {
   'secureScreen': false,
   'watchPartyEnabled': true,
 };
+
+/// Google's AdMob publisher id for its sample units.
+const String _kTestAdmobPublisher = 'ca-app-pub-3940256099942544';
+
+/// The cached [kDefaultServerConfig] ad keys.
+const List<String> _kAdmobKeys = [
+  'noonMLAdmobID',
+  'noonMLAdmobInterstitialID',
+  'noonMLAdmobRewardID',
+  'noonAdmobAppID',
+  'noonAdmobInterstitialID',
+  'noonAdmobRewardID',
+];
+
+/// The cached `serverConfig` with Mugen Pro's own AdMob units in place of
+/// Google's test ones, or null when there is nothing to change.
+///
+/// The seed is only written when nothing is cached, so an install that ran
+/// the test-ad build kept the test units after updating: it showed "Test Ad"
+/// and earned nothing until a Firestore document replaced the cache. Only
+/// the ad keys holding a test unit change; every other value stays as cached.
+Map<String, dynamic>? upgradeCachedAdUnits(Object? cached) {
+  if (cached is! Map) return null;
+  final stale = _kAdmobKeys.where((k) {
+    final v = cached[k];
+    return v is String && v.startsWith(_kTestAdmobPublisher);
+  }).toList();
+  if (stale.isEmpty) return null;
+  final up = Map<String, dynamic>.from(cached);
+  for (final k in stale) {
+    up[k] = kDefaultServerConfig[k];
+  }
+  return up;
+}

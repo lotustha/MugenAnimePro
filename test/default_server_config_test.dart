@@ -32,4 +32,45 @@ void main() {
     expect(kServerConfigCollection, 'mugenPro');
     expect(kServerConfigDocument, 'appConfig');
   });
+
+  group('upgradeCachedAdUnits', () {
+    const adKeys = [
+      'noonMLAdmobID',
+      'noonMLAdmobInterstitialID',
+      'noonMLAdmobRewardID',
+      'noonAdmobAppID',
+      'noonAdmobInterstitialID',
+      'noonAdmobRewardID',
+    ];
+
+    test('a cache from the test-ad build gets the real units, nothing else',
+        () {
+      final cached = <String, dynamic>{
+        'hindiAnimeApi': 'https://cached.example',
+        'showAds': false,
+        'noonMLAdmobID': kTestAdmobAppId,
+        'noonMLAdmobInterstitialID': kTestAdmobInterstitialId,
+        'noonMLAdmobRewardID': kTestAdmobRewardedId,
+        'noonAdmobAppID': kTestAdmobAppId,
+        'noonAdmobInterstitialID': kTestAdmobInterstitialId,
+        'noonAdmobRewardID': kTestAdmobRewardedId,
+      };
+      final up = upgradeCachedAdUnits(cached)!;
+      for (final k in adKeys) {
+        expect(up[k], kDefaultServerConfig[k], reason: k);
+      }
+      expect(up['hindiAnimeApi'], 'https://cached.example');
+      expect(up['showAds'], isFalse);
+      expect(cached['noonMLAdmobID'], kTestAdmobAppId,
+          reason: 'the cached map is not changed in place');
+    });
+
+    test('a cache with real units, or none at all, is left alone', () {
+      expect(upgradeCachedAdUnits(Map<String, dynamic>.of(kDefaultServerConfig)),
+          isNull);
+      expect(upgradeCachedAdUnits({'noonMLAdmobID': 'ca-app-pub-1/2'}), isNull);
+      expect(upgradeCachedAdUnits(null), isNull);
+      expect(upgradeCachedAdUnits('not a map'), isNull);
+    });
+  });
 }

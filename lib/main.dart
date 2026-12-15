@@ -221,6 +221,10 @@ Future<bool> _loadServerConfig(FirestoreService firestoreService) {
   // hosts. Firestore still refreshes it in the background.
   if (!storage.hasData('serverConfig')) {
     storage.write('serverConfig', Map<String, dynamic>.of(kDefaultServerConfig));
+  } else {
+    // An update from the test-ad build: swap Google's test units for ours.
+    final upgraded = upgradeCachedAdUnits(storage.read('serverConfig'));
+    if (upgraded != null) storage.write('serverConfig', upgraded);
   }
   final hasCachedConfig = storage.hasData('serverConfig');
 
