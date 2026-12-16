@@ -54,7 +54,14 @@ class _FakeGate {
       calls.add('download:${t.title}|${t.label}|${t.thumbnail}');
       return unlockAnswer;
     },
+    vipOnlyDownloadAll: () async {
+      calls.add('vipOnly');
+      if (buysVip) adsEnabled = false;
+    },
   );
+
+  /// The VIP page sells them a plan.
+  bool buysVip = false;
 
   int get unlocks => calls.where((c) => c.startsWith('unlock')).length;
   int get downloadAsks => calls.where((c) => c.startsWith('download')).length;
@@ -163,6 +170,49 @@ Future<void> _open(String chapter) async {
     slug: 'frieren',
     thumbnail: 'https://img.example/cover.jpg',
   );
+}
+
+/// The real download store with frieren chapters seeded in its index:
+/// [states] chapter number -> index state, each with two saved pages on disk
+/// except the pages listed in [missing] (chapter number -> page file).
+Future<MangaDownloads> _seedDownloads(
+  Map<int, String> states, {
+  Map<int, String> missing = const {},
+}) async {
+  // Sync I/O only: real async I/O never completes inside testWidgets.
+  final root = Directory.systemTemp.createTempSync('manga_gate_dl');
+  final chapters = <String, Map<String, dynamic>>{};
+  for (final e in states.entries) {
+    final id = 'frieren/chapter-${e.key}';
+    final files = ['000.jpg', '001.jpg'];
+    final dir = Directory('${root.path}/${mangaDlChapterRelDir('frieren', id)}')
+      ..createSync(recursive: true);
+    for (final f in files) {
+      if (missing[e.key] != f) File('${dir.path}/$f').writeAsBytesSync([1]);
+    }
+    chapters[id] = {
+      'id': id,
+      'slug': 'frieren',
+      'title': 'Chapter ${e.key}',
+      'number': '${e.key}',
+      'state': e.value,
+      'files': files,
+    };
+  }
+  final box = GetStorage(MangaDownloads.boxName);
+  // The in-memory write is immediate; the disk flush is not awaited.
+  unawaited(box.write('chapters', chapters));
+  unawaited(box.write('titles', {
+    'frieren': {'slug': 'frieren', 'title': 'Frieren', 'chapters': []},
+  }));
+  final dl = Get.put(MangaDownloads(
+    box: box,
+    root: () async => root,
+    // Nothing in these tests may download.
+    fetchPages: (_) => Completer<List<String>>().future,
+  ));
+  await dl.ready;
+  return dl;
 }
 
 bool _readerOpen(String chapter) =>
@@ -449,6 +499,129 @@ void main() {
     });
   });
 
+  group('a completely downloaded chapter opens free from any entry point', () {
+    Future<MangaReaderController> openFirst(WidgetTester tester) async {
+      fake.adFree = true; // the first chapter was unlocked earlier
+      unawaited(_open('1'));
+      await _frames(tester);
+      fake.adFree = false;
+      fake.calls.clear();
+      return Get.find<MangaReaderController>(tag: 'frieren/chapter-1');
+    }
+
+    testWidgets("the reader's Next: no gate, no page check, offline too",
+        (tester) async {
+      await _pumpApp(tester);
+      await _seedDownloads({2: 'done'});
+      final c = await openFirst(tester);
+      unawaited(c.openChapter(c.next!));
+      await _frames(tester);
+      expect(fake.calls, isEmpty);
+      expect(_readerOpen('2'), isTrue);
+      expect(c.isClosed, isTrue);
+    });
+
+    testWidgets("the reader's Previous and auto-advance open it too",
+        (tester) async {
+      await _pumpApp(tester);
+      await _seedDownloads({1: 'done', 3: 'done'});
+      fake.adFree = true;
+      unawaited(_open('2'));
+      await _frames(tester);
+      fake.adFree = false;
+      fake.calls.clear();
+      final c = Get.find<MangaReaderController>(tag: 'frieren/chapter-2');
+      unawaited(c.openChapter(c.next!, automatic: true));
+      await _frames(tester);
+      expect(fake.calls, isEmpty);
+      expect(_readerOpen('3'), isTrue);
+
+      final c3 = Get.find<MangaReaderController>(tag: 'frieren/chapter-3');
+      unawaited(c3.openChapter(c3.prev!));
+      await _frames(tester);
+      expect(_readerOpen('2'), isTrue);
+      fake.calls.clear();
+      final c2 = Get.find<MangaReaderController>(tag: 'frieren/chapter-2');
+      unawaited(c2.openChapter(c2.prev!));
+      await _frames(tester);
+      expect(fake.calls, isEmpty);
+      expect(_readerOpen('1'), isTrue);
+    });
+
+    testWidgets('the detail list and Continue reading open it with no gate',
+        (tester) async {
+      await _pumpApp(tester);
+      await _seedDownloads({2: 'done'});
+      unawaited(_open('2'));
+      await _frames(tester);
+      expect(fake.calls, isEmpty);
+      expect(_readerOpen('2'), isTrue);
+    });
+
+    testWidgets('a chapter missing a saved page is still gated',
+        (tester) async {
+      await _pumpApp(tester);
+      await _seedDownloads({2: 'done'}, missing: {2: '001.jpg'});
+      final c = await openFirst(tester);
+      fake.unlockAnswer = false;
+      await c.openChapter(c.next!);
+      await _frames(tester);
+      expect(fake.calls, [
+        'pages:frieren/chapter-2',
+        'unlock:Frieren|Ch 2|https://img.example/cover.jpg',
+      ]);
+      expect(_readerOpen('2'), isFalse);
+    });
+
+    testWidgets('a failed (partial) download is still gated', (tester) async {
+      await _pumpApp(tester);
+      await _seedDownloads({2: 'failed'});
+      final c = await openFirst(tester);
+      fake.unlockAnswer = false;
+      await c.openChapter(c.next!);
+      await _frames(tester);
+      expect(fake.unlocks, 1);
+      expect(_readerOpen('2'), isFalse);
+    });
+
+    testWidgets('a chapter not downloaded is still gated, and auto-advance '
+        'into it still waits for a tap', (tester) async {
+      await _pumpApp(tester);
+      await _seedDownloads({3: 'done'});
+      final c = await openFirst(tester);
+      await c.openChapter(c.next!, automatic: true);
+      await _frames(tester);
+      expect(fake.calls, isEmpty);
+      expect(_readerOpen('2'), isFalse);
+
+      fake.unlockAnswer = false;
+      await c.openChapter(c.next!);
+      await _frames(tester);
+      expect(fake.unlocks, 1);
+      expect(_readerOpen('2'), isFalse);
+    });
+
+    testWidgets('VIP and the ad-free window are unchanged: Next opens free',
+        (tester) async {
+      await _pumpApp(tester);
+      await _seedDownloads({});
+      final c = await openFirst(tester);
+      fake.adFree = true;
+      unawaited(c.openChapter(c.next!));
+      await _frames(tester);
+      expect(fake.calls, isEmpty);
+      expect(_readerOpen('2'), isTrue);
+
+      fake.adFree = false;
+      fake.adsEnabled = false;
+      final c2 = Get.find<MangaReaderController>(tag: 'frieren/chapter-2');
+      unawaited(c2.openChapter(c2.next!));
+      await _frames(tester);
+      expect(fake.calls, isEmpty);
+      expect(_readerOpen('3'), isTrue);
+    });
+  });
+
   group('downloading a chapter goes through the ad gate', () {
     MangaDetailController detailWith(_RecordingDownloads dl, MangaLocal local) {
       final c = MangaDetailController(
@@ -494,16 +667,42 @@ void main() {
       expect(dl.queued, isEmpty);
     });
 
-    testWidgets('a batch is one ask for the whole batch', (tester) async {
+    testWidgets(
+        'Download all, free reader: the VIP prompt, no ad, nothing queued',
+        (tester) async {
       final (_, local) = await _pumpApp(tester);
       final dl = _RecordingDownloads()..onInit();
       final c = detailWith(dl, local);
+      expect(c.downloadAllLocked, isTrue);
+      expect(await c.downloadAll(), isNull);
+      expect(await c.downloadAll(unreadOnly: true), isNull);
+      expect(fake.calls, ['vipOnly', 'vipOnly']);
+      expect(dl.queued, isEmpty);
+    });
+
+    testWidgets('Download all, VIP: the whole batch, no ad, no prompt',
+        (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      fake.adsEnabled = false;
+      expect(c.downloadAllLocked, isFalse);
       expect(await c.downloadAll(), 3);
-      expect(fake.calls,
-          ['download:Frieren|3 chapters|https://img.example/cover.jpg']);
+      expect(fake.calls, isEmpty);
       expect(dl.queued, [
         ['frieren/chapter-1', 'frieren/chapter-2', 'frieren/chapter-3']
       ]);
+    });
+
+    testWidgets('Download all: buying VIP from the prompt starts the batch',
+        (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      fake.buysVip = true;
+      expect(await c.downloadAll(), 3);
+      expect(fake.calls, ['vipOnly']);
+      expect(dl.queued, hasLength(1));
     });
 
     testWidgets('VIP (or ads off on the server): nothing asked',
@@ -517,14 +716,39 @@ void main() {
       expect(dl.queued, hasLength(1));
     });
 
-    testWidgets('inside the 45-minute window: nothing asked', (tester) async {
+    testWidgets('inside the 45-minute window a free reader is still asked',
+        (tester) async {
       final (_, local) = await _pumpApp(tester);
       final dl = _RecordingDownloads()..onInit();
       final c = detailWith(dl, local);
       fake.adFree = true;
       expect(await c.download([c.detail.value!.chapters[0]]), 1);
-      expect(fake.calls, isEmpty);
+      expect(fake.downloadAsks, 1);
       expect(dl.queued, hasLength(1));
+    });
+
+    testWidgets('inside the window, "Download all" is still VIP-locked',
+        (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      fake.adFree = true;
+      expect(c.downloadAllLocked, isTrue);
+      expect(await c.downloadAll(), isNull);
+      expect(fake.calls, ['vipOnly']);
+      expect(dl.queued, isEmpty);
+    });
+
+    testWidgets('inside the window, a failed ad downloads nothing',
+        (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      fake.adFree = true;
+      fake.unlockAnswer = false;
+      expect(await c.download([c.detail.value!.chapters[0]]), isNull);
+      expect(fake.downloadAsks, 1);
+      expect(dl.queued, isEmpty);
     });
 
     testWidgets('a failed chapter tapped again resumes without asking',
@@ -562,7 +786,7 @@ void main() {
       expect(await first, 1);
     });
 
-    test('the live gate: VIP and the window skip the ad; otherwise it asks',
+    test('the live gate: only VIP skips the ad; the window does not',
         () async {
       var ads = true, window = false, asked = 0;
       final gate = MangaChapterGate(
@@ -581,11 +805,12 @@ void main() {
       expect(await gate.allowDownload(t), isFalse);
       expect(asked, 1);
       window = true;
-      expect(await gate.allowDownload(t), isTrue);
-      window = false;
+      expect(await gate.allowDownload(t), isFalse,
+          reason: 'a failed ad in the window is no free download');
+      expect(asked, 2);
       ads = false;
       expect(await gate.allowDownload(t), isTrue);
-      expect(asked, 1);
+      expect(asked, 2);
     });
   });
 

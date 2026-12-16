@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:suraj_anime/app/controllers/ads_service.dart';
 import 'package:suraj_anime/app/data/manga/manga_api.dart';
 import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
+import 'package:suraj_anime/app/data/offline/download_gate.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/chapter_start.dart';
 import 'package:suraj_anime/app/utils/rewarded_ad_runner.dart';
@@ -50,7 +51,11 @@ class MangaChapterGate {
     required this.unlock,
     required this.unavailable,
     Future<bool> Function(ChapterUnlockTicket ticket)? unlockDownload,
-  }) : unlockDownload = unlockDownload ?? unlock;
+    Future<void> Function()? vipOnlyDownloadAll,
+  })  : unlockDownload = unlockDownload ?? unlock,
+        vipOnlyDownloadAll = vipOnlyDownloadAll ?? _noPrompt;
+
+  static Future<void> _noPrompt() async {}
 
   /// False for a VIP (or with ads switched off server-side).
   final bool Function() adsEnabled;
@@ -71,6 +76,14 @@ class MangaChapterGate {
   /// words); true once the download may start. Defaults to [unlock].
   final Future<bool> Function(ChapterUnlockTicket ticket) unlockDownload;
 
+  /// Tells a free user "Download all" is VIP only and offers the VIP page
+  /// ([showDownloadAllVipOnly]). Shows no ad.
+  final Future<void> Function() vipOnlyDownloadAll;
+
+  /// "Download all" is VIP only: locked for everyone [adsEnabled] is true for,
+  /// inside the 45-minute window too.
+  bool get downloadAllLocked => adsEnabled();
+
   /// Tests install their own gate here.
   static MangaChapterGate? debugOverride;
 
@@ -90,6 +103,7 @@ class MangaChapterGate {
         unlock: (t) => unlockChapterWithAdOrVip(ads: ads, ticket: t),
         unlockDownload: (t) =>
             unlockChapterWithAdOrVip(ads: ads, ticket: t, download: true),
+        vipOnlyDownloadAll: () => showDownloadAllVipOnly(unit: 'chapters'),
         unavailable: () => AppNotice.show(
           title: 'Chapter unavailable',
           message: 'This chapter could not be loaded. '
@@ -99,18 +113,20 @@ class MangaChapterGate {
       );
 
   /// Whether a chapter download may start: the anime download's model, one
-  /// short video per download, with the chapter gate's rule.
+  /// short video per download (or per "Download all" batch).
   ///
-  /// * VIP, or ads switched off on the server: yes, nothing asked.
-  /// * Inside the shared 45-minute ad-free window: yes, nothing asked.
-  /// * Otherwise the unlock dialog (download words); the video it shows buys
-  ///   the same 45-minute window every rewarded video buys. No ad to be had
-  ///   offers Retry or VIP, never a free download.
+  /// * VIP, or ads switched off on the server (`adsEnabled == false`): yes,
+  ///   nothing asked.
+  /// * Everyone else is asked, INSIDE the 45-minute ad-free window too: the
+  ///   window covers reading and watching, not downloading (owner's rule,
+  ///   2026-12-16; the same as `gateDownloadWithAdOrVip`). The video it shows
+  ///   still buys the shared window. No ad to be had offers Retry or VIP,
+  ///   never a free download.
   ///
-  /// Reading a chapter once it is downloaded is free (`openMangaReader`'s
-  /// `downloaded`), offline or online.
+  /// Reading a chapter once it is downloaded is free (`openMangaReader`,
+  /// [isChapterDownloadedComplete]), offline or online.
   Future<bool> allowDownload(ChapterUnlockTicket ticket) async {
-    if (!adsEnabled() || adFreeNow()) return true;
+    if (!adsEnabled()) return true;
     return unlockDownload(ticket);
   }
 
@@ -144,6 +160,25 @@ class MangaChapterGate {
     );
   }
 }
+
+/// Whether [chapterId] is downloaded and complete: its download finished and
+/// every saved page is still on disk ([MangaDownloads.localPages]). Such a
+/// chapter was paid for with one video when it was downloaded, so it opens
+/// free from every entry point -- the reader's next / previous / chapter
+/// sheet / end card / auto-advance included, offline or online. A chapter
+/// still downloading, failed, or missing a page answers false and stays
+/// gated. Tests install their own answer in [debugDownloadedOverride].
+Future<bool> isChapterDownloadedComplete(String chapterId) async {
+  final override = debugDownloadedOverride;
+  if (override != null) return override(chapterId);
+  if (!Get.isRegistered<MangaDownloads>()) return false;
+  final dl = Get.find<MangaDownloads>();
+  if (!dl.isReady) await dl.ready;
+  return dl.localPages(chapterId)?.isNotEmpty ?? false;
+}
+
+/// See [isChapterDownloadedComplete].
+bool Function(String chapterId)? debugDownloadedOverride;
 
 /// Pages the gate fetched before asking for the ad, handed to the reader that
 /// opens next so a free reader's chapter is not fetched twice. One entry:

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:get_storage/get_storage.dart';
+import 'package:suraj_anime/app/data/manga/chapter_gate.dart';
 import 'package:suraj_anime/app/data/manga/manga_api.dart';
 import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
 import 'package:suraj_anime/app/data/manga/manga_local.dart';
@@ -664,6 +665,39 @@ void main() {
       await tester.pumpAndSettle();
       expect(dl.queued.last, ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']);
       await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a free reader sees Download all with a VIP lock; a tap '
+        'prompts VIP and queues nothing', (tester) async {
+      var prompts = 0, asks = 0;
+      MangaChapterGate.debugOverride = MangaChapterGate(
+        adsEnabled: () => true,
+        adFreeNow: () => true, // the window is not VIP
+        checkPages: (_) async => true,
+        unlock: (_) async => true,
+        unavailable: () {},
+        unlockDownload: (_) async {
+          asks++;
+          return true;
+        },
+        vipOnlyDownloadAll: () async => prompts++,
+      );
+      addTearDown(() => MangaChapterGate.debugOverride = null);
+      final dl = await pump(tester);
+      final menu = find.byKey(const ValueKey('manga-download-menu'));
+      await tester.ensureVisible(menu);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('download-all-lock-Download all')),
+          findsOneWidget);
+      expect(find.text('Download all'), findsOneWidget,
+          reason: 'locked, not hidden');
+      await tester.tap(find.text('Download all'));
+      await tester.pumpAndSettle();
+      expect(prompts, 1);
+      expect(asks, 0, reason: 'no ad');
+      expect(dl.queued, isEmpty);
     });
   });
 

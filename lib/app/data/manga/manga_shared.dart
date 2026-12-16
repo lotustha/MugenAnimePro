@@ -85,6 +85,8 @@ String? slugFromChapterId(String chapterId) {
 /// [downloaded] is a chapter opened from the downloads list or the offline
 /// home: it was paid for with one video when it was downloaded (the anime
 /// download's model), so it opens free, offline or online, with no gate.
+/// Any other entry point gets the same for a chapter that turns out to be
+/// completely downloaded ([isChapterDownloadedComplete]).
 Future<dynamic> openMangaReader({
   required String chapterId,
   required String title,
@@ -118,7 +120,13 @@ Future<dynamic> openMangaReader({
         : Get.toNamed(Routes.READ_MANGA_PAGE, arguments: args);
   }
 
-  final gate = downloaded ? null : MangaChapterGate.resolve();
+  var gate = downloaded ? null : MangaChapterGate.resolve();
+  // A chapter already downloaded (every page on disk) opens free from any
+  // entry point, as the downloads list's does: it was paid for with one video
+  // when it was downloaded. Asked only when a gate would otherwise stand.
+  if (gate != null && await isChapterDownloadedComplete(chapterId)) {
+    gate = null;
+  }
   if (gate == null) {
     await open();
     return pushed;

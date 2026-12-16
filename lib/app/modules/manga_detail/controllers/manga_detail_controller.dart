@@ -316,9 +316,8 @@ class MangaDetailController extends GetxController {
   /// turned down at the ad gate.
   ///
   /// The anime download's model: starting a download costs one short video
-  /// for a free reader outside the 45-minute window (VIP, ads off and the
-  /// window skip it), and one video covers the whole batch -- it buys the
-  /// window the rest of the batch would be asked inside. A failed chapter
+  /// for every free reader, inside the 45-minute window too (only VIP / ads
+  /// off on the server skip it). A failed chapter
   /// tapped again resumes without asking (its video was watched when it was
   /// first started). Reading a downloaded chapter is then free.
   Future<int?> download(List<MangaChapter> chapters) async {
@@ -363,11 +362,23 @@ class MangaDetailController extends GetxController {
 
   bool _downloadGateInFlight = false;
 
+  /// "Download all" is VIP only (owner's rule, 2026-12-16): locked for a
+  /// free reader, inside the 45-minute window too. The menu shows a lock.
+  bool get downloadAllLocked =>
+      MangaChapterGate.resolve()?.downloadAllLocked ?? false;
+
   /// Every chapter not yet downloaded; with [unreadOnly], only those the
-  /// server doesn't have as read. Null when turned down at the ad gate.
-  Future<int?> downloadAll({bool unreadOnly = false}) {
+  /// server doesn't have as read. VIP only: a free reader is told so and
+  /// offered the VIP page, with no ad and nothing queued (null) -- unless
+  /// they buy VIP there, when the batch goes ahead. Null when turned down.
+  Future<int?> downloadAll({bool unreadOnly = false}) async {
     final d = detail.value;
-    if (d == null) return Future.value(0);
+    if (d == null) return 0;
+    final gate = MangaChapterGate.resolve();
+    if (gate != null && gate.downloadAllLocked) {
+      await gate.vipOnlyDownloadAll();
+      if (isClosed || gate.downloadAllLocked) return null;
+    }
     final read = reads.value?.chapterIds ?? const <String>{};
     return download([
       for (final c in d.chapters)

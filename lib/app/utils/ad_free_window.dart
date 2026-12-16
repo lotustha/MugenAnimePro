@@ -1,7 +1,8 @@
 /// The ad-free window earned by watching one rewarded video.
 ///
 /// One video buys 45 minutes with no gates and no ads -- every episode
-/// unlocked, downloads included -- instead of unlocking a single episode
+/// and chapter unlocked (a download still costs its own video; only VIP
+/// skips that) -- instead of unlocking a single episode
 /// forever. When it expires everything locks again; the window is the
 /// entitlement, and nothing is granted permanently by watching an ad.
 ///

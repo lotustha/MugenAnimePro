@@ -542,6 +542,7 @@ class _MangaDetailBody extends StatelessWidget {
       downloads: c.downloads,
       onDownload: (ch) => c.download([ch]),
       onDownloadAll: c.downloadAll,
+      downloadAllLocked: c.downloadAllLocked,
     );
   }
 }

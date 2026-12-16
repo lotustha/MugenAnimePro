@@ -58,9 +58,10 @@ class AdsService extends GetxService {
 
   /// Whether a rewarded video has bought the current moment.
   ///
-  /// Everything gated -- episodes and downloads both -- asks this first. It is
-  /// deliberately independent of [adsEnabled]: a pro user is ad-free by
-  /// subscription and never needs a window.
+  /// Episodes and chapters ask this first. Downloads do NOT: a download costs
+  /// one rewarded video inside the window too; only VIP ([adsEnabled] false)
+  /// skips it. It is deliberately independent of [adsEnabled]: a pro user is
+  /// ad-free by subscription and never needs a window.
   bool get adFreeNow => adFreeWindowActive(adFreeUntil.value, DateTime.now());
 
   /// What is left of the window, for the countdown.

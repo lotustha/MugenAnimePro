@@ -1,15 +1,55 @@
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import 'package:suraj_anime/app/controllers/ads_service.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
+import 'package:suraj_anime/theme/app_color.dart';
+
+/// The line shown when a free user taps "Download all" ([unit] is
+/// "chapters" or "episodes").
+String downloadAllVipOnlyMessage(String unit) =>
+    'Download all is a VIP feature. Download $unit one at a time with a '
+    'short ad, or go VIP.';
+
+/// "Download all" is VIP only (owner's rule, 2026-12-16): only a purchased
+/// plan (`adsEnabled == false` from the server) may queue a whole series at
+/// once. The 45-minute ad-free window is not VIP. A free user who taps it is
+/// told so and offered the VIP page; nothing is downloaded and no ad is shown.
+Future<void> showDownloadAllVipOnly({required String unit}) async {
+  final go = await Get.dialog<bool>(
+    Builder(
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Download all is for VIP',
+            style: TextStyle(color: AppColors.text, fontSize: 17)),
+        content: Text(downloadAllVipOnlyMessage(unit),
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Not now',
+                style: TextStyle(color: AppColors.textMuted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child:
+                const Text('Go VIP', style: TextStyle(color: AppColors.text)),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (go == true) await Get.toNamed(Routes.VIP_PAGE);
+}
 
 /// The one download gate, shared by every place a download can start (the
 /// watch-page bar, the offline player's episode drawer):
 /// - VIP (`!adsEnabled`): unlimited, nothing to confirm, nothing to watch.
 /// - Free: every download is confirmed and paid for with one rewarded video.
 ///   There is no daily limit, and no download is free -- not inside the
-///   45-minute ad-free window either, which covers watching, not downloading.
+///   45-minute ad-free window either, which covers watching, not downloading
+///   (owner's rule, reconfirmed 2026-12-16). The window is not VIP.
 ///
 /// Only a fresh start comes through here: resume/retry of a paused or failed
 /// download skips the gate (its video was watched when it was first started).

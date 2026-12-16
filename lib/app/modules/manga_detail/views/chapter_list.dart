@@ -95,6 +95,9 @@ class MangaChapterSection extends StatefulWidget {
   final MangaDownloads? downloads;
   final void Function(MangaChapter)? onDownload;
   final Future<int?> Function({bool unreadOnly})? onDownloadAll;
+
+  /// "Download all" is VIP only: a free reader sees it with a VIP lock.
+  final bool downloadAllLocked;
   const MangaChapterSection({
     super.key,
     required this.chapters,
@@ -104,6 +107,7 @@ class MangaChapterSection extends StatefulWidget {
     this.downloads,
     this.onDownload,
     this.onDownloadAll,
+    this.downloadAllLocked = false,
   });
 
   @override
@@ -206,7 +210,10 @@ class _MangaChapterSectionState extends State<MangaChapterSection> {
               }),
             ),
             if (widget.downloads != null && widget.onDownloadAll != null)
-              _DownloadAllMenu(onDownloadAll: widget.onDownloadAll!),
+              _DownloadAllMenu(
+                onDownloadAll: widget.onDownloadAll!,
+                locked: widget.downloadAllLocked,
+              ),
           ],
         ),
         const SizedBox(height: 4),
@@ -409,7 +416,34 @@ class MangaChapterTile extends StatelessWidget {
 /// "Download all" / "Download all unread" for the chapter list's header.
 class _DownloadAllMenu extends StatelessWidget {
   final Future<int?> Function({bool unreadOnly}) onDownloadAll;
-  const _DownloadAllMenu({required this.onDownloadAll});
+
+  /// VIP only and this reader is not VIP: each item carries a VIP lock and
+  /// tapping it explains, rather than downloads.
+  final bool locked;
+  const _DownloadAllMenu({required this.onDownloadAll, this.locked = false});
+
+  Widget _item(String label) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(label,
+                style: const TextStyle(color: KiroTokens.onSurface)),
+          ),
+          if (locked) ...[
+            const SizedBox(width: 10),
+            Icon(Icons.lock_outline_rounded,
+                key: ValueKey('download-all-lock-$label'),
+                size: 14,
+                color: KiroTokens.onSurfaceVariant),
+            const SizedBox(width: 3),
+            const Text('VIP',
+                style: TextStyle(
+                    color: KiroTokens.onSurfaceVariant,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700)),
+          ],
+        ],
+      );
 
   Future<void> _run(BuildContext context, bool unreadOnly) async {
     HapticFeedback.selectionClick();
@@ -434,15 +468,9 @@ class _DownloadAllMenu extends StatelessWidget {
       icon: const Icon(Icons.download_for_offline_outlined,
           size: 20, color: KiroTokens.onSurfaceVariant),
       onSelected: (unreadOnly) => _run(context, unreadOnly),
-      itemBuilder: (_) => const [
-        PopupMenuItem(
-            value: false,
-            child: Text('Download all',
-                style: TextStyle(color: KiroTokens.onSurface))),
-        PopupMenuItem(
-            value: true,
-            child: Text('Download all unread',
-                style: TextStyle(color: KiroTokens.onSurface))),
+      itemBuilder: (_) => [
+        PopupMenuItem(value: false, child: _item('Download all')),
+        PopupMenuItem(value: true, child: _item('Download all unread')),
       ],
     );
   }
