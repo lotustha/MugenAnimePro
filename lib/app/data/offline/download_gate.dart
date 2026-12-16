@@ -98,6 +98,11 @@ Future<bool> runDownloadGate({
       case UnlockChoice.dismissed:
         return false;
 
+      case UnlockChoice.promoEarned:
+        // A promo stood in for a blocked or unfilled ad: it is that ad.
+        onEarned();
+        return true;
+
       case UnlockChoice.goVip:
         await openVip();
         // A verified purchase flips adsEnabled; if they bought, carry on.

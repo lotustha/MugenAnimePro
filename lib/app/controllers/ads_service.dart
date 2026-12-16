@@ -7,6 +7,13 @@ import 'package:suraj_anime/app/utils/ad_free_window.dart';
 import 'billing_service.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/controllers/admob_ads_controller.dart';
+import 'package:suraj_anime/app/data/adblock/ad_failure.dart';
+import 'package:suraj_anime/app/data/adblock/adblock_service.dart';
+import 'package:suraj_anime/app/data/adblock/promo_rules.dart';
+import 'package:suraj_anime/app/data/adblock/unlock_fallback.dart';
+import 'package:suraj_anime/app/views/views/ads_blocked_dialog.dart';
+import 'package:suraj_anime/app/views/views/house_promo_view.dart';
+import 'package:suraj_anime/app/views/views/promo_actions.dart';
 import 'package:suraj_anime/app/data/global_settings_provider.dart';
 import 'package:suraj_anime/app/data/offline/offline_mode_service.dart';
 import 'package:suraj_anime/app/model/server_config.dart';
@@ -162,6 +169,17 @@ class AdsService extends GetxService {
       // a rewarded video the moment it lapses.
       shouldWarmUp: () => _showAds,
       debugStartSdk: debugStartSdk,
+      // Ad-health telemetry: queued and sent later, never on this path.
+      onAdEvent: (format, result, {code, domain, message}) {
+        if (!Get.isRegistered<AdblockService>()) return;
+        Get.find<AdblockService>().recordAdEvent(AdEventRecord(
+          format: format,
+          result: result,
+          errorCode: code,
+          errorDomain: domain,
+          errorMessage: message,
+        ));
+      },
     );
     _admob!.onInit();
 
@@ -320,9 +338,17 @@ class AdsService extends GetxService {
     return choice ?? UnlockChoice.dismissed;
   }
 
-  /// Shown when no rewarded ad could be fetched — usually an ad blocker or a
-  /// private/filtering DNS, sometimes just no fill. Offers a retry or the VIP
-  /// path rather than unlocking for free.
+  /// Shown when no rewarded ad could be fetched. Routed by why
+  /// (ADBLOCK_API.md):
+  /// - blocked (a filtering Private DNS, a network error while online): the
+  ///   "Ads are blocked" screen, with the DNS advice, Open settings, a promo
+  ///   in place of the ad (when the server enables it for this app), VIP and
+  ///   Retry;
+  /// - no fill: the promo straight away, then VIP or Retry;
+  /// - anything else, or nothing known: the old Retry / VIP choice.
+  ///
+  /// A finished promo answers [UnlockChoice.promoEarned], which every caller
+  /// pays exactly as an earned rewarded ad. Never unlocks for free.
   Future<UnlockChoice> showAdUnavailable({
     String title = 'Unable to load ads',
     String? message,
@@ -332,6 +358,75 @@ class AdsService extends GetxService {
     bool? vipAvailable,
   }) async {
     final vip = vipAvailable ?? vipPurchasable;
+    final adblock =
+        Get.isRegistered<AdblockService>() ? Get.find<AdblockService>() : null;
+    final admob = _admob;
+    // Never while AdMob is still fetching one: a promo must not stand in for
+    // an ad that may yet arrive.
+    var route = AdFailureRoute.plain;
+    if (adblock != null && admob != null && !admob.rewardedLoading) {
+      route = routeAdFailure(await adblock.classify(admob.lastRewardedFailure));
+    }
+    if (route == AdFailureRoute.plain) {
+      return _plainAdUnavailable(
+        title: title,
+        message: message,
+        posterUrl: posterUrl,
+        animeTitle: animeTitle,
+        episodeLabel: episodeLabel,
+        vip: vip,
+      );
+    }
+    final svc = adblock!;
+    // Hindi when the app or the phone speaks it.
+    final lang = Get.locale?.languageCode == 'hi' ||
+            Get.deviceLocale?.languageCode == 'hi'
+        ? 'hi'
+        : 'en';
+    final texts = svc.config.value.textsFor(lang);
+    return runUnlockFallback(
+      route: route,
+      creative: svc.fallbackCreative(),
+      showScreen: ({required dnsAdvice, required creative, required autoPromo}) async {
+        final c = await Get.dialog<BlockedChoice>(
+          AdsBlockedDialog(
+            texts: texts,
+            dnsAdvice: dnsAdvice,
+            creative: creative,
+            autoPromo: autoPromo,
+            offerVip: vip,
+            hindi: lang == 'hi',
+          ),
+          barrierDismissible: true,
+          barrierColor: Colors.black.withValues(alpha: 0.72),
+        );
+        return c ?? BlockedChoice.dismissed;
+      },
+      playPromo: (creative) => _playPromo(svc, creative),
+    );
+  }
+
+  Future<bool> _playPromo(AdblockService svc, HouseCreative creative) async {
+    final ctx = Get.overlayContext ?? Get.context;
+    if (ctx == null || !ctx.mounted) return false;
+    return showHousePromo(
+      ctx,
+      creative: creative,
+      seconds: svc.fallbackSeconds,
+      onEvent: (type) => svc.houseEvent(creative, type),
+      onCta: () => runPromoAction(creative),
+    );
+  }
+
+  /// The choice offered before the ad-blocker response: Retry or VIP.
+  Future<UnlockChoice> _plainAdUnavailable({
+    required String title,
+    String? message,
+    String? posterUrl,
+    String? animeTitle,
+    String? episodeLabel,
+    required bool vip,
+  }) async {
     final choice = await Get.dialog<UnlockChoice>(
       RewardedOptInDialog(
         title: title,

@@ -185,7 +185,10 @@ class VipPageView extends GetView<VipPageController> {
                       ],
                     ),
                     const SizedBox(height: 2),
-                    const Text('All episodes unlocked · ad-free',
+                    Text(
+                        tier.id.endsWith('_1w')
+                            ? 'All episodes unlocked · ad-free · renews weekly'
+                            : 'All episodes unlocked · ad-free',
                         style: kKiroCaption),
                   ],
                 ),

@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/adblock/adblock_service.dart';
 import 'package:suraj_anime/app/controllers/ads_service.dart';
 import 'package:suraj_anime/app/controllers/billing_service.dart';
 import 'package:suraj_anime/app/data/api_service_provider.dart';
@@ -36,6 +37,10 @@ class InitialBinding extends Bindings {
     // News posts and wallpapers. Lazy: nothing is built or fetched until one
     // of those tabs is first shown.
     Get.lazyPut<MugenContentApi>(() => MugenContentApi(), fenix: true);
+    // The ad-blocker response: ad-health telemetry, the "Ads are blocked"
+    // screen's config and our own promos. Before AdsService, which reports to
+    // it. permanent: the telemetry queue and the config cache live all session.
+    Get.put(AdblockService(app: kPlayPackage), permanent: true);
     // AdsService initializes AdMob only when serverConfig.showAds is true.
     Get.put(AdsService());
     // Play Billing for VIP — permanent: the purchase stream must survive

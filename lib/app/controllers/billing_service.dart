@@ -21,7 +21,14 @@ class VipTier {
 
 /// Product ids must match Play Console EXACTLY (and the server's tier map in
 /// hindianime index.php verifyVipPurchase).
+///
+/// The weekly plan comes first: it is the cheapest way past a blocked ad
+/// (ADBLOCK_API.md section 3), and [BillingService.vipTeaser]'s "from" quotes
+/// the first tier. It is bought, verified and restored exactly like the
+/// monthly plan; the server's proUntil is Play's own expiry, so a week grants
+/// a week, and the 6-hour auto-restore picks up each renewal.
 const List<VipTier> kVipTiers = [
+  VipTier('mugen_vip_1w', '1 Week', r'$1.49', badge: 'Try for a week'),
   VipTier('mugen_vip_1m', '1 Month', r'$2.99'),
   VipTier('mugen_vip_3m', '3 Months', r'$8.99', badge: 'Popular'),
   VipTier('mugen_vip_12m', '1 Year', r'$29.99', badge: 'Best value'),

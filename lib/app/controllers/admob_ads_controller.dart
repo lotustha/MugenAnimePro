@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:suraj_anime/app/data/adblock/ad_failure.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 class AdmobAdsController extends GetxController {
@@ -16,7 +17,31 @@ class AdmobAdsController extends GetxController {
     required this.rewardedAdUnitId,
     this.shouldWarmUp = _always,
     this.debugStartSdk,
+    this.onAdEvent,
   });
+
+  /// Every load, show, reward and failure, for the ad-health telemetry
+  /// (`AdblockService.recordAdEvent`). Must return at once.
+  final void Function(String format, String result,
+      {int? code, String? domain, String? message})? onAdEvent;
+
+  void _event(String format, String result, [AdError? error]) {
+    try {
+      onAdEvent?.call(format, result,
+          code: error?.code, domain: error?.domain, message: error?.message);
+    } catch (_) {}
+  }
+
+  /// Why the last rewarded load failed, or null after a success or while a
+  /// load is in flight. The unlock path reads it to tell a blocked ad from no
+  /// fill; a stale answer from an earlier load is never left behind.
+  AdLoadFailure? get lastRewardedFailure => _lastRewardedFailure;
+  AdLoadFailure? _lastRewardedFailure;
+  bool _rewardedLoading = false;
+
+  /// Whether a rewarded ad is being fetched right now. A promo is never
+  /// shown while one is.
+  bool get rewardedLoading => _rewardedLoading;
 
   static bool _always() => true;
 
@@ -156,9 +181,11 @@ class AdmobAdsController extends GetxController {
         onAdLoaded: (ad) {
           _interstitialAd = ad;
           _interstitialAttempt = 0;
+          _event('interstitial', 'loaded');
         },
         onAdFailedToLoad: (error) {
           _interstitialAd = null;
+          _event('interstitial', 'failed', error);
           debugPrint('AdMob interstitial load failed: $error');
           if (++_interstitialAttempt < _maxLoadAttempts) {
             _interstitialRetry =
@@ -172,6 +199,8 @@ class AdmobAdsController extends GetxController {
   void _loadRewarded() {
     if (!_ready) return;
     _rewardedRetry?.cancel();
+    _rewardedLoading = true;
+    _lastRewardedFailure = null;
     RewardedAd.load(
       adUnitId: rewardedAdUnitId,
       request: const AdRequest(),
@@ -179,9 +208,15 @@ class AdmobAdsController extends GetxController {
         onAdLoaded: (ad) {
           _rewardedAd = ad;
           _rewardedAttempt = 0;
+          _rewardedLoading = false;
+          _event('rewarded', 'loaded');
         },
         onAdFailedToLoad: (error) {
           _rewardedAd = null;
+          _rewardedLoading = false;
+          _lastRewardedFailure = AdLoadFailure(
+              code: error.code, domain: error.domain, message: error.message);
+          _event('rewarded', 'failed', error);
           debugPrint('AdMob rewarded load failed: $error');
           if (++_rewardedAttempt < _maxLoadAttempts) {
             _rewardedRetry = Timer(_backoff(_rewardedAttempt), _loadRewarded);
@@ -205,9 +240,11 @@ class AdmobAdsController extends GetxController {
     _loadInterstitial();
 
     ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (_) => _event('interstitial', 'shown'),
       onAdDismissedFullScreenContent: (ad) => ad.dispose(),
       onAdFailedToShowFullScreenContent: (ad, error) {
         ad.dispose();
+        _event('interstitial', 'show_failed', error);
         debugPrint('AdMob interstitial failed to show: $error');
       },
     );
@@ -247,6 +284,7 @@ class AdmobAdsController extends GetxController {
     WakelockPlus.enable();
 
     ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (_) => _event('rewarded', 'shown'),
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         WakelockPlus.disable();
@@ -255,6 +293,7 @@ class AdmobAdsController extends GetxController {
       onAdFailedToShowFullScreenContent: (ad, error) {
         ad.dispose();
         WakelockPlus.disable();
+        _event('rewarded', 'show_failed', error);
         debugPrint('AdMob rewarded failed to show: $error');
         if (!completer.isCompleted) completer.complete(false);
       },
@@ -263,6 +302,7 @@ class AdmobAdsController extends GetxController {
     try {
       await ad.show(
         onUserEarnedReward: (_, __) {
+          _event('rewarded', 'earned');
           if (!completer.isCompleted) completer.complete(true);
         },
       );

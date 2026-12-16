@@ -130,6 +130,10 @@ Future<bool> _runPartyJoinGate(WatchParty party, PartyJoinAds a) async {
       // bought, let them straight in; VIP needs no pass, so none is recorded.
       return !a.adsEnabled;
 
+    case UnlockChoice.promoEarned:
+      PartyPasses.grant(party.id);
+      return true;
+
     case UnlockChoice.watchAd:
     case UnlockChoice.retry:
       final reward = await a.rewarded();

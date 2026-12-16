@@ -1835,6 +1835,11 @@ class WatchAnimeController extends GetxController
           // Came back without buying: no scolding notice, they didn't decline.
           return false;
 
+        case UnlockChoice.promoEarned:
+          // A promo stood in for a blocked or unfilled ad: it pays the same.
+          _ads.grantAdFreeWindow();
+          return true;
+
         case UnlockChoice.watchAd:
         case UnlockChoice.retry:
           final outcome = await _runRewardedAd();

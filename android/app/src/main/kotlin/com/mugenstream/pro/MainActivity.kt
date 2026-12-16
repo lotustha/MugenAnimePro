@@ -61,6 +61,7 @@ class MainActivity : FlutterActivity() {
     // appConfig.secureScreen=false.
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        AdEnvChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.mugenstream.pro/secure_screen",

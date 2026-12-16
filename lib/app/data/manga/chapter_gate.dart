@@ -357,6 +357,11 @@ Future<bool> runChapterUnlock({
         // A verified purchase flips adsEnabled: read right away.
         return !adsEnabled();
 
+      case UnlockChoice.promoEarned:
+        // A promo stood in for a blocked or unfilled ad: it is that ad.
+        onEarned();
+        return true;
+
       case UnlockChoice.watchAd:
       case UnlockChoice.retry:
         final outcome = await showAd();

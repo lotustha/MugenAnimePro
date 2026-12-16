@@ -6,6 +6,7 @@ import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
 import 'package:suraj_anime/app/data/sources/home_filter.dart';
 import 'package:suraj_anime/app/data/sources/mixed_feed.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/home_downloads_card.dart';
+import 'package:suraj_anime/app/modules/HiAnimeHome/views/home_promo_banner.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_continue_watching.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_featured.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_filter_chips.dart';
@@ -92,6 +93,9 @@ class HiAnimeHomeView extends GetView<HiAnimeHomeController> {
                   ),
                 ),
               )),
+              // Our own promotions, at the very top. Takes no room until a
+              // banner picture has loaded, then grows in.
+              _box(HomePromoBanner(scroll: c.scrollController)),
               // Both catalogues down with nothing cached: say so where the
               // featured card would be, instead of a skeleton for ever.
               _box(Obx(() => c.homeFailed.value

@@ -16,6 +16,10 @@ enum UnlockChoice {
 
   /// Backed out — the episode stays locked.
   dismissed,
+
+  /// AdMob was blocked or had nothing to show, and the viewer sat through one
+  /// of our own promos instead. Pays exactly what an earned rewarded ad pays.
+  promoEarned,
 }
 
 /// AdMob User Choice opt-in prompt shown before every rewarded ad.
