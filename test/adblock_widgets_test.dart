@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:suraj_anime/app/data/adblock/unlock_fallback.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/home_promo_banner.dart';
 import 'package:suraj_anime/app/views/views/ads_blocked_dialog.dart';
 import 'package:suraj_anime/app/views/views/promo_actions.dart';
+import 'package:suraj_anime/app/views/views/house_promo_view.dart';
 
 HouseCreative _cr(int id, {bool dismissible = true}) => HouseCreative.fromJson({
       'id': id,
@@ -56,7 +58,8 @@ void main() {
   });
 
   group('the "Ads are blocked" screen', () {
-    testWidgets('blocked: DNS advice, Open settings, VIP, Retry; the promo '
+    testWidgets(
+        'blocked: DNS advice, Open settings, VIP, Retry; the promo '
         'button grows in when a creative arrives', (tester) async {
       final creative = Completer<HouseCreative?>();
       var settings = 0;
@@ -205,8 +208,8 @@ void main() {
                 key: UniqueKey(),
                 debugLoad: () async => items,
                 debugImageReady: (c) async => !failing.contains(c.id),
-                debugImage: (c) => ColoredBox(
-                    key: ValueKey('img${c.id}'), color: Colors.teal),
+                debugImage: (c) =>
+                    ColoredBox(key: ValueKey('img${c.id}'), color: Colors.teal),
                 debugRules: const HomeTopRules(rotateSeconds: 6),
               ),
               const SizedBox(key: ValueKey('below'), height: 50),
@@ -218,8 +221,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    double bannerHeight(WidgetTester tester) =>
-        tester.getSize(find.byType(HomePromoBanner, skipOffstage: false)).height;
+    double bannerHeight(WidgetTester tester) => tester
+        .getSize(find.byType(HomePromoBanner, skipOffstage: false))
+        .height;
 
     testWidgets('nothing to show (or no picture loads): no space at all',
         (tester) async {
@@ -288,4 +292,87 @@ void main() {
   });
 
   tearDownAll(Get.reset);
+
+  group('the house promo', () {
+    final pixel = MemoryImage(Uint8List.fromList(const [
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, //
+      0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+      0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+      0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+      0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ]));
+
+    /// Opens the promo for [seconds] and records what it popped.
+    Future<List<bool>> openPromo(WidgetTester tester, {int seconds = 5}) async {
+      HousePromoView.debugImage = (_) => pixel;
+      addTearDown(() => HousePromoView.debugImage = null);
+      final popped = <bool>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () async => popped.add(await showHousePromo(ctx,
+                  creative: _cr(1),
+                  seconds: seconds,
+                  onEvent: (_) {},
+                  onCta: () async {})),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      // The picture decodes for real before the countdown starts.
+      for (var i = 0; i < 40 && find.text('$seconds').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.text('$seconds'), findsOneWidget);
+      return popped;
+    }
+
+    testWidgets('closing early warns; Keep watching goes on and still pays',
+        (tester) async {
+      final popped = await openPromo(tester, seconds: 3);
+      await tester.tap(find.byKey(const ValueKey('housePromoClose')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(HousePromoLeaveDialog.title), findsOneWidget);
+      expect(find.text(HousePromoLeaveDialog.message), findsOneWidget);
+      // Paused while the viewer decides.
+      await tester.pump(const Duration(seconds: 5));
+      expect(popped, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('housePromoKeep')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(HousePromoLeaveDialog.title), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(popped, [true]);
+    });
+
+    testWidgets('Close anyway leaves with nothing paid', (tester) async {
+      final popped = await openPromo(tester);
+      await tester.tap(find.byKey(const ValueKey('housePromoClose')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('housePromoLeave')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(popped, [false]);
+    });
+
+    testWidgets('the back button asks too', (tester) async {
+      final popped = await openPromo(tester);
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      await nav.maybePop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(HousePromoLeaveDialog.title), findsOneWidget);
+      expect(popped, isEmpty);
+    });
+  });
 }

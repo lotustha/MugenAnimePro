@@ -56,6 +56,9 @@ class HousePromoView extends StatefulWidget {
   final void Function(String type) onEvent;
   final Future<void> Function() onCta;
 
+  /// Test seam: the picture for a URL in place of the network one.
+  static ImageProvider Function(String url)? debugImage;
+
   @override
   State<HousePromoView> createState() => _HousePromoViewState();
 }
@@ -95,7 +98,10 @@ class _HousePromoViewState extends State<HousePromoView>
   Future<void> _startImage() async {
     if (c.imageUrl.isEmpty) return _fail();
     try {
-      await precacheImage(CachedNetworkImageProvider(c.imageUrl), context,
+      await precacheImage(
+          HousePromoView.debugImage?.call(c.imageUrl) ??
+              CachedNetworkImageProvider(c.imageUrl),
+          context,
           onError: (_, __) => _fail());
     } catch (_) {
       return _fail();
@@ -198,6 +204,37 @@ class _HousePromoViewState extends State<HousePromoView>
     }
   }
 
+  bool _asking = false;
+
+  /// Close before the countdown is done: say that nothing plays or unlocks
+  /// without the whole promo, with the countdown and the video paused while
+  /// the viewer decides. Keep watching resumes; Close anyway leaves unpaid.
+  Future<void> _requestClose() async {
+    if (_finished || _asking) return;
+    final cd = _countdown;
+    if (cd == null || _failed) {
+      Navigator.of(context).pop(false);
+      return;
+    }
+    _asking = true;
+    cd.pause();
+    _video?.pause();
+    final leave = await showDialog<bool>(
+          context: context,
+          barrierColor: Colors.black.withValues(alpha: 0.6),
+          builder: (ctx) => const HousePromoLeaveDialog(),
+        ) ??
+        false;
+    _asking = false;
+    if (!mounted || _finished) return;
+    if (leave) {
+      Navigator.of(context).pop(false);
+    } else {
+      cd.resume();
+      _video?.play();
+    }
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -210,7 +247,11 @@ class _HousePromoViewState extends State<HousePromoView>
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
     return PopScope(
-      canPop: true,
+      // Back asks first, like the close button, while the promo still runs.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _requestClose();
+      },
       child: Scaffold(
         backgroundColor: Colors.black,
         body: Stack(
@@ -234,7 +275,7 @@ class _HousePromoViewState extends State<HousePromoView>
                   IconButton(
                     key: const ValueKey('housePromoClose'),
                     tooltip: 'Close',
-                    onPressed: () => Navigator.of(context).pop(false),
+                    onPressed: _requestClose,
                     icon: const Icon(Icons.close_rounded, color: Colors.white),
                   ),
                   const SizedBox(width: 4),
@@ -286,12 +327,16 @@ class _HousePromoViewState extends State<HousePromoView>
         borderRadius: BorderRadius.circular(16),
         child: AspectRatio(
           aspectRatio: c.aspectRatio,
-          child: CachedNetworkImage(
-            imageUrl: c.imageUrl,
-            fit: BoxFit.cover,
-            memCacheWidth: (width * dpr).round(),
-            fadeInDuration: const Duration(milliseconds: 150),
-          ),
+          child: HousePromoView.debugImage != null
+              ? Image(
+                  image: HousePromoView.debugImage!(c.imageUrl),
+                  fit: BoxFit.cover)
+              : CachedNetworkImage(
+                  imageUrl: c.imageUrl,
+                  fit: BoxFit.cover,
+                  memCacheWidth: (width * dpr).round(),
+                  fadeInDuration: const Duration(milliseconds: 150),
+                ),
         ),
       ),
     );
@@ -373,6 +418,88 @@ class _HousePromoViewState extends State<HousePromoView>
           ),
         );
       },
+    );
+  }
+}
+
+/// "Leave the promo?": the video does not play, and nothing unlocks, unless
+/// the promo runs to the end. Pops true for Close anyway.
+class HousePromoLeaveDialog extends StatelessWidget {
+  const HousePromoLeaveDialog({super.key});
+
+  static const title = 'Stop the promo?';
+  static const message = 'Your video will not play until the promo finishes. '
+      'If you close it now, nothing is unlocked.';
+  static const keepLabel = 'Keep watching';
+  static const leaveLabel = 'Close anyway';
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Dialog(
+      backgroundColor: const Color(0xFF1C1F26),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 32),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.lock_clock_rounded,
+                  color: Color(0xFFFFC107), size: 30),
+              const SizedBox(height: 12),
+              const Text(title,
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Text(message,
+                  style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.72),
+                      fontSize: 14.5,
+                      height: 1.4)),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const ValueKey('housePromoKeep'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text(keepLabel,
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(height: 4),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  key: const ValueKey('housePromoLeave'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white.withValues(alpha: 0.7),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text(leaveLabel),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
