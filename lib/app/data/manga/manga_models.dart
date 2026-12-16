@@ -3,6 +3,8 @@
 // `lib/models/manga.dart`; the PHP answers with the same field names, so the
 // tolerant parsers are kept nearly verbatim.
 
+import 'package:suraj_anime/app/data/manga/manga_adult.dart';
+
 String _s(dynamic v) => v?.toString() ?? '';
 int? _intN(dynamic v) =>
     v is int ? v : (v is num ? v.toInt() : int.tryParse(_s(v)));
@@ -478,8 +480,9 @@ class MangaDetail {
   /// (`mp-…`). Null when the server didn't send one.
   final String? canonicalSlug;
 
-  /// The server marks the title adult (18+): the detail page warns, as the
-  /// anime detail page does. False when the server does not say.
+  /// 18+: the server's flag, else [mangaLooksAdult] on the title, the
+  /// description and the genres. The detail page warns, and with 18+ mode
+  /// off chapters neither open nor download.
   final bool isAdult;
 
   MangaDetail({
@@ -523,7 +526,15 @@ class MangaDetail {
       type: _sN(j['type']),
       year: _intN(j['year']),
       canonicalSlug: _sN(j['canonicalSlug']),
-      isAdult: _truthy(j['isAdult'] ?? j['adult']),
+      isAdult: _truthy(j['isAdult'] ?? j['adult']) ||
+          mangaLooksAdult(
+            title: _s(j['title']),
+            description: _s(j['description']),
+            genres: [
+              for (final e in (j['genres'] as List? ?? const []))
+                e is Map ? _s(e['name'] ?? e['title']) : e.toString()
+            ],
+          ),
     );
   }
 }

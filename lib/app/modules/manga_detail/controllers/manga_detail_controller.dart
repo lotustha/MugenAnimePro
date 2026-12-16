@@ -1,3 +1,4 @@
+import 'package:suraj_anime/app/data/manga/manga_adult.dart';
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -151,9 +152,8 @@ class MangaDetailController extends GetxController {
     return null;
   }
 
-  int? get score => scoreOverridden.value
-      ? scoreOverride.value
-      : readlistEntry?.score;
+  int? get score =>
+      scoreOverridden.value ? scoreOverride.value : readlistEntry?.score;
 
   bool get notify => notifyOverride.value ?? readlistEntry?.notify ?? true;
 
@@ -206,6 +206,11 @@ class MangaDetailController extends GetxController {
       if (!isClosed) loading.value = false;
     }
     if (isClosed || detail.value == null) return;
+    // Remembered per slug, so history, downloads and the reader's next
+    // chapter stay closed too while 18+ mode is off.
+    final adult = detail.value!.isAdult;
+    MangaAdultGate.instance.mark(routeSlug, adult: adult);
+    MangaAdultGate.instance.mark(slug, adult: adult);
     _loadLocalHints();
     unawaited(refreshReads());
     unawaited(refreshReadlist());
@@ -324,6 +329,9 @@ class MangaDetailController extends GetxController {
     final d = detail.value;
     final dl = downloads;
     if (d == null || dl == null || chapters.isEmpty) return 0;
+    // An adult title with 18+ mode off: the 18+ question first; No stops.
+    if (!await MangaAdultGate.instance.allow(slug)) return null;
+    if (isClosed) return null;
     final wanted = {for (final c in chapters) c.id};
     final ordered = [
       for (final c in orderedChapters(d.chapters))

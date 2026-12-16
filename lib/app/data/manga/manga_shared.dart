@@ -1,3 +1,4 @@
+import 'package:suraj_anime/app/data/manga/manga_adult.dart';
 import 'dart:async';
 
 import 'package:get/get.dart';
@@ -109,6 +110,15 @@ Future<dynamic> openMangaReader({
     thumbnail: thumbnail,
   ).toJson();
 
+  // An adult title while 18+ mode is off opens only after the 18+ question
+  // is answered Yes. Downloaded chapters too: the mode is the viewer's rule.
+  final adultSlug = slug ?? slugFromChapterId(chapterId) ?? '';
+  if (MangaAdultGate.instance.blocks(adultSlug)) {
+    if (automatic || !await MangaAdultGate.instance.allow(adultSlug)) {
+      return null;
+    }
+  }
+
   Future<dynamic>? pushed;
   Future<void> open() async {
     await beforeOpen?.call();
@@ -188,11 +198,13 @@ List<MangaChapter> orderedChapters(List<MangaChapter> chapters) {
 
 /// The chapter after [currentChapterId] by number (not array position, which
 /// may run either direction upstream). Null at the end or when unknown.
-MangaChapter? nextChapter(List<MangaChapter> chapters, String currentChapterId) =>
+MangaChapter? nextChapter(
+        List<MangaChapter> chapters, String currentChapterId) =>
     _neighbour(chapters, currentChapterId, forward: true);
 
 /// The chapter before [currentChapterId] by number.
-MangaChapter? prevChapter(List<MangaChapter> chapters, String currentChapterId) =>
+MangaChapter? prevChapter(
+        List<MangaChapter> chapters, String currentChapterId) =>
     _neighbour(chapters, currentChapterId, forward: false);
 
 MangaChapter? _neighbour(List<MangaChapter> chapters, String id,

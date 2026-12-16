@@ -8,6 +8,8 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/controllers/ads_service.dart';
 import 'package:suraj_anime/app/data/manga/chapter_gate.dart';
+import 'package:suraj_anime/app/data/manga/manga_adult.dart';
+import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/data/manga/manga_api.dart';
 import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
 import 'package:suraj_anime/app/data/manga/manga_local.dart';
@@ -241,10 +243,57 @@ void main() {
   });
   tearDown(() {
     MangaChapterGate.debugOverride = null;
+    MangaAdultGate.debugInstance = null;
     Get.reset();
   });
 
   group('openMangaReader (every entry point)', () {
+    group('an adult title while 18+ mode is off', () {
+      late int asked;
+      MangaAdultGate adultGate(bool answer, {bool on = false}) {
+        asked = 0;
+        final box = <String, Object?>{kAdultModeKey: on};
+        final g = MangaAdultGate.memory(ask: () async {
+          asked++;
+          return answer;
+        })
+          ..mode = AdultMode(read: (k) => box[k], write: (k, v) => box[k] = v)
+          ..mark('frieren', adult: true);
+        MangaAdultGate.debugInstance = g;
+        return g;
+      }
+
+      testWidgets('No to the 18+ question: no reader, no ad', (tester) async {
+        await _pumpApp(tester);
+        adultGate(false);
+        unawaited(_open('2'));
+        await _frames(tester);
+        expect(asked, 1);
+        expect(fake.calls, isEmpty);
+        expect(_readerOpen('2'), isFalse);
+      });
+
+      testWidgets('Yes turns the mode on and the chapter goes on as usual',
+          (tester) async {
+        await _pumpApp(tester);
+        final g = adultGate(true);
+        unawaited(_open('2'));
+        await _frames(tester);
+        expect(asked, 1);
+        expect(g.mode!.isOn, isTrue);
+        expect(_readerOpen('2'), isTrue);
+      });
+
+      testWidgets('18+ mode on: not asked', (tester) async {
+        await _pumpApp(tester);
+        adultGate(false, on: true);
+        unawaited(_open('2'));
+        await _frames(tester);
+        expect(asked, 0);
+        expect(_readerOpen('2'), isTrue);
+      });
+    });
+
     testWidgets('a free reader is asked after the pages check, with manga words',
         (tester) async {
       await _pumpApp(tester);
@@ -655,6 +704,25 @@ void main() {
         ['frieren/chapter-2']
       ]);
       expect(fake.unlocks, 0, reason: 'no reader, no chapter unlock');
+    });
+
+    testWidgets('an adult title with 18+ off: No queues nothing, no ad',
+        (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      var asked = 0;
+      final box = <String, Object?>{kAdultModeKey: false};
+      MangaAdultGate.debugInstance = MangaAdultGate.memory(ask: () async {
+        asked++;
+        return false;
+      })
+        ..mode = AdultMode(read: (k) => box[k], write: (k, v) => box[k] = v)
+        ..mark('frieren', adult: true);
+      expect(await c.download([c.detail.value!.chapters[1]]), isNull);
+      expect(asked, 1);
+      expect(fake.calls, isEmpty);
+      expect(dl.queued, isEmpty);
     });
 
     testWidgets('turned down: nothing is queued', (tester) async {
