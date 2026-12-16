@@ -446,13 +446,10 @@ class SettingsView extends StatelessWidget {
           Obx(() => TextButton(
                 onPressed: isButtonEnabled.value
                     ? () {
-                        settingsController.deleteAccount();
-
                         Get.back(); // Close the dialog
-                        AppNotice.show(
-                          title: 'Account Deleted',
-                          message: 'Your account has been permanently deleted.',
-                        );
+                        // The controller says how it went: deleted, or why
+                        // not (and that nothing was deleted).
+                        settingsController.deleteAccount();
                       }
                     : null, // Button is disabled if text doesn't match
                 child: Text('Delete My Account',

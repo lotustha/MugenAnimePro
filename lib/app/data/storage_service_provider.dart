@@ -17,6 +17,7 @@ import 'package:suraj_anime/app/model/episode.dart';
 import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/model/server_config.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
+import 'package:suraj_anime/app/utils/account_deletion.dart';
 
 import '../model/episode_info.dart';
 
@@ -351,14 +352,37 @@ class LocalStorageService extends GetxService {
     if (_syncPending) saveOrUpdateSettingsInServer();
   }
 
-  deleteUser() async {
-    var data = {
-      "uid": firebaseAuth.currentUser?.uid,
-    };
+  /// Deletes this account's data on the server. [idToken] is a fresh
+  /// Firebase ID token for the same uid: `/delete` checks it (Authorization:
+  /// Bearer), so it must be sent BEFORE the Firebase account is deleted.
+  /// Never throws; a refusal or no network is `ok: false`.
+  Future<BackendDeleteResult> deleteUser({required String idToken}) async {
+    final uid = firebaseAuth.currentUser?.uid;
     final client = dio;
-    if (client == null) return null; // server config not available yet
-    var result = await client.post("/delete", data: data);
-    return result;
+    if (uid == null) {
+      return const BackendDeleteResult(false, 'You are not signed in.');
+    }
+    if (client == null) {
+      // The server config is not available yet.
+      return const BackendDeleteResult(
+          false, 'Could not reach the server. Check your connection.');
+    }
+    try {
+      final result = await client.post(
+        "/delete",
+        data: {"uid": uid},
+        options: Options(headers: {'Authorization': 'Bearer $idToken'}),
+      );
+      return backendDeleteResultFrom(result.statusCode, result.data);
+    } on DioException catch (e) {
+      final r = e.response;
+      if (r != null) return backendDeleteResultFrom(r.statusCode, r.data);
+      return const BackendDeleteResult(
+          false, 'Could not reach the server. Check your connection.');
+    } catch (_) {
+      return const BackendDeleteResult(
+          false, 'Could not reach the server. Check your connection.');
+    }
   }
 
   void loadMyWatchedHistoryList() {

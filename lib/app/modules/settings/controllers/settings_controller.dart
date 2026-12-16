@@ -1,10 +1,12 @@
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/global_settings_provider.dart';
 import 'package:suraj_anime/app/data/notification_service_provider.dart';
 import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/model/app_settings.dart';
+import 'package:suraj_anime/app/utils/account_deletion.dart';
 
 import '../../../data/auth_service_provider.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
@@ -99,59 +101,84 @@ class SettingsController extends GetxController {
   void clearCache() =>
       updateSettings((settings) => settings?.advanced.cacheEnabled = false);
 
-  /// Deletes the account: the Firebase user first, then our row, then the
-  /// device.
+  /// Deletes the account: a fresh ID token, then our row (the backend checks
+  /// that token), then the Firebase user, then the device.
   ///
-  /// The Firebase delete is the sensitive step and it used to run un-awaited
-  /// *after* the backend row was gone -- so `requires-recent-login` (which
-  /// Firebase raises once a session is more than a few minutes old) escaped the
-  /// try/catch as an unhandled async error, 50 users a week, while the flow
-  /// carried on to wipe the device and sign out. Those users saw "Account
-  /// Deleted" and still have a Firebase account. Now: re-authenticate with
-  /// Google when Firebase asks (the native picker, no typing), retry once, and
-  /// only touch the backend and the device once Firebase has actually let go.
-  Future<void> deleteAccount() async {
+  /// The order is [runAccountDeletion]'s. The Firebase user used to go first,
+  /// which left the backend nothing to verify the request with. A stale
+  /// sign-in is renewed (Google re-sign-in) before anything is deleted, and
+  /// `requires-recent-login` on the final step still gets one re-sign-in and a
+  /// retry. If the backend fails, the Firebase account is kept and the user
+  /// is told; nothing on the device is touched. True once the data is gone.
+  Future<bool> deleteAccount() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      AppNotice.show(title: 'Not signed in', message: 'Sign in first.');
-      return;
-    }
-    try {
-      try {
-        await user.delete();
-      } on FirebaseAuthException catch (e) {
-        if (e.code != 'requires-recent-login') rethrow;
-        if (!await _reauthenticate(user)) {
-          AppNotice.show(
-            title: 'Re-authentication Required',
-            message:
-                'For your security, please log out and log back in before deleting your account.',
-            duration: const Duration(seconds: 5),
-          );
-          return;
+    final storageService = Get.find<LocalStorageService>();
+    final outcome = await runAccountDeletion(
+      signedIn: user != null,
+      freshIdToken: () async {
+        final result = await user!.getIdTokenResult(true);
+        final token = result.token;
+        if (token == null || token.isEmpty) {
+          throw StateError('No ID token');
         }
-        await user.delete();
-      }
-      LocalStorageService storageService = Get.find<LocalStorageService>();
-      var response = await storageService.deleteUser();
-      AppNotice.show(
-        title: 'Account Deleted',
-        message:
-            '${response?.data?['message'] ?? 'Your account has been removed.'}',
-      );
+        return FreshIdToken(token, authTime: result.authTime);
+      },
+      reauthenticate: () => _reauthenticate(user!),
+      deleteOnBackend: (token) => storageService.deleteUser(idToken: token),
+      deleteFirebaseUser: () => user!.delete(),
+      isRecentLoginError: (e) =>
+          e is FirebaseAuthException && e.code == 'requires-recent-login',
+      errorMessage: (e) => e is FirebaseAuthException ? e.message : null,
+    );
+    _announce(outcome);
+    if (outcome.backendDataGone) {
       storageService.eraseAll();
       authServiceProvider.signOut();
-      Get.back(); // Close the dialog
-    } on FirebaseAuthException catch (e) {
-      AppNotice.show(
-        title: 'Error',
-        message: 'Failed to delete account: ${e.message}',
-      );
-    } catch (e) {
-      AppNotice.show(
-        title: 'An Error Occurred',
-        message: 'Could not delete account. Please try again.',
-      );
+    }
+    return outcome.deleted;
+  }
+
+  void _announce(AccountDeletionOutcome outcome) {
+    switch (outcome.status) {
+      case AccountDeletionStatus.deleted:
+        AppNotice.show(
+          title: 'Account Deleted',
+          message: outcome.message ?? 'Your account has been removed.',
+          icon: Icons.check_circle_rounded,
+        );
+      case AccountDeletionStatus.notSignedIn:
+        AppNotice.show(title: 'Not signed in', message: 'Sign in first.');
+      case AccountDeletionStatus.reauthRequired:
+        AppNotice.show(
+          title: 'Re-authentication Required',
+          message: 'For your security, please log out and log back in '
+              'before deleting your account. Nothing was deleted.',
+          duration: const Duration(seconds: 5),
+        );
+      case AccountDeletionStatus.tokenFailed:
+        AppNotice.show(
+          title: 'Account not deleted',
+          message: 'Could not confirm your sign-in. Check your connection '
+              'and try again. Nothing was deleted.',
+          icon: Icons.cloud_off_rounded,
+          duration: const Duration(seconds: 5),
+        );
+      case AccountDeletionStatus.backendFailed:
+        AppNotice.show(
+          title: 'Account not deleted',
+          message: '${outcome.message ?? 'The server could not delete your '
+              'data right now.'} Nothing was deleted; please try again.',
+          icon: Icons.error_outline_rounded,
+          duration: const Duration(seconds: 6),
+        );
+      case AccountDeletionStatus.signInNotDeleted:
+        AppNotice.show(
+          title: 'Almost done',
+          message: 'Your data was deleted, but your sign-in could not be '
+              'removed. Sign in again and delete your account once more '
+              'to finish.',
+          duration: const Duration(seconds: 7),
+        );
     }
   }
 
