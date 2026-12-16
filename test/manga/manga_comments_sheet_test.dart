@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/comment_ban.dart';
 import 'package:suraj_anime/app/data/comment_service.dart';
 import 'package:suraj_anime/app/modules/manga_detail/views/manga_comments_sheet.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
@@ -49,6 +50,19 @@ class _SignedOutComments extends GetxService implements CommentService {
     listed.add('$targetType:$targetId');
     return thread;
   }
+
+  // Not banned: the sheet asks on open, and the answer is "no".
+  @override
+  final Rxn<CommentBan> ban = Rxn<CommentBan>();
+
+  @override
+  CommentBan? get activeBan => ban.value;
+
+  @override
+  Future<CommentBan?> refreshBanStatus() async => null;
+
+  @override
+  void clearEndedBan() {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

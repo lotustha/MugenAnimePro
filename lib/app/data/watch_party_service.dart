@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 
+import 'comment_ban.dart';
 import 'storage_service_provider.dart';
 import '../model/watch_party.dart';
 
@@ -11,7 +12,12 @@ import '../model/watch_party.dart';
 /// limit, or a plain network failure. [message] is user-facing text.
 class WatchPartyException implements Exception {
   final String message;
-  WatchPartyException(this.message);
+
+  /// Set when party.php refused because the account is banned from
+  /// commenting (403 `code: comment_banned`); a ban covers party chat and
+  /// party reports.
+  final CommentBan? ban;
+  WatchPartyException(this.message, {this.ban});
 
   @override
   String toString() => message;
@@ -246,7 +252,8 @@ class WatchPartyService extends GetxService {
     if (status == 404) return WatchPartyException('Not found');
     final data = e.response?.data;
     if (data is Map && data['error'] != null) {
-      return WatchPartyException('${data['error']}');
+      return WatchPartyException('${data['error']}',
+          ban: CommentBan.fromErrorBody(data));
     }
     return WatchPartyException('Something went wrong. Try again.');
   }

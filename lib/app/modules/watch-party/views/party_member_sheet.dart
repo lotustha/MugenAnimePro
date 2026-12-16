@@ -54,11 +54,11 @@ class PartyMemberSheet extends StatelessWidget {
   Future<void> _report(BuildContext context) async {
     Navigator.pop(context);
     final m = message;
-    if (m != null) {
-      await controller.reportMessage(m);
-    } else {
-      await controller.reportMember(member);
-    }
+    final sent = m != null
+        ? await controller.reportMessage(m)
+        : await controller.reportMember(member);
+    // A failure has already said why (a notice, or the ban sheet).
+    if (!sent) return;
     AppNotice.show(
       title: 'Watch party',
       message: 'Thanks — this has been sent for review.',

@@ -8,6 +8,7 @@ import 'package:suraj_anime/app/data/mugen_api_service.dart';
 import 'package:suraj_anime/app/model/app_settings.dart';
 import 'package:suraj_anime/app/model/catalog_app.dart';
 import 'package:suraj_anime/app/modules/settings/controllers/settings_controller.dart';
+import 'package:suraj_anime/app/modules/settings/views/community_rules_view.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 import 'package:suraj_anime/app/views/views/profile_header.dart';
@@ -217,6 +218,8 @@ class SettingsView extends StatelessWidget {
                 const OfflineModeRow(),
               ],
             ),
+            // The rules, and why commenting is paused while it is.
+            const CommunitySettingsSection(),
             SettingsSection(
               title: 'About & Support',
               rows: [

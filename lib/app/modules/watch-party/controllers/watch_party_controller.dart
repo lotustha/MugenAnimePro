@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/comment_ban.dart';
+import 'package:suraj_anime/app/data/comment_service.dart';
 import 'package:suraj_anime/app/data/notification_service_provider.dart';
 import 'package:suraj_anime/app/data/watch_party_room_state.dart';
 import 'package:suraj_anime/app/data/watch_party_service.dart';
@@ -12,6 +14,7 @@ import 'package:suraj_anime/app/utils/app_identity.dart';
 import 'package:suraj_anime/app/utils/party_follow_policy.dart';
 import 'package:suraj_anime/app/utils/watch_party_rules.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
+import 'package:suraj_anime/app/views/views/comment_ban_sheet.dart';
 
 /// How long to wait before the next poll.
 ///
@@ -167,6 +170,10 @@ class WatchPartyController extends GetxController {
   @override
   void onInit() {
     super.onInit();
+    // Party chat is covered by a comment ban: learn it before the first send.
+    if (Get.isRegistered<CommentService>()) {
+      Get.find<CommentService>().refreshBanStatus();
+    }
     final args = Get.arguments;
 
     int? argPartyId;
@@ -468,6 +475,7 @@ class WatchPartyController extends GetxController {
   Future<void> send(String body) async {
     final trimmed = body.trim();
     if (trimmed.isEmpty) return;
+    if (showBanIfBanned()) return;
 
     final now = DateTime.now().millisecondsSinceEpoch;
     if (!canSendMessage(nowMs: now, lastSentMs: _lastSentMs)) return;
@@ -499,6 +507,7 @@ class WatchPartyController extends GetxController {
     } catch (e) {
       if (isClosed) return;
       room.value = room.value.withoutPending(pendingId);
+      if (_handleBan(e)) return;
       AppNotice.show(
         title: 'Watch party',
         message: e is WatchPartyException
@@ -540,11 +549,39 @@ class WatchPartyController extends GetxController {
     }
   }
 
-  Future<void> reportMessage(PartyMessage m) async {
+  /// The viewer's comment ban, which also covers party chat and reports.
+  CommentBan? get activeCommentBan => Get.isRegistered<CommentService>()
+      ? Get.find<CommentService>().activeBan
+      : null;
+
+  /// Opens the ban sheet and returns true when the viewer is banned.
+  bool showBanIfBanned() {
+    final ban = activeCommentBan;
+    if (ban == null) return false;
+    CommentBanSheet.show(ban: ban);
+    return true;
+  }
+
+  /// A refusal carrying a ban: record it and show the sheet. True if it did.
+  bool _handleBan(Object e) {
+    final ban = e is WatchPartyException ? e.ban : null;
+    if (ban == null) return false;
+    if (Get.isRegistered<CommentService>()) {
+      Get.find<CommentService>().ban.value = ban;
+    }
+    CommentBanSheet.show(ban: ban);
+    return true;
+  }
+
+  /// True when the report was sent.
+  Future<bool> reportMessage(PartyMessage m) async {
+    if (showBanIfBanned()) return false;
     try {
       await _service.report(partyId, messageId: m.id);
+      return true;
     } catch (e) {
-      if (isClosed) return;
+      if (isClosed) return false;
+      if (_handleBan(e)) return false;
       AppNotice.show(
         title: 'Watch party',
         message: e is WatchPartyException
@@ -552,6 +589,7 @@ class WatchPartyController extends GetxController {
             : 'Could not report that message.',
         icon: Icons.flag_outlined,
       );
+      return false;
     }
   }
 
@@ -559,11 +597,14 @@ class WatchPartyController extends GetxController {
   /// [PartyMemberSheet] when it was opened from the presence strip instead
   /// of a chat row, so there is no specific message id to attach the report
   /// to.
-  Future<void> reportMember(PartyMember m) async {
+  Future<bool> reportMember(PartyMember m) async {
+    if (showBanIfBanned()) return false;
     try {
       await _service.report(partyId, uid: m.uid);
+      return true;
     } catch (e) {
-      if (isClosed) return;
+      if (isClosed) return false;
+      if (_handleBan(e)) return false;
       AppNotice.show(
         title: 'Watch party',
         message: e is WatchPartyException
@@ -571,6 +612,7 @@ class WatchPartyController extends GetxController {
             : 'Could not report that member.',
         icon: Icons.flag_outlined,
       );
+      return false;
     }
   }
 

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 
+import 'comment_ban.dart';
+import 'community_rules.dart';
 import 'global_settings_provider.dart';
 import 'storage_service_provider.dart';
 
@@ -267,7 +269,11 @@ extension CommentSortWire on CommentSort {
 class CommentPostResult {
   final bool ok;
   final String? message;
-  const CommentPostResult(this.ok, [this.message]);
+
+  /// Set when the server refused because the account is banned from
+  /// commenting. The UI shows the ban sheet instead of [message].
+  final CommentBan? ban;
+  const CommentPostResult(this.ok, [this.message, this.ban]);
 }
 
 /// Maximum characters the server will accept. Mirrored here so the composer can
@@ -401,6 +407,77 @@ class CommentService extends GetxService {
 
   bool get isSignedIn => _uid != null;
 
+  /// The signed-in account's comment ban, if one is known to be in force.
+  ///
+  /// Filled by [refreshBanStatus] and by any post the server refuses with
+  /// `code: comment_banned`; cleared when the server says otherwise or the
+  /// countdown runs out ([clearEndedBan]). Every comment surface watches this,
+  /// so a ban that ends while a sheet is open re-enables it without a restart.
+  final Rxn<CommentBan> ban = Rxn<CommentBan>();
+
+  /// [ban] if it is still running.
+  CommentBan? get activeBan {
+    final b = ban.value;
+    return b == null || b.isExpired ? null : b;
+  }
+
+  /// Drops a ban whose countdown has reached zero. The server stops blocking
+  /// at the same moment on its own, so there is nothing to ask it.
+  void clearEndedBan() {
+    final b = ban.value;
+    if (b != null && b.isExpired) ban.value = null;
+  }
+
+  /// Applies a blocked post's error body, if it was a ban. True when it was.
+  bool applyBanFrom(Object? errorBody) {
+    final b = CommentBan.fromErrorBody(errorBody);
+    if (b == null) return false;
+    ban.value = b;
+    return true;
+  }
+
+  /// Asks the server whether this account is banned. Keeps the last known
+  /// state on any failure: a dropped request is not a lifted ban.
+  Future<CommentBan?> refreshBanStatus() async {
+    final client = _dio;
+    final uid = _uid;
+    if (client == null) return activeBan;
+    if (uid == null) {
+      ban.value = null;
+      return null;
+    }
+    try {
+      final response = await client
+          .get('/comments/ban-status', queryParameters: {'uid': uid});
+      final data = response.data;
+      if (data is Map && data['status'] == 'success') {
+        ban.value = CommentBan.fromJson(data);
+      }
+    } catch (e) {
+      debugPrint('[comments] ban status failed: $e');
+    }
+    return activeBan;
+  }
+
+  CommunityRules? _rules;
+
+  /// The community rules, fetched once per launch. The bundled copy stands in
+  /// until (or unless) the server's loads.
+  CommunityRules get cachedRules => _rules ?? CommunityRules.fallback;
+
+  Future<CommunityRules> loadRules() async {
+    if (_rules != null) return _rules!;
+    final client = _dio;
+    if (client == null) return CommunityRules.fallback;
+    try {
+      final response = await client.get('/comments/rules');
+      _rules = CommunityRules.fromJson(response.data);
+    } catch (e) {
+      debugPrint('[comments] rules failed: $e');
+    }
+    return cachedRules;
+  }
+
   /// The signed-in account's uid, so the UI can tell your own comments from
   /// everyone else's and offer delete instead of report/block.
   String? get currentUid => _uid;
@@ -506,6 +583,9 @@ class CommentService extends GetxService {
       final data = response.data;
       if (data is Map && data['status'] == 'success') {
         return const CommentPostResult(true);
+      }
+      if (applyBanFrom(data)) {
+        return CommentPostResult(false, '${(data as Map)['message']}', ban.value);
       }
       // The server's message is the useful one here — it distinguishes the rate
       // limit from a length problem from a suspended account.
@@ -634,6 +714,8 @@ class CommentService extends GetxService {
 
   /// Flags a comment for moderation. Three distinct reporters hide it
   /// automatically, so this has real effect long before anyone reviews it.
+  ///
+  /// False (and [ban] set) when the account is banned: a ban covers reports.
   Future<bool> report({required int commentId, required String reason}) =>
       _simplePost(
           '/comments/report', {'commentId': commentId, 'reason': reason});
@@ -657,7 +739,9 @@ class CommentService extends GetxService {
     try {
       final response = await client.post(path, data: {'uid': uid, ...body});
       final data = response.data;
-      return data is Map && data['status'] == 'success';
+      if (data is Map && data['status'] == 'success') return true;
+      applyBanFrom(data);
+      return false;
     } catch (e) {
       debugPrint('[comments] $path failed: $e');
       return false;

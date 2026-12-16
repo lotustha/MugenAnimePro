@@ -10,6 +10,7 @@ import '../../../widget/filter_pill.dart';
 import '../../../widget/ui/app_sheet.dart';
 import '../../../widget/ui/ui_tokens.dart';
 import 'app_notice.dart';
+import 'comment_ban_sheet.dart';
 import 'profile_avatar.dart';
 
 const _brand = AppColors.brand;
@@ -140,6 +141,18 @@ class _CommentsSheetState extends State<CommentsSheet> {
   void initState() {
     super.initState();
     _load();
+    // In parallel with the thread: a banned viewer sees the banner and the
+    // locked composer as soon as the answer lands, without delaying comments.
+    _service.refreshBanStatus();
+  }
+
+  /// Opens the ban sheet and returns true when the viewer is banned.
+  bool _blockedByBan() {
+    final ban = _service.activeBan;
+    if (ban == null) return false;
+    FocusScope.of(context).unfocus();
+    CommentBanSheet.show(context: context, ban: ban);
+    return true;
   }
 
   @override
@@ -232,7 +245,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
   }
 
   Future<void> _post() async {
-    if (_posting) return;
+    if (_posting || _blockedByBan()) return;
     setState(() => _posting = true);
     final replyingTo = _replyingTo;
     final result = await _service.post(
@@ -257,6 +270,10 @@ class _CommentsSheetState extends State<CommentsSheet> {
       }
       setState(() => _replyingTo = null);
       await _load();
+    } else if (result.ban != null) {
+      // Banned since the sheet opened (or never refreshed): the sheet says
+      // why, with the rule, the evidence and the time left.
+      _blockedByBan();
     } else {
       // AppNotice, never Get.snackbar — the latter throws "No Overlay widget
       // found" in this project and then breaks Get.back() for the session.
@@ -312,10 +329,13 @@ class _CommentsSheetState extends State<CommentsSheet> {
         }
         break;
       case 'report':
+        // A comment ban covers reports too.
+        if (_blockedByBan()) break;
         // Answered optimistically: the server always replies success so that a
         // reporter cannot probe the auto-hide threshold, and there is nothing
         // useful they would do differently on a failure.
         await _service.report(commentId: c.id, reason: 'user_report');
+        if (!mounted || _blockedByBan()) break;
         AppNotice.show(
             title: 'Reported',
             message: 'Thanks — this comment has been sent for review.');
@@ -381,11 +401,30 @@ class _CommentsSheetState extends State<CommentsSheet> {
                 ],
               ),
             ),
+            // Comments stay readable while banned; only writing is paused.
+            Obx(() {
+              final ban = _service.activeBan;
+              return ban == null
+                  ? const SizedBox.shrink()
+                  : CommentBanBanner(
+                      ban: ban,
+                      onTap: _blockedByBan,
+                      onEnded: _service.clearEndedBan,
+                    );
+            }),
             _sortBar(),
             const Divider(height: 1, color: AppColors.border),
             Expanded(child: _body()),
             const Divider(height: 1, color: AppColors.border),
-            _composer(),
+            Obx(() {
+              final ban = _service.activeBan;
+              if (ban == null || !_service.isSignedIn) return _composer();
+              return BannedComposerBar(
+                ban: ban,
+                onTap: _blockedByBan,
+                onEnded: _service.clearEndedBan,
+              );
+            }),
           ],
         ),
       ),
@@ -455,6 +494,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
               const SizedBox(width: 4),
               TextButton(
                 onPressed: () {
+                  if (_blockedByBan()) return;
                   setState(() => _replyingTo = c);
                   FocusScope.of(context).requestFocus(_inputFocus);
                 },

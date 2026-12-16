@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/comment_service.dart';
 import 'package:suraj_anime/app/model/watch_party.dart';
 import 'package:suraj_anime/app/modules/watch-party/controllers/watch_party_controller.dart';
 import 'package:suraj_anime/app/modules/watch-party/views/party_member_sheet.dart';
 import 'package:suraj_anime/app/utils/party_blocked_users.dart';
 import 'package:suraj_anime/app/utils/party_chat_view_rules.dart';
 import 'package:suraj_anime/app/utils/watch_party_rules.dart';
+import 'package:suraj_anime/app/views/views/comment_ban_sheet.dart';
 import 'package:suraj_anime/app/views/views/profile_avatar.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 
@@ -211,14 +213,31 @@ class _PartyChatBodyState extends State<PartyChatBody> {
             ),
           ),
           if (widget.controller.reconnecting.value) const _ReconnectingPill(),
-          _Composer(
-            controller: _input,
-            focusNode: _inputFocus,
-            cooldownMs: _cooldownMs,
-            cooldownStartId: _cooldownStartId,
-            sending: widget.controller.sending.value,
-            onSend: _send,
-          ),
+          // A comment ban covers party chat: the input is swapped for a
+          // locked bar that explains why. Read inside this Obx, so a ban that
+          // ends mid-party brings the input back on its own.
+          if (widget.controller.activeCommentBan case final ban?)
+            BannedComposerBar(
+              ban: ban,
+              onTap: widget.controller.showBanIfBanned,
+              onEnded: () {
+                if (Get.isRegistered<CommentService>()) {
+                  Get.find<CommentService>().clearEndedBan();
+                }
+              },
+              radius: KiroTokens.radiusSm,
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+              color: KiroTokens.surfaceContainer,
+            )
+          else
+            _Composer(
+              controller: _input,
+              focusNode: _inputFocus,
+              cooldownMs: _cooldownMs,
+              cooldownStartId: _cooldownStartId,
+              sending: widget.controller.sending.value,
+              onSend: _send,
+            ),
         ],
       );
     });
