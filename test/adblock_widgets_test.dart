@@ -129,6 +129,29 @@ void main() {
       expect(popped, [BlockedChoice.promo]);
     });
 
+    testWidgets('landscape phone: text left, buttons right, nothing cut off',
+        (tester) async {
+      tester.view.physicalSize = const Size(2400, 1080);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      await _open(
+          tester,
+          AdsBlockedDialog(
+            texts: BlockedScreenTexts.en,
+            dnsAdvice: true,
+            creative: Future.value(_cr(1)),
+          ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final title = tester.getRect(find.text(BlockedScreenTexts.en.title));
+      final retry = tester.getRect(find.text('Try again'));
+      expect(retry.left, greaterThan(title.right - 1));
+      final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+      expect(retry.bottom, lessThan(screen.height));
+      expect(find.byKey(const ValueKey('adsBlockedPromo')).hitTestable(),
+          findsOneWidget);
+    });
+
     testWidgets('no VIP button where VIP cannot be bought', (tester) async {
       await _open(
           tester,
