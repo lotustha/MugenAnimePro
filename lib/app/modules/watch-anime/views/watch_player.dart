@@ -17,6 +17,7 @@ import 'package:suraj_anime/app/utils/player_failure.dart';
 import 'package:suraj_anime/app/utils/safe_launch.dart';
 import 'package:suraj_anime/app/utils/web_player_scripts.dart';
 import 'package:suraj_anime/app/utils/webview_calls.dart';
+import 'package:suraj_anime/app/utils/server_choice.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 import 'package:suraj_anime/theme/theme.dart';
 
@@ -379,6 +380,11 @@ class WatchPlayer extends StatelessWidget {
                         selectedServerId:
                             controller.currentSelectedServer.value.id,
                         onSelectServer: controller.onServerSelected,
+                        audio: controller.currentAudio,
+                        onSelectAudio: offersSubAndDub(
+                                controller.currentPlayEpisodeInfo.value)
+                            ? controller.selectAudio
+                            : null,
                         // Read here so it follows episode, season and
                         // filler changes.
                         onNextEpisode: controller.nextUp == null

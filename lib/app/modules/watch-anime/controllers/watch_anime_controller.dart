@@ -2457,6 +2457,28 @@ class WatchAnimeController extends GetxController
     getEpisodeLink(server).then((_) => loadingVideo.value = false);
   }
 
+  /// The audio the playing server gives, for the Sub/Dub switch.
+  SubDubAudio? get currentAudio =>
+      audioOf(currentPlayEpisodeInfo.value, currentSelectedServer.value);
+
+  /// The Sub/Dub switch: moves to a server of the other group, keeping the
+  /// server name when that group has it. Remembered for the title, as a
+  /// server pick is, so the next episodes stay in that language.
+  void selectAudio(SubDubAudio want) {
+    if (_startingEpisode || currentAudio == want) return;
+    final next = serverForAudio(currentPlayEpisodeInfo.value, want,
+        current: currentSelectedServer.value, dead: _deadServerIds);
+    if (next == null) {
+      AppNotice.show(
+        title: '${want.label} audio isn\u2019t available',
+        message: 'No ${want.tag} server is working for this episode.',
+        icon: Icons.volume_off_rounded,
+      );
+      return;
+    }
+    onServerSelected(next);
+  }
+
   // ── Helpers ───────────────────────────────────────────────────────────────
 
   /// Episodes in playback order, minus whatever the filler toggle is hiding.

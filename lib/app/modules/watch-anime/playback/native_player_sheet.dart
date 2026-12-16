@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/utils/server_choice.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 import 'package:video_player/video_player.dart';
 
@@ -197,8 +198,19 @@ class _PickerBody extends StatelessWidget {
   }
 
   List<Widget> _audioRows(BuildContext context) => [
+        // Sub or Dub: one track per stream, the language chosen by server.
+        if (_p.audioTracks.length < 2 && hostUi.onSelectAudio != null)
+          for (final a in SubDubAudio.values)
+            _Row(
+              label: '${a.label} (${a == SubDubAudio.sub ? 'Sub' : 'Dub'})',
+              selected: a == hostUi.audio,
+              onTap: () {
+                _close(context);
+                if (a != hostUi.audio) hostUi.onSelectAudio!(a);
+              },
+            )
         // A reload onto a stream with one track ends the choice.
-        if (_p.audioTracks.length < 2)
+        else if (_p.audioTracks.length < 2)
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: Text('This stream has one audio track', style: _kValueStyle),

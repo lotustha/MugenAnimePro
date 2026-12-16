@@ -498,8 +498,21 @@ class _NativePlayerControlsState extends State<NativePlayerControls> {
         .firstWhereOrNull((s) => s.server.id == ui.selectedServerId)
         ?.label;
     final subtitle = _player.subtitle.value;
+    final subDub = ui.onSelectAudio != null && _player.audioTracks.length < 2;
     return [
-      if (_player.audioTracks.length >= 2)
+      // A Sub/Dub stream has one track: the language is the server's group,
+      // so the same Audio button switches group instead.
+      if (subDub)
+        PlayerControlItem(
+          key: 'audio',
+          icon: Icons.audiotrack_rounded,
+          name: 'Audio',
+          value: ui.audio?.label,
+          badge: ui.audio?.tag,
+          labelRank: 4,
+          onTap: () => _openPicker(PlayerSheetPage.audio),
+        )
+      else if (_player.audioTracks.length >= 2)
         PlayerControlItem(
           key: 'audio',
           icon: Icons.audiotrack_rounded,

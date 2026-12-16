@@ -62,3 +62,59 @@ Server? chooseServer(EpisodeInfo info, Server? saved) {
 
   return defaultServer(info);
 }
+
+// ── Audio: Sub or Dub ───────────────────────────────────────────────────────
+//
+// A Sub/Dub episode's audio is chosen by its server group, not by a track in
+// the stream: each stream carries one language. Picking "Dub" therefore means
+// moving to a dub server. These keep that a clear, named choice instead of a
+// server label the viewer has to know to look for.
+
+/// The two audio languages a Sub/Dub episode can offer.
+enum SubDubAudio {
+  sub('Japanese', 'SUB'),
+  dub('English', 'DUB');
+
+  const SubDubAudio(this.label, this.tag);
+
+  /// The language, for the switch (`Japanese`).
+  final String label;
+
+  /// The short tag beside it (`SUB`).
+  final String tag;
+}
+
+bool _live(List<Server> group) => group.any((s) => s.serverId.isNotEmpty);
+
+/// Whether the episode has both a sub and a dub server worth offering.
+bool offersSubAndDub(EpisodeInfo info) =>
+    _live(info.subServers) && _live(info.dubServers);
+
+/// Which audio [server] plays; null for a raw server or one not offered.
+SubDubAudio? audioOf(EpisodeInfo info, Server server) {
+  if (info.subServers.any((s) => s.id == server.id)) return SubDubAudio.sub;
+  if (info.dubServers.any((s) => s.id == server.id)) return SubDubAudio.dub;
+  return null;
+}
+
+/// The server to play for [want]: the one with [current]'s name when that
+/// side has it (HD-2 sub -> HD-2 dub), else the first; never one in [dead]
+/// (`serverId`s already failed for this episode). Null when none is left.
+Server? serverForAudio(
+  EpisodeInfo info,
+  SubDubAudio want, {
+  Server? current,
+  Set<String> dead = const {},
+}) {
+  final group = want == SubDubAudio.sub ? info.subServers : info.dubServers;
+  bool usable(Server s) => s.serverId.isNotEmpty && !dead.contains(s.serverId);
+  if (current != null) {
+    for (final s in group) {
+      if (s.label == current.label && usable(s)) return s;
+    }
+  }
+  for (final s in group) {
+    if (usable(s)) return s;
+  }
+  return null;
+}

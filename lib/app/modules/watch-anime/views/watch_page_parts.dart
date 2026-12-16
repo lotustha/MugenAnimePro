@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
 import 'package:suraj_anime/app/model/episode.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
+import 'package:suraj_anime/app/utils/server_choice.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 import 'package:suraj_anime/widget/language_badge.dart';
 import 'package:suraj_anime/widget/ui/meta_line.dart';
@@ -191,6 +192,92 @@ class ServerPillRow extends StatelessWidget {
           for (final s in dub) _pill(s, 'Dub'),
           for (final s in raw) _pill(s, 'Raw'),
         ],
+      ),
+    );
+  }
+}
+
+/// Sub or Dub, named: `Japanese SUB | English DUB`, a two-way switch over
+/// the server row. Shown only when the episode has both; each side moves
+/// the player to a server of that group (see `serverForAudio`).
+class AudioSwitch extends StatelessWidget {
+  const AudioSwitch({
+    super.key,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  /// What is playing now; null (a raw server) lights neither side.
+  final SubDubAudio? selected;
+  final ValueChanged<SubDubAudio> onSelected;
+
+  static ValueKey<String> keyOf(SubDubAudio a) => ValueKey('audio-${a.name}');
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      label: 'Audio language',
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: KiroTokens.surfaceContainer,
+          borderRadius: KiroTokens.borderSm,
+          border: Border.all(color: KiroTokens.outlineVariant),
+        ),
+        child: Row(
+          children: [
+            for (final a in SubDubAudio.values)
+              Expanded(child: _segment(a, a == selected)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _segment(SubDubAudio a, bool on) {
+    final fg = on ? KiroTokens.background : KiroTokens.onSurfaceVariant;
+    return Semantics(
+      button: true,
+      selected: on,
+      label: '${a.label} audio, ${a.tag == 'SUB' ? 'subtitled' : 'dubbed'}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: keyOf(a),
+        behavior: HitTestBehavior.opaque,
+        onTap: on ? null : () => onSelected(a),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          decoration: BoxDecoration(
+            color: on ? KiroTokens.onSurface : Colors.transparent,
+            borderRadius: KiroTokens.borderXs,
+          ),
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                on ? Icons.volume_up_rounded : Icons.volume_down_rounded,
+                size: 16,
+                color: fg,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(a.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: KiroText.labelMd.copyWith(color: fg)),
+              ),
+              const SizedBox(width: 6),
+              Text(a.tag,
+                  style: KiroText.labelSm.copyWith(
+                      color: fg.withValues(alpha: 0.75),
+                      letterSpacing: 0.6)),
+            ],
+          ),
+        ),
       ),
     );
   }

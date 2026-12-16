@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:suraj_anime/app/model/episode.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
+import 'package:suraj_anime/app/utils/server_choice.dart';
 
 import 'player_servers.dart';
 
@@ -19,6 +20,8 @@ class NativePlayerHostUi {
     this.servers = const [],
     this.selectedServerId,
     this.onSelectServer,
+    this.audio,
+    this.onSelectAudio,
     this.onNextEpisode,
     this.onPreviousEpisode,
   });
@@ -48,6 +51,12 @@ class NativePlayerHostUi {
   /// The playing server's `id`.
   final String? selectedServerId;
   final void Function(Server server)? onSelectServer;
+
+  /// Sub or Dub, for an episode that has both: the language the playing
+  /// server gives, and the switch to the other group. A null [onSelectAudio]
+  /// means there is no such choice (one group only, or Hindi).
+  final SubDubAudio? audio;
+  final void Function(SubDubAudio audio)? onSelectAudio;
 
   /// Plays what follows this episode through the page's up-next path (the
   /// same unlock rules as the up-next card). Null when nothing follows: no

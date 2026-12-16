@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:animate_do/animate_do.dart';
 import 'package:flutter/material.dart';
+import 'package:suraj_anime/app/utils/server_choice.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -833,6 +834,25 @@ class _ServerButtons extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Sub or Dub as its own, named choice: the language lives in
+            // which server plays, and a viewer should not have to know that.
+            if (offersSubAndDub(info)) ...[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 6),
+                child: Text('Audio', style: kKiroCaption),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Obx(() {
+                  controller.currentSelectedServer.value;
+                  return AudioSwitch(
+                    selected: controller.currentAudio,
+                    onSelected: controller.selectAudio,
+                  );
+                }),
+              ),
+              const SizedBox(height: 6),
+            ],
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Text('Servers', style: kKiroCaption),

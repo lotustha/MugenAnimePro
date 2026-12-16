@@ -110,4 +110,58 @@ void main() {
       expect(chooseServer(info, null), isNotNull);
     });
   });
+
+  group('audio: Sub or Dub', () {
+    final info = _info(
+      sub: [_s('sub', 'HD-1'), _s('sub', 'HD-2')],
+      dub: [_s('dub', 'HD-2'), _s('dub', 'HD-3')],
+    );
+
+    test('offered only when the episode has both', () {
+      expect(offersSubAndDub(info), isTrue);
+      expect(offersSubAndDub(_info(sub: [_s('sub', 'A')])), isFalse);
+      expect(offersSubAndDub(_info(dub: [_s('dub', 'A')])), isFalse);
+      // A dub group of dead links is not a choice.
+      expect(
+          offersSubAndDub(_info(sub: [_s('sub', 'A')], dub: [
+            Server(id: 'dub-x', serverId: '', label: 'x', type: 'dub')
+          ])),
+          isFalse);
+    });
+
+    test('which one a server plays', () {
+      expect(audioOf(info, info.subServers[1]), SubDubAudio.sub);
+      expect(audioOf(info, info.dubServers[0]), SubDubAudio.dub);
+      expect(audioOf(info, _s('raw', 'R')), isNull);
+    });
+
+    test('switching keeps the server name when the other side has it', () {
+      // HD-2 sub -> HD-2 dub, not the first dub.
+      expect(serverForAudio(info, SubDubAudio.dub, current: info.subServers[1])
+          ?.id, 'dub-HD-2');
+      // HD-1 has no dub: the first dub server.
+      expect(serverForAudio(info, SubDubAudio.dub, current: info.subServers[0])
+          ?.id, 'dub-HD-2');
+      expect(serverForAudio(info, SubDubAudio.sub)?.id, 'sub-HD-1');
+    });
+
+    test('skips servers already dead for this episode', () {
+      expect(
+          serverForAudio(info, SubDubAudio.dub,
+                  current: info.subServers[1], dead: {'https://h/dub/HD-2'})
+              ?.id,
+          'dub-HD-3');
+      expect(
+          serverForAudio(info, SubDubAudio.dub,
+              dead: {'https://h/dub/HD-2', 'https://h/dub/HD-3'}),
+          isNull);
+    });
+
+    test('labels say the language as well as the word', () {
+      expect(SubDubAudio.sub.label, 'Japanese');
+      expect(SubDubAudio.dub.label, 'English');
+      expect(SubDubAudio.sub.tag, 'SUB');
+      expect(SubDubAudio.dub.tag, 'DUB');
+    });
+  });
 }

@@ -11,6 +11,7 @@ import 'package:suraj_anime/app/modules/watch-anime/playback/native_playback_con
 import 'package:suraj_anime/app/modules/watch-anime/playback/native_player_host_ui.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/native_player_view.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/player_servers.dart';
+import 'package:suraj_anime/app/utils/server_choice.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'support/fake_video_platform.dart';
@@ -67,6 +68,8 @@ void main() {
     void Function(Server)? onSelect,
     RxBool? visible,
     double width = 400,
+    SubDubAudio? audio,
+    void Function(SubDubAudio)? onSelectAudio,
   }) async {
     // An upright phone: the pickers are bottom sheets.
     tester.view.devicePixelRatio = 1;
@@ -88,6 +91,8 @@ void main() {
                 ],
             selectedServerId: sub1.id,
             onSelectServer: onSelect,
+            audio: audio,
+            onSelectAudio: onSelectAudio,
           ),
           controlsVisible: (visible ?? true.obs),
           onToggleControls: () {},
@@ -495,6 +500,46 @@ void main() {
 
       expect(find.text('This stream has one audio track'), findsOneWidget);
       expect(find.text('Hindi'), findsNothing);
+    });
+  });
+
+  group('Sub or Dub (one track per stream)', () {
+    testWidgets(
+        'the Audio button names the language, and its picker switches group',
+        (tester) async {
+      final picked = <SubDubAudio>[];
+      final c = await start(tester);
+      await pumpView(tester, c,
+          audio: SubDubAudio.sub, onSelectAudio: picked.add);
+      expect(control('audio'), findsOneWidget);
+      expect(find.text('This stream has one audio track'), findsNothing);
+      expectValue(tester, 'audio', 'Audio', 'Japanese');
+
+      await openPicker(tester, 'audio');
+      expect(checkIn('Japanese (Sub)'), findsOneWidget);
+      expect(find.text('English (Dub)'), findsOneWidget);
+      await tester.tap(find.text('English (Dub)'));
+      await tester.pumpAndSettle();
+      expect(picked, [SubDubAudio.dub]);
+    });
+
+    testWidgets('the one playing: closes, picks nothing', (tester) async {
+      final picked = <SubDubAudio>[];
+      final c = await start(tester);
+      await pumpView(tester, c,
+          audio: SubDubAudio.sub, onSelectAudio: picked.add);
+      await openPicker(tester, 'audio');
+      await tester.tap(find.text('Japanese (Sub)'));
+      await tester.pumpAndSettle();
+      expect(picked, isEmpty);
+      expect(find.text('English (Dub)'), findsNothing);
+    });
+
+    testWidgets('no switch without both groups: no Audio button',
+        (tester) async {
+      final c = await start(tester);
+      await pumpView(tester, c);
+      expect(control('audio'), findsNothing);
     });
   });
 
