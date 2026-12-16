@@ -38,8 +38,7 @@ class MangaLatestChapter {
     return MangaLatestChapter(id: id, number: number, title: _s(j['title']));
   }
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'number': number, 'title': title};
+  Map<String, dynamic> toJson() => {'id': id, 'number': number, 'title': title};
 
   /// "Ch 112", else the title, else empty.
   String get label =>
@@ -310,7 +309,9 @@ class MangaReadPosition {
     final id = _s(j['chapterId']);
     if (id.isEmpty) return null;
     return MangaReadPosition(
-        chapterId: id, page: _int(j['page']), totalPages: _int(j['totalPages']));
+        chapterId: id,
+        page: _int(j['page']),
+        totalPages: _int(j['totalPages']));
   }
 
   Map<String, dynamic> toJson() =>
@@ -394,7 +395,8 @@ class MangaSearchQuery {
       other.genres.join('\u0000') == genres.join('\u0000');
 
   @override
-  int get hashCode => Object.hash(q.trim(), type, status, genres.join('\u0000'));
+  int get hashCode =>
+      Object.hash(q.trim(), type, status, genres.join('\u0000'));
 }
 
 class MangaChapter {
@@ -476,6 +478,10 @@ class MangaDetail {
   /// (`mp-…`). Null when the server didn't send one.
   final String? canonicalSlug;
 
+  /// The server marks the title adult (18+): the detail page warns, as the
+  /// anime detail page does. False when the server does not say.
+  final bool isAdult;
+
   MangaDetail({
     required this.title,
     this.altTitle = '',
@@ -488,6 +494,7 @@ class MangaDetail {
     this.type,
     this.year,
     this.canonicalSlug,
+    this.isAdult = false,
   });
 
   factory MangaDetail.fromJson(Map j) {
@@ -496,7 +503,9 @@ class MangaDetail {
     // shapes are a bare list.
     final chList = rawCh is List
         ? rawCh
-        : (rawCh is Map ? (rawCh['all_chapters'] as List? ?? const []) : const []);
+        : (rawCh is Map
+            ? (rawCh['all_chapters'] as List? ?? const [])
+            : const []);
     return MangaDetail(
       title: _s(j['title']),
       altTitle: _s(j['title_alter']),
@@ -506,16 +515,15 @@ class MangaDetail {
           .map((e) => e is Map ? _s(e['name'] ?? e['title']) : e.toString())
           .where((e) => e.isNotEmpty)
           .toList(),
-      chapters: chList
-          .whereType<Map>()
-          .map((e) => MangaChapter.fromJson(e))
-          .toList(),
+      chapters:
+          chList.whereType<Map>().map((e) => MangaChapter.fromJson(e)).toList(),
       unavailableReason:
           rawCh is Map ? rawCh['unavailable_reason']?.toString() : null,
       description: _s(j['description']).trim(),
       type: _sN(j['type']),
       year: _intN(j['year']),
       canonicalSlug: _sN(j['canonicalSlug']),
+      isAdult: _truthy(j['isAdult'] ?? j['adult']),
     );
   }
 }
@@ -624,3 +632,7 @@ class ReadlistEntry {
         : const [];
   }
 }
+
+/// `true`, `1`, `"1"` or `"true"`.
+bool _truthy(dynamic v) =>
+    v == true || v == 1 || v == '1' || v.toString().toLowerCase() == 'true';

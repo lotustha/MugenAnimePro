@@ -443,6 +443,25 @@ void main() {
       expect(find.text('Comments'), findsOneWidget);
     });
 
+    testWidgets('an adult title carries the 18+ banner; a tap opens Settings',
+        (tester) async {
+      var opened = 0;
+      mangaOpenAdultSettingsOverride = () => opened++;
+      addTearDown(() => mangaOpenAdultSettingsOverride = null);
+      await _pump(tester, {..._json(), 'isAdult': true});
+      final banner = find.byKey(const ValueKey('manga-adult-banner'));
+      expect(banner, findsOneWidget);
+      expect(find.text('Adult content (18+)'), findsOneWidget);
+      await tester.tap(banner);
+      expect(opened, 1);
+    });
+
+    testWidgets('no banner when the server does not mark the title adult',
+        (tester) async {
+      await _pump(tester, _json());
+      expect(find.byKey(const ValueKey('manga-adult-banner')), findsNothing);
+    });
+
     testWidgets('type and year chips plus a collapsible synopsis',
         (tester) async {
       await _pump(
@@ -1157,8 +1176,7 @@ void main() {
       expect(
           tester.getRect(find.byType(ReadlistExtras)).width, _phone.width - 32);
       // The status in the middle of the column beside the cover, and the
-      // genres one to a line down the middle of the page, as they have
-      // always sat on a phone.
+      // genres side by side, each as wide as its label, centred.
       final status = tester.getRect(find.widgetWithText(KiroPill, 'Ongoing'));
       expect(status.left, title.left);
       expect(status.right, _phone.width - 16);
@@ -1168,9 +1186,12 @@ void main() {
       final fantasy = tester.getRect(find.widgetWithText(KiroPill, 'Fantasy'));
       final adventure =
           tester.getRect(find.widgetWithText(KiroPill, 'Adventure'));
-      expect(fantasy.left, 16);
-      expect(fantasy.width, _phone.width - 32);
-      expect(adventure.top, fantasy.bottom);
+      expect(fantasy.width, lessThan(_phone.width / 2));
+      expect(adventure.top, fantasy.top);
+      expect(adventure.left, closeTo(fantasy.right + 8, 0.01));
+      // Centred: as much room on the left as on the right.
+      expect(
+          fantasy.left - 16, closeTo(_phone.width - 16 - adventure.right, 1));
     });
 
     testWidgets('turned sideways it is still a phone', (tester) async {

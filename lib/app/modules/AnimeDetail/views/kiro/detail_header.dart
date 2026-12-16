@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:suraj_anime/app/data/rating_service.dart';
 import 'package:suraj_anime/app/model/full_anime_detail.dart';
-import 'package:suraj_anime/app/model/genera.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/AnimeDetail/controllers/anime_detail_controller.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_featured.dart'
@@ -15,7 +14,7 @@ import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_trending.dar
     show trendingBadge;
 import 'package:suraj_anime/app/utils/responsive.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
-import 'package:suraj_anime/widget/genre_list.dart';
+import 'package:suraj_anime/widget/kiro/kiro_genre_chips.dart';
 import 'package:suraj_anime/widget/ui/adaptive.dart';
 import 'package:suraj_anime/widget/ui/meta_line.dart';
 
@@ -221,20 +220,17 @@ class KiroDetailSummary extends StatelessWidget {
                               style: KiroText.headlineLg,
                             ),
                           ),
-                          const SizedBox(height: KiroTokens.gutterXs),
-                          if (anime.genres.isNotEmpty)
-                            GenreListWidget(
-                              genreList: [
-                                for (final g in anime.genres) Genres(name: g)
-                              ],
-                              maxLines: 2,
+                          if (anime.genres.isNotEmpty) ...[
+                            const SizedBox(height: KiroTokens.gutterSm),
+                            KiroGenreChips(
+                              genres: anime.genres,
                               onOpen: onGenre,
-                              style: KiroText.bodySm
-                                  .copyWith(color: KiroTokens.onSurfaceVariant),
-                            )
-                          else if (loading)
+                            ),
+                          ] else if (loading) ...[
+                            const SizedBox(height: KiroTokens.gutterXs),
                             const KiroTextSkeleton(
                                 lineHeight: 16, widthFactor: 0.8),
+                          ],
                         ],
                       ),
                       const SizedBox(height: KiroTokens.gutterSm),

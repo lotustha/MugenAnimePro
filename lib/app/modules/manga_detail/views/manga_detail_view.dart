@@ -11,6 +11,9 @@ import 'package:suraj_anime/app/modules/manga_detail/views/chapter_list.dart';
 import 'package:suraj_anime/app/modules/manga_detail/views/manga_comments_sheet.dart';
 import 'package:suraj_anime/app/modules/manga_detail/views/readlist_sheet.dart';
 import 'package:suraj_anime/app/modules/manga_shared/manga_widgets.dart';
+import 'package:suraj_anime/app/modules/settings/bindings/settings_binding.dart';
+import 'package:suraj_anime/app/modules/settings/views/settings_view.dart';
+import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 import 'package:suraj_anime/app/utils/responsive.dart';
@@ -21,6 +24,9 @@ import 'package:suraj_anime/widget/ui/ui_tokens.dart';
 
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/kiro/kiro_page_parts.dart';
+
+/// Test seam: what the 18+ banner's tap does (Settings by default).
+VoidCallback? mangaOpenAdultSettingsOverride;
 
 /// Play Store listing, the app's only public link (there are no deep links).
 const _storeUrl =
@@ -270,6 +276,12 @@ class _MangaDetailBody extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
 
+                // ---- Adult (18+) warning, as on the anime detail page ----
+                if (m.isAdult) ...[
+                  _adultBanner(),
+                  const SizedBox(height: 18),
+                ],
+
                 // ---- Read CTAs: resume (or start at the first chapter) +
                 // the latest one ----
                 if (ordered.isNotEmpty) _readButtons(resume),
@@ -382,6 +394,10 @@ class _MangaDetailBody extends StatelessWidget {
                       gutter, 8, far, m.chapters.isEmpty ? 24 : 0),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
+                      if (m.isAdult) ...[
+                        _adultBanner(),
+                        const SizedBox(height: 16),
+                      ],
                       // ---- Genres (tap → browse that genre) ----
                       if (m.genres.isNotEmpty) ...[
                         _genres(pane: true),
@@ -502,23 +518,31 @@ class _MangaDetailBody extends StatelessWidget {
     );
   }
 
-  /// The genre pills: one to a line down the middle of the phone's column;
-  /// with [pane], side by side from the start of the tablet's reading
-  /// column, wrapping when they run out of room.
+  /// The 18+ warning; a tap opens Settings at the 18+ switch.
+  Widget _adultBanner() => AdultTitleBanner(
+        key: const ValueKey('manga-adult-banner'),
+        onTap: () {
+          final open = mangaOpenAdultSettingsOverride;
+          if (open != null) return open();
+          Get.to(() => const SettingsView(focusAdultMode: true),
+              binding: SettingsBinding());
+        },
+      );
+
+  /// The genre pills side by side, each as wide as its label, wrapping when
+  /// they run out of room: centred under the phone's centred column, from
+  /// the start of the tablet's reading column with [pane].
   Widget _genres({bool pane = false}) {
     return SizedBox(
       width: double.infinity,
       child: Wrap(
         alignment: pane ? WrapAlignment.start : WrapAlignment.center,
         spacing: 8,
-        runSpacing: 0,
+        runSpacing: 8,
         children: [
           for (final g in m.genres)
-            if (pane)
-              _hug(KiroPill(
-                  label: g, filled: true, onTap: () => _browseGenre(g)))
-            else
-              KiroPill(label: g, filled: true, onTap: () => _browseGenre(g)),
+            _hug(
+                KiroPill(label: g, filled: true, onTap: () => _browseGenre(g))),
         ],
       ),
     );
@@ -526,9 +550,8 @@ class _MangaDetailBody extends StatelessWidget {
 
   /// [pill] no wider than its label. A [KiroPill] centres itself in the
   /// width it is given, which in a column is the whole line: on the phone
-  /// that is how the status and the genres have always sat, and it stays.
-  /// In the tablet's panes the status belongs under the title's first
-  /// letter and the genres side by side.
+  /// that is how the status sits, and it stays. Genres always hug, so
+  /// several sit side by side instead of one per line.
   Widget _hug(Widget pill) => IntrinsicWidth(child: pill);
 
   Widget _chapterList(_Resume? resume, Set<String> readIds) {

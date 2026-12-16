@@ -26,14 +26,16 @@ class ShowAnimeListWithLinkView extends StatelessWidget {
                   KiroTokens.gutterXl + MediaQuery.paddingOf(context).bottom),
               sliver: SliverGrid(
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 180,
+                  maxCrossAxisExtent: 200,
                   crossAxisSpacing: KiroTokens.gutterMd,
                   mainAxisSpacing: KiroTokens.gutterMd,
-                  mainAxisExtent: 56,
+                  mainAxisExtent: 76,
                 ),
                 delegate: SliverChildBuilderDelegate(
-                  (context, index) =>
-                      _GenreTile(genre: Genres.genresList[index]),
+                  (context, index) => _GenreTile(
+                    genre: Genres.genresList[index],
+                    accent: _accents[index % _accents.length],
+                  ),
                   childCount: Genres.genresList.length,
                 ),
               ),
@@ -45,45 +47,103 @@ class ShowAnimeListWithLinkView extends StatelessWidget {
   }
 }
 
-/// One genre: a `surface-container` tile with a hairline, radius 6, the
-/// name in label-lg.
+/// Tile accents, cycled down the grid so neighbours differ.
+const _accents = <Color>[
+  Color(0xFF6C8CFF),
+  Color(0xFFFF7A90),
+  Color(0xFF4FD1A5),
+  Color(0xFFFFB547),
+  Color(0xFFB28DFF),
+  Color(0xFF4CC3FF),
+  Color(0xFFFF8F5A),
+  Color(0xFF8BD450),
+];
+
+/// One genre: a dark tile washed with its accent from the left, an accent
+/// bar, the name, and the genre's initial large and faint on the right.
 class _GenreTile extends StatelessWidget {
-  const _GenreTile({required this.genre});
+  const _GenreTile({required this.genre, required this.accent});
   final Genres genre;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
     final name = '${genre.name}';
+    final initial = name.isEmpty ? '' : name.characters.first.toUpperCase();
     return Semantics(
       button: true,
       label: name,
       excludeSemantics: true,
       child: Material(
         color: KiroTokens.surfaceContainer,
-        shape: const RoundedRectangleBorder(
-          borderRadius: KiroTokens.borderSm,
-          side: BorderSide(color: KiroTokens.outlineVariant),
+        shape: RoundedRectangleBorder(
+          borderRadius: KiroTokens.borderLg,
+          side: BorderSide(color: accent.withValues(alpha: 0.28)),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          highlightColor: KiroTokens.surfaceContainerHigh,
+          highlightColor: accent.withValues(alpha: 0.12),
           splashColor: Colors.transparent,
           onTap: () => Get.to(
             () => const SearchViewPage(),
             binding: SearchBinding(),
             arguments: genre.name,
           ),
-          child: Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: KiroTokens.gutterMd),
-            child: Center(
-              child: Text(
-                name,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: KiroText.labelLg,
+          child: Ink(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  accent.withValues(alpha: 0.20),
+                  accent.withValues(alpha: 0.03),
+                ],
               ),
+            ),
+            child: Stack(
+              children: [
+                Positioned(
+                  right: 10,
+                  bottom: -8,
+                  child: ExcludeSemantics(
+                    child: Text(
+                      initial,
+                      style: KiroText.displayLg.copyWith(
+                        fontSize: 52,
+                        height: 1,
+                        color: accent.withValues(alpha: 0.14),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  top: 18,
+                  bottom: 18,
+                  child: Container(
+                    width: 3,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: const BorderRadius.horizontal(
+                          right: Radius.circular(3)),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(KiroTokens.gutterLg, 0,
+                      KiroTokens.gutterXl + KiroTokens.gutterMd, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: KiroText.titleMd
+                          .copyWith(color: KiroTokens.onSurface),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

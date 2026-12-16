@@ -350,8 +350,10 @@ void main() {
       expect(rect.height, greaterThanOrEqualTo(44));
       expect(rect.bottom,
           lessThanOrEqualTo(t.getRect(find.byType(KiroDetailTabs)).top));
-      expect(rect.top,
-          greaterThanOrEqualTo(t.getRect(find.byType(KiroDetailSummary)).bottom));
+      expect(
+          rect.top,
+          greaterThanOrEqualTo(
+              t.getRect(find.byType(KiroDetailSummary)).bottom));
     });
 
     testWidgets('the subline follows 18+ mode, live', (t) async {
@@ -486,12 +488,27 @@ void main() {
       expect(title.style, KiroText.headlineLg);
       expect(t.getRect(find.text('Naruto Shippuden')).left,
           closeTo(poster.right + 12, 0.01));
-      expect(find.textContaining('Action · Adventure'), findsOneWidget);
+      // The genres are buttons side by side under the title.
+      final action = t.getRect(find.byKey(const ValueKey('genreChipAction')));
+      final adventure =
+          t.getRect(find.byKey(const ValueKey('genreChipAdventure')));
+      final column = 393 - 16 - (poster.right + 12);
+      expect(action.width, lessThan(column / 2));
+      expect(action.left, closeTo(poster.right + 12, 0.01));
+      // Beside it, or wrapped onto the next row 6 below.
+      expect(
+          adventure.top == action.top
+              ? adventure.left - action.right
+              : adventure.top - action.bottom,
+          closeTo(6, 0.01));
       final chip = find.byType(KiroRatingChip);
       expect(_textIn(chip, '4.3'), findsOneWidget);
       expect(_textIn(chip, '(2,306)'), findsOneWidget);
-      // The chip sits at the bottom of the column, level with the poster.
-      expect(t.getRect(chip).bottom, closeTo(poster.bottom, 0.01));
+      // The chip sits at the bottom of the column: level with the poster
+      // when the text fits beside it, below the genres when they wrap more.
+      expect(t.getRect(chip).bottom,
+          greaterThanOrEqualTo(poster.bottom - 0.01));
+      expect(t.getRect(chip).top, greaterThan(action.bottom));
     });
 
     testWidgets(
@@ -776,8 +793,7 @@ void main() {
     ]) {
       expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
     }
-    expect(
-        t.getSemantics(find.byKey(KiroDetailTabs.keyOf(DetailTab.overview))),
+    expect(t.getSemantics(find.byKey(KiroDetailTabs.keyOf(DetailTab.overview))),
         isSemantics(isSelected: true, isButton: true));
     handle.dispose();
   });
@@ -787,6 +803,9 @@ void main() {
     detailOpenRelatedOverride = opened.add;
     await _pump(t);
     await t.scrollUntilVisible(find.text('Rec 0'), 200);
+    // Clear of the edge, not just scrolled to it.
+    await t.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await t.pumpAndSettle();
     await t.tap(find.text('Rec 0'));
     expect(opened.single.title, 'Rec 0');
     expect(trendingBadge(opened.single), 'DUB');
