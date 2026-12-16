@@ -230,6 +230,13 @@ class AdsService extends GetxService {
   /// shown first, as required by AdMob's rewarded-ads User Choice policy. If the
   /// user declines, no ad is loaded and `false` is returned. Callers that render
   /// their own opt-in UI should pass `optIn: false`.
+  /// Test builds only, never a store build:
+  /// `--dart-define=FORCE_AD_FAILURE=blocked` (or `nofill`) makes every
+  /// rewarded ad "fail" without asking AdMob at all, so the "Ads are blocked"
+  /// screen and the promo can be checked on a phone without a real ad being
+  /// requested, shown or watched. Empty (off) by default.
+  static const forcedAdFailure = String.fromEnvironment('FORCE_AD_FAILURE');
+
   Future<bool?> showRewardedAd({
     bool optIn = true,
     String title = 'Watch a short video?',
@@ -250,6 +257,7 @@ class AdsService extends GetxService {
       );
       if (agreed != true) return false;
     }
+    if (forcedAdFailure.isNotEmpty) return null;
     final result = await _admob?.showRewardedAd();
     // Only a shown ad starts the cooldown. `null` means there was no
     // inventory, so nothing was put in front of anyone.
@@ -364,8 +372,21 @@ class AdsService extends GetxService {
     // Never while AdMob is still fetching one: a promo must not stand in for
     // an ad that may yet arrive.
     var route = AdFailureRoute.plain;
-    if (adblock != null && admob != null && !admob.rewardedLoading) {
-      route = routeAdFailure(await adblock.classify(admob.lastRewardedFailure));
+    if (forcedAdFailure.isNotEmpty && adblock != null) {
+      route = forcedAdFailure == 'nofill'
+          ? AdFailureRoute.houseFirst
+          : AdFailureRoute.blockedScreen;
+    } else if (adblock != null && admob != null) {
+      // A backoff retry may be in flight: give it a moment to settle.
+      for (var i = 0; i < 12 && admob.rewardedLoading; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      // It found one after all: Retry shows it at once.
+      if (admob.hasRewardedAd) return UnlockChoice.retry;
+      if (!admob.rewardedLoading) {
+        route =
+            routeAdFailure(await adblock.classify(admob.lastRewardedFailure));
+      }
     }
     if (route == AdFailureRoute.plain) {
       return _plainAdUnavailable(

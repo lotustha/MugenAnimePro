@@ -32,9 +32,9 @@ class AdmobAdsController extends GetxController {
     } catch (_) {}
   }
 
-  /// Why the last rewarded load failed, or null after a success or while a
-  /// load is in flight. The unlock path reads it to tell a blocked ad from no
-  /// fill; a stale answer from an earlier load is never left behind.
+  /// Why the last rewarded load failed, or null once one has loaded. Kept
+  /// while a backoff retry is in flight, so the unlock path can still tell a
+  /// blocked ad from no fill.
   AdLoadFailure? get lastRewardedFailure => _lastRewardedFailure;
   AdLoadFailure? _lastRewardedFailure;
   bool _rewardedLoading = false;
@@ -42,6 +42,9 @@ class AdmobAdsController extends GetxController {
   /// Whether a rewarded ad is being fetched right now. A promo is never
   /// shown while one is.
   bool get rewardedLoading => _rewardedLoading;
+
+  /// Whether a rewarded ad is loaded and waiting to be shown.
+  bool get hasRewardedAd => _rewardedAd != null;
 
   static bool _always() => true;
 
@@ -200,7 +203,6 @@ class AdmobAdsController extends GetxController {
     if (!_ready) return;
     _rewardedRetry?.cancel();
     _rewardedLoading = true;
-    _lastRewardedFailure = null;
     RewardedAd.load(
       adUnitId: rewardedAdUnitId,
       request: const AdRequest(),
@@ -209,6 +211,7 @@ class AdmobAdsController extends GetxController {
           _rewardedAd = ad;
           _rewardedAttempt = 0;
           _rewardedLoading = false;
+          _lastRewardedFailure = null;
           _event('rewarded', 'loaded');
         },
         onAdFailedToLoad: (error) {
