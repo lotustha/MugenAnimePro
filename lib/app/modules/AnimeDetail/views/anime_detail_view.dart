@@ -340,7 +340,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           message: 'Check your connection, then try again.',
           onRetry: controller.retry,
         ),
-      if (next.title != null) KiroNextEpisodeCard(episode: next),
+
       if (loading || anime.synopsis.trim().isNotEmpty)
         KiroFadeSwap(
           ready: !loading,
@@ -365,6 +365,21 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // The next episode's schedule arrives after the page: the card
+            // opens up instead of pushing everything down in one jump. Its
+            // gap travels with it.
+            KiroFadeSwap(
+              ready: next.title != null,
+              animateSize: true,
+              placeholder: const SizedBox(width: double.infinity),
+              child: next.title != null
+                  ? Padding(
+                      padding:
+                          const EdgeInsets.only(bottom: KiroTokens.gutterXl),
+                      child: KiroNextEpisodeCard(episode: next),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             for (var i = 0; i < sections.length; i++) ...[
               if (i > 0) const SizedBox(height: KiroTokens.gutterXl),
               sections[i],

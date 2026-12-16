@@ -84,11 +84,11 @@ enum SubDubAudio {
   final String tag;
 }
 
-bool _live(List<Server> group) => group.any((s) => s.serverId.isNotEmpty);
-
-/// Whether the episode has both a sub and a dub server worth offering.
+/// Whether the episode has both a sub and a dub server. Not asked of
+/// `serverId`: a Sub/Dub server's stream is looked up when it is picked, so
+/// the id is often still empty here, as it is for the server chips.
 bool offersSubAndDub(EpisodeInfo info) =>
-    _live(info.subServers) && _live(info.dubServers);
+    info.subServers.isNotEmpty && info.dubServers.isNotEmpty;
 
 /// Which audio [server] plays; null for a raw server or one not offered.
 SubDubAudio? audioOf(EpisodeInfo info, Server server) {
@@ -107,7 +107,8 @@ Server? serverForAudio(
   Set<String> dead = const {},
 }) {
   final group = want == SubDubAudio.sub ? info.subServers : info.dubServers;
-  bool usable(Server s) => s.serverId.isNotEmpty && !dead.contains(s.serverId);
+  bool usable(Server s) =>
+      s.serverId.isEmpty || !dead.contains(s.serverId);
   if (current != null) {
     for (final s in group) {
       if (s.label == current.label && usable(s)) return s;

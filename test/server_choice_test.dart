@@ -121,12 +121,13 @@ void main() {
       expect(offersSubAndDub(info), isTrue);
       expect(offersSubAndDub(_info(sub: [_s('sub', 'A')])), isFalse);
       expect(offersSubAndDub(_info(dub: [_s('dub', 'A')])), isFalse);
-      // A dub group of dead links is not a choice.
+      // A server whose stream is looked up on pick (no id yet) still counts:
+      // the chips offer it too.
       expect(
           offersSubAndDub(_info(sub: [_s('sub', 'A')], dub: [
             Server(id: 'dub-x', serverId: '', label: 'x', type: 'dub')
           ])),
-          isFalse);
+          isTrue);
     });
 
     test('which one a server plays', () {
