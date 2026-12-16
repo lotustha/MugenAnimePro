@@ -203,6 +203,26 @@ void main() {
         'notificationSubscriptionList': jsonEncode(topics),
       };
 
+  group('clearing watch history', () {
+    test('also empties Continue watching, so the latest title does not stay',
+        () async {
+      final s = service();
+      final settings = Get.find<GlobalSettingsProvider>();
+      s.myWatchedHistoryList.assignAll([_a('Naruto'), _a('Bleach')]);
+      settings.loadShortAnimeDetail(_a('Naruto'));
+      expect(box.hasData(settings.globalShortAnimeDetailKey), isTrue);
+
+      s.clearMyWatchHistory();
+
+      expect(s.myWatchedHistoryList, isEmpty);
+      expect(settings.globalShortAnimeDetail.value, isNull);
+      expect(settings.globalMainAnime.value, isNull);
+      expect(box.hasData(settings.globalShortAnimeDetailKey), isFalse);
+      await _afterSyncBurst();
+      expect(api.posts.last['watchAnimeHistory'], isEmpty);
+    });
+  });
+
   group('opening a favourite (updateFavoriteAnimeDetails)', () {
     test('unchanged details: no write, no rebuild, no upload', () async {
       await box.write('myAnimeList', _json([_a('Naruto'), _a('Bleach')]));

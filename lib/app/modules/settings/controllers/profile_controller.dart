@@ -1,3 +1,4 @@
+import 'package:suraj_anime/app/data/global_settings_provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
@@ -125,6 +126,10 @@ class ProfileController extends GetxController {
   Future<void> clearHistory() async {
     _storage.myWatchedHistoryList.clear();
     _storage.setMyWatchedAnimeHistoryList(const []);
+    // Continue watching on Home too, or the latest title stays there.
+    if (Get.isRegistered<GlobalSettingsProvider>()) {
+      Get.find<GlobalSettingsProvider>().clearContinueWatching();
+    }
     await _storage.pushSettingsToServer();
   }
 

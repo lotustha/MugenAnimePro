@@ -430,8 +430,14 @@ class LocalStorageService extends GetxService {
     _saveMyWatchedHistoryList();
   }
 
+  /// Empties the history and Home's Continue watching with it: the title in
+  /// progress lives in [GlobalSettingsProvider], and left there it stayed on
+  /// Home after "Clear history".
   void clearMyWatchHistory() {
     myWatchedHistoryList.value = <SmallAnimeDetail>[];
+    if (Get.isRegistered<GlobalSettingsProvider>()) {
+      Get.find<GlobalSettingsProvider>().clearContinueWatching();
+    }
     _saveMyWatchedHistoryList();
   }
 
