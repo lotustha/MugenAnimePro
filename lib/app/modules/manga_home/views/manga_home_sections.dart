@@ -262,7 +262,8 @@ class MangaContinueSection extends GetView<MangaHomeController> {
             title: 'Details',
             onTap: () {
               Navigator.of(context).pop(false);
-              openMangaDetail(e.slug);
+              openMangaDetail(e.slug,
+                  title: e.title, thumbnail: e.thumbnail);
             },
           ),
           AppListRow(
@@ -493,7 +494,8 @@ class MangaHeroCard extends GetView<MangaHomeController> {
       final height = mangaHeroHeight(context, width);
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => openMangaDetail(slug),
+        onTap: () =>
+            openMangaDetail(slug, title: title, thumbnail: thumb),
         child: KiroSlideBackdrop(
           decoration: BoxDecoration(
             color: KiroTokens.surfaceContainerLow,
@@ -710,7 +712,8 @@ class _HeroActions extends GetView<MangaHomeController> {
                   ? 'Read ${m.title}'
                   : 'Continue ${m.title}, ${cont.chapterLabel}',
               onPressed: () => cont == null
-                  ? openMangaDetail(m.slug)
+                  ? openMangaDetail(m.slug,
+                      title: m.title, thumbnail: m.thumbnail)
                   : resumeMangaEntry(cont),
             ),
           ),
@@ -815,7 +818,8 @@ class MangaUpdateCard extends StatelessWidget {
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => openMangaDetail(m.slug),
+        onTap: () => openMangaDetail(m.slug,
+            title: m.title, thumbnail: m.thumbnail),
         child: Container(
           width: kMangaUpdateCardWidth,
           decoration: BoxDecoration(
@@ -960,7 +964,8 @@ class MangaTrendingTile extends GetView<MangaHomeController> {
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => openMangaDetail(slug),
+        onTap: () =>
+            openMangaDetail(slug, title: title, thumbnail: thumb),
         child: KiroPosterFrame(
           title: title,
           tag: type.isEmpty ? null : type.toUpperCase(),

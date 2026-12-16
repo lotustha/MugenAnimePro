@@ -343,12 +343,28 @@ class _CommentPreview extends StatelessWidget {
     final c = latest;
     final Widget body;
     if (loading) {
+      // The shape of a comment: avatar, byline, a line of text. Same height,
+      // so the card does not grow when the comment arrives.
       body = const Expanded(
-        child: Column(
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            KiroTextSkeleton(lineHeight: 16, widthFactor: 0.4),
-            KiroTextSkeleton(lineHeight: 16, widthFactor: 0.8),
+            KiroSkeleton(
+                width: 28,
+                height: 28,
+                radius: BorderRadius.all(Radius.circular(14)),
+                border: false),
+            SizedBox(width: KiroTokens.gutterSm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  KiroTextSkeleton(lineHeight: 18, widthFactor: 0.45),
+                  SizedBox(height: 2),
+                  KiroTextSkeleton(lineHeight: 18, widthFactor: 0.85),
+                ],
+              ),
+            ),
           ],
         ),
       );
@@ -393,15 +409,29 @@ class _CommentPreview extends StatelessWidget {
             border: Border.all(
                 color: KiroTokens.outlineVariant.withValues(alpha: 0.6)),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (c != null) ...[
-                KiroAvatar(name: c.displayName, photoUrl: c.photoUrl),
-                const SizedBox(width: KiroTokens.gutterSm),
-              ],
-              body,
-            ],
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.topLeft,
+                children: [...previous, if (current != null) current],
+              ),
+              child: Row(
+                key: ValueKey<Object>(
+                    loading ? 'loading' : (c == null ? 'none' : c.id)),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (c != null) ...[
+                    KiroAvatar(name: c.displayName, photoUrl: c.photoUrl),
+                    const SizedBox(width: KiroTokens.gutterSm),
+                  ],
+                  body,
+                ],
+              ),
+            ),
           ),
         ),
       ),

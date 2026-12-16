@@ -31,6 +31,7 @@ import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/latestEpisodeContainer.dart'
     show replaceAnimeDetail;
 import 'package:suraj_anime/widget/ui/meta_line.dart';
+import 'package:suraj_anime/widget/kiro/kiro_fade_swap.dart';
 
 /// Test seams: the routes this page opens.
 @visibleForTesting
@@ -263,6 +264,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             seasonCount: seasons,
             loading: controller.isLoadingDetails.value,
             rating: controller.rating.value,
+            ratingLoading: controller.ratingLoading.value,
           );
         }),
         const SizedBox(height: KiroTokens.gutterMd),
@@ -339,10 +341,13 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           onRetry: controller.retry,
         ),
       if (next.title != null) KiroNextEpisodeCard(episode: next),
-      if (loading)
-        const KiroSynopsisSkeleton()
-      else if (anime.synopsis.trim().isNotEmpty)
-        KiroSynopsis(anime.synopsis, key: ValueKey(anime.synopsis)),
+      if (loading || anime.synopsis.trim().isNotEmpty)
+        KiroFadeSwap(
+          ready: !loading,
+          animateSize: true,
+          placeholder: const KiroSynopsisSkeleton(),
+          child: KiroSynopsis(anime.synopsis, key: ValueKey(anime.synopsis)),
+        ),
       KiroRateCard(
         title: controller.anime.value.title,
         rating: controller.rating.value,

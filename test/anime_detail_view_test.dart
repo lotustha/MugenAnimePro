@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -72,8 +74,10 @@ class _FakeRatings extends GetxService implements RatingService {
 
   @override
   Future<RatingSummary> summaryFor(
-          {required String targetType, required String targetId}) async =>
-      summary;
+      {required String targetType, required String targetId}) async {
+    await _ratingsGate?.future;
+    return summary;
+  }
 
   @override
   Future<RatingSummary?> rate({
@@ -188,6 +192,10 @@ List<Episode> _episodesOf(String season, int n) => [
         ),
     ];
 
+/// Set to hold the rating (or the details) back until a test completes it.
+Completer<void>? _ratingsGate;
+Completer<void>? _detailsGate;
+
 class _Controller extends AnimeDetailController {
   _Controller({this.details, this.fail = false});
   final Anime? details;
@@ -198,6 +206,7 @@ class _Controller extends AnimeDetailController {
   @override
   Future<List<dynamic>> fetchDetails() async {
     detailCalls++;
+    await _detailsGate?.future;
     if (fail) throw StateError('offline');
     return [
       details ?? _details(),
@@ -298,6 +307,8 @@ void main() {
     detailOpenRelatedOverride = null;
     detailOpenAdultSettingsOverride = null;
     AdultMode.debugInstance = null;
+    _ratingsGate = null;
+    _detailsGate = null;
     Get.routing.args = null;
     Get.reset();
   });
@@ -527,6 +538,36 @@ void main() {
           findsOneWidget);
       await t.tap(find.byKey(KiroDetailActions.playKey));
       expect(_navigations, isEmpty);
+    });
+
+    testWidgets(
+        'while loading: bars for the meta, genres and rating, no seed '
+        'values; then the real ones fade in', (t) async {
+      _ratingsGate = Completer<void>();
+      _detailsGate = Completer<void>();
+      await _pump(t);
+      expect(find.byKey(const ValueKey('detail-genres-skeleton')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('detail-rating-skeleton')),
+          findsOneWidget);
+      expect(find.text('Not rated'), findsNothing);
+      expect(find.textContaining(' eps'), findsNothing,
+          reason: "the list item's count is not the show's");
+      expect(find.byKey(const ValueKey('detail-synopsis-skeleton')),
+          findsOneWidget);
+
+      _detailsGate!.complete();
+      _ratingsGate!.complete();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      // Mid-fade: both layers, the new one coming in.
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('detail-genres-skeleton')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('detail-rating-skeleton')),
+          findsNothing);
+      expect(find.text('4.3'), findsOneWidget);
+      _expectClean(t);
     });
 
     testWidgets('a failed load: an error card, and Retry loads again',

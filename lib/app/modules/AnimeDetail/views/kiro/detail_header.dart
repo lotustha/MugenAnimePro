@@ -14,6 +14,7 @@ import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_trending.dar
     show trendingBadge;
 import 'package:suraj_anime/app/utils/responsive.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
+import 'package:suraj_anime/widget/kiro/kiro_fade_swap.dart';
 import 'package:suraj_anime/widget/kiro/kiro_genre_chips.dart';
 import 'package:suraj_anime/widget/ui/adaptive.dart';
 import 'package:suraj_anime/widget/ui/meta_line.dart';
@@ -144,6 +145,7 @@ class KiroDetailSummary extends StatelessWidget {
     required this.seasonCount,
     required this.loading,
     required this.rating,
+    this.ratingLoading = false,
     this.onGenre,
   });
 
@@ -156,6 +158,10 @@ class KiroDetailSummary extends StatelessWidget {
   /// placeholders.
   final bool loading;
   final RatingSummary rating;
+
+  /// The rating is still on its way: a chip-shaped placeholder, not
+  /// "Not rated" turning into a score.
+  final bool ratingLoading;
 
   /// Test seam for a genre tap (search by default).
   final ValueChanged<String?>? onGenre;
@@ -197,19 +203,23 @@ class KiroDetailSummary extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (meta.isNotEmpty)
-                            Text(
-                              meta,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: KiroText.labelSm.copyWith(
-                                color: KiroTokens.onSurfaceVariant,
-                                fontFeatures: KiroText.tabular,
+                          // While loading, the list item's episode count is
+                          // not the show's: a bar, not a number that changes.
+                          if (loading || meta.isNotEmpty)
+                            KiroFadeSwap(
+                              ready: !loading,
+                              placeholder: const KiroTextSkeleton(
+                                  lineHeight: 14, widthFactor: 0.6),
+                              child: Text(
+                                meta,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: KiroText.labelSm.copyWith(
+                                  color: KiroTokens.onSurfaceVariant,
+                                  fontFeatures: KiroText.tabular,
+                                ),
                               ),
-                            )
-                          else if (loading)
-                            const KiroTextSkeleton(
-                                lineHeight: 14, widthFactor: 0.6),
+                            ),
                           const SizedBox(height: KiroTokens.gutterXs),
                           Semantics(
                             header: true,
@@ -220,21 +230,26 @@ class KiroDetailSummary extends StatelessWidget {
                               style: KiroText.headlineLg,
                             ),
                           ),
-                          if (anime.genres.isNotEmpty) ...[
+                          if (loading || anime.genres.isNotEmpty) ...[
                             const SizedBox(height: KiroTokens.gutterSm),
-                            KiroGenreChips(
-                              genres: anime.genres,
-                              onOpen: onGenre,
+                            KiroFadeSwap(
+                              ready: !loading,
+                              animateSize: true,
+                              placeholder: const _GenreChipsSkeleton(),
+                              child: KiroGenreChips(
+                                genres: anime.genres,
+                                onOpen: onGenre,
+                              ),
                             ),
-                          ] else if (loading) ...[
-                            const SizedBox(height: KiroTokens.gutterXs),
-                            const KiroTextSkeleton(
-                                lineHeight: 16, widthFactor: 0.8),
                           ],
                         ],
                       ),
                       const SizedBox(height: KiroTokens.gutterSm),
-                      KiroRatingChip(rating: rating),
+                      KiroFadeSwap(
+                        ready: !ratingLoading,
+                        placeholder: const _RatingChipSkeleton(),
+                        child: KiroRatingChip(rating: rating),
+                      ),
                     ],
                   ),
                 ),
@@ -243,6 +258,56 @@ class KiroDetailSummary extends StatelessWidget {
           ),
         );
       }),
+    );
+  }
+}
+
+/// Three pills the size of genre chips, so the chips land where they stood.
+class _GenreChipsSkeleton extends StatelessWidget {
+  const _GenreChipsSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    const pill = BorderRadius.all(Radius.circular(KiroGenreChips.height / 2));
+    return const Wrap(
+      key: ValueKey('detail-genres-skeleton'),
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        KiroSkeleton(width: 62, height: KiroGenreChips.height, radius: pill),
+        KiroSkeleton(width: 54, height: KiroGenreChips.height, radius: pill),
+        KiroSkeleton(width: 70, height: KiroGenreChips.height, radius: pill),
+      ],
+    );
+  }
+}
+
+/// The rating chip's outline with a bar for its numbers.
+class _RatingChipSkeleton extends StatelessWidget {
+  const _RatingChipSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('detail-rating-skeleton'),
+      padding: const EdgeInsets.symmetric(
+          horizontal: KiroTokens.gutterSm, vertical: KiroTokens.gutterXs),
+      decoration: BoxDecoration(
+        color: KiroTokens.surfaceContainer,
+        borderRadius: KiroTokens.borderSm,
+        border: Border.all(color: KiroTokens.outlineVariant),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.star, size: 16, color: KiroTokens.outlineVariant),
+          SizedBox(width: KiroTokens.gutterSm),
+          SizedBox(
+            width: 56,
+            child: KiroTextSkeleton(lineHeight: 20),
+          ),
+        ],
+      ),
     );
   }
 }

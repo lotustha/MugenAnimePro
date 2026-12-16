@@ -66,7 +66,8 @@ class MangaHistoryView extends GetView<MangaHistoryController> {
               child: _HistoryTile(
                 e: e,
                 onTap: () => resumeMangaEntry(e),
-                onDetail: () => openMangaDetail(e.slug),
+                onDetail: () => openMangaDetail(e.slug,
+                    title: e.title, thumbnail: e.thumbnail),
                 onDelete: () => _delete(context, e),
               ),
             );

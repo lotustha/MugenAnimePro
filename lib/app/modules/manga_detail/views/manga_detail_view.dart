@@ -23,6 +23,7 @@ import 'package:suraj_anime/widget/ui/section_header.dart';
 import 'package:suraj_anime/widget/ui/ui_tokens.dart';
 
 import 'package:suraj_anime/theme/kiro_tokens.dart';
+import 'package:suraj_anime/widget/kiro/kiro_fade_swap.dart';
 import 'package:suraj_anime/widget/kiro/kiro_page_parts.dart';
 
 /// Test seam: what the 18+ banner's tap does (Settings by default).
@@ -102,12 +103,21 @@ class _MangaDetailViewState extends State<MangaDetailView> {
   Widget build(BuildContext context) {
     return KiroPage(child: Obx(() {
       final m = c.detail.value;
+      final waiting = m == null && c.loading.value;
+      // The page fades in over its skeleton instead of snapping.
+      return KiroFadeSwap(
+        ready: !waiting,
+        placeholder: Scaffold(
+            backgroundColor: KiroTokens.background,
+            body: _MangaDetailSkeleton(seed: MangaSeed.of(c.routeSlug))),
+        child: waiting ? const SizedBox.shrink() : _loaded(m),
+      );
+    }));
+  }
+
+  Widget _loaded(MangaDetail? m) {
+    {
       if (m == null) {
-        if (c.loading.value) {
-          return const Scaffold(
-              backgroundColor: KiroTokens.background,
-              body: _MangaDetailSkeleton());
-        }
         return Scaffold(
           backgroundColor: KiroTokens.background,
           appBar: const KiroPageAppBar(title: ''),
@@ -123,7 +133,7 @@ class _MangaDetailViewState extends State<MangaDetailView> {
       }
       return _MangaDetailBody(
           c: c, m: m, scrollKey: _scrollKey, chaptersKey: _chaptersKey);
-    }));
+    }
   }
 }
 
@@ -838,7 +848,11 @@ class _SynopsisState extends State<_Synopsis> {
 }
 
 class _MangaDetailSkeleton extends StatelessWidget {
-  const _MangaDetailSkeleton();
+  const _MangaDetailSkeleton({this.seed});
+
+  /// The tapped card's title and cover: drawn for real, where the page will
+  /// draw them, so only the unknown parts are placeholders.
+  final ({String title, String thumbnail})? seed;
 
   @override
   Widget build(BuildContext context) {
@@ -903,50 +917,131 @@ class _MangaDetailSkeleton extends StatelessWidget {
         ),
       );
     }
-    return Shimmer.fromColors(
-      baseColor: KiroTokens.surfaceContainer,
-      highlightColor: KiroTokens.surfaceContainerHigh,
-      child: ListView(
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        children: [
-          Container(height: 220, color: KiroTokens.surfaceContainer),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    box(110, 165, radius: 12),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          box(null, 20),
-                          const SizedBox(height: 8),
-                          box(150, 12),
-                          const SizedBox(height: 14),
-                          box(110, 24, radius: 999),
-                        ],
+    // The phone page's own geometry: the hero under the status bar, the
+    // back button where the app bar puts it, the cover and title beside.
+    final top = MediaQuery.paddingOf(context).top;
+    final side = _columnGutter(context);
+    final title = seed?.title ?? '';
+    final thumb = seed?.thumbnail ?? '';
+    return Stack(
+      children: [
+        ListView(
+          key: const ValueKey('manga-detail-skeleton'),
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          children: [
+            SizedBox(
+              height: top + 250,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (thumb.isNotEmpty)
+                    ColorFiltered(
+                      colorFilter: ColorFilter.mode(
+                          Colors.black.withValues(alpha: 0.4),
+                          BlendMode.darken),
+                      child: MangaCover(
+                          url: thumb,
+                          memCacheWidth: 1200,
+                          alignment: const Alignment(0, -0.4)),
+                    )
+                  else
+                    const ColoredBox(color: KiroTokens.surfaceContainerLow),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [KiroTokens.background, Colors.transparent],
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                box(null, 48, radius: 14),
-                const SizedBox(height: 22),
-                for (var i = 0; i < 5; i++) ...[
-                  box(null, 56, radius: 12),
-                  const SizedBox(height: 8),
+                  ),
                 ],
-              ],
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(side, 16, side, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: KiroTokens.borderSm,
+                        child: SizedBox(
+                          width: 110,
+                          height: 165,
+                          child: thumb.isNotEmpty
+                              ? MangaCover(url: thumb, memCacheWidth: 500)
+                              : box(110, 165, radius: 12),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (title.isNotEmpty)
+                              Text(title,
+                                  maxLines: 4,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: KiroText.headlineLg)
+                            else ...[
+                              box(null, 20),
+                              const SizedBox(height: 8),
+                              box(140, 20),
+                            ],
+                            const SizedBox(height: 10),
+                            box(76, 28, radius: 999),
+                            const SizedBox(height: 10),
+                            box(150, 12),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  box(null, 44, radius: 10),
+                  const SizedBox(height: 10),
+                  box(null, 44, radius: 10),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      for (var i = 0; i < 3; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(child: box(null, 56, radius: 10)),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 22),
+                  box(96, 18),
+                  const SizedBox(height: 10),
+                  for (final f in const [1.0, 1.0, 0.92, 0.6]) ...[
+                    FractionallySizedBox(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: f,
+                        child: box(null, 12)),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+        Positioned(
+          top: top,
+          left: KiroTokens.pageMargin - 4,
+          height: kToolbarHeight,
+          child: Center(
+            child: KiroPageIconButton(
+              icon: Icons.arrow_back_rounded,
+              tooltip: 'Back',
+              onPressed: () => Navigator.maybePop(context),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

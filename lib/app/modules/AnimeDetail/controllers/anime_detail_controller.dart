@@ -121,6 +121,10 @@ class AnimeDetailController extends GetxController {
   // ── Rating and comments (header chip, Overview card, Reviews tab) ──────────
 
   final rating = const RatingSummary.empty().obs;
+
+  /// Until the first answer: the header shows a placeholder chip, not
+  /// "Not rated" that then turns into a score.
+  final ratingLoading = true.obs;
   final ratingSubmitting = false.obs;
   final commentSummary = const CommentSummary().obs;
   final commentsLoading = true.obs;
@@ -450,11 +454,18 @@ class AnimeDetailController extends GetxController {
 
   Future<void> loadRating() async {
     final id = targetId;
-    if (id.isEmpty || !Get.isRegistered<RatingService>()) return;
-    final summary = await Get.find<RatingService>()
-        .summaryFor(targetType: 'anime', targetId: id);
-    if (isClosed || id != targetId) return;
-    rating.value = summary;
+    if (id.isEmpty || !Get.isRegistered<RatingService>()) {
+      ratingLoading.value = false;
+      return;
+    }
+    try {
+      final summary = await Get.find<RatingService>()
+          .summaryFor(targetType: 'anime', targetId: id);
+      if (isClosed || id != targetId) return;
+      rating.value = summary;
+    } finally {
+      if (!isClosed && id == targetId) ratingLoading.value = false;
+    }
   }
 
   bool get _signedIn =>

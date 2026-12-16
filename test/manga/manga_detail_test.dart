@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -261,6 +262,53 @@ void main() {
     await GetStorage(MangaLocal.boxName).erase();
   });
   tearDown(Get.reset);
+
+  group('loading', () {
+    testWidgets(
+        'the tapped card\'s title and cover, a back button and bars; then '
+        'the page fades in', (tester) async {
+      MangaSeed.put('frieren', title: 'Frieren from the card', thumbnail: '');
+      addTearDown(MangaSeed.clear);
+      final gate = Completer<void>();
+      await _pump(tester, _json(), setUp: (api) => api.detailGate = gate);
+      expect(find.byKey(const ValueKey('manga-detail-skeleton')),
+          findsOneWidget);
+      expect(find.text('Frieren from the card'), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
+
+      gate.complete();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byKey(const ValueKey('manga-detail-skeleton')),
+          findsNothing);
+      expect(find.text('Frieren'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('no seed: bars where the title goes, nothing made up',
+        (tester) async {
+      final gate = Completer<void>();
+      await _pump(tester, _json(), setUp: (api) => api.detailGate = gate);
+      expect(find.byKey(const ValueKey('manga-detail-skeleton')),
+          findsOneWidget);
+      expect(find.text('Frieren'), findsNothing);
+      gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    });
+
+    test('the seed keeps the newest few titles', () {
+      addTearDown(MangaSeed.clear);
+      for (var i = 0; i < 30; i++) {
+        MangaSeed.put('s$i', title: 'T$i');
+      }
+      expect(MangaSeed.of('s0'), isNull);
+      expect(MangaSeed.of('s29')?.title, 'T29');
+      MangaSeed.put('blank', title: ' ', thumbnail: '');
+      expect(MangaSeed.of('blank'), isNull);
+    });
+  });
 
   group('You may also like', () {
     testWidgets('lists genre picks minus the title itself', (tester) async {
@@ -1103,6 +1151,8 @@ void main() {
         h.c.detail.value = null;
         h.c.loading.value = true;
         await tester.pump();
+        // Past the cross-fade: the page that was there has gone.
+        await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
         expect(find.byType(MangaChapterSection), findsNothing);
         expect(tester.widget<TwoPane>(find.byType(TwoPane)).startWidth,
@@ -1132,15 +1182,21 @@ void main() {
       h.c.detail.value = null;
       h.c.loading.value = true;
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
       expect(find.byType(TwoPane), findsNothing);
-      // The banner block across the top, then the cover block at the gutter.
+      // The page's own geometry: the 250 hero, then the cover block at the
+      // gutter, where the loaded page puts its cover; Back where the app bar
+      // has it.
+      final skeleton = find.byKey(const ValueKey('manga-detail-skeleton'));
       final blocks = [
-        for (final e in find.byType(Container).evaluate())
+        for (final e in find
+            .descendant(of: skeleton, matching: find.byType(Container))
+            .evaluate())
           tester.getRect(find.byWidget(e.widget)),
       ];
-      expect(blocks.first, const Rect.fromLTWH(0, 0, 390, 220));
-      expect(blocks[1], const Rect.fromLTWH(16, 236, 110, 165));
+      expect(blocks.first, const Rect.fromLTWH(16, 266, 110, 165));
+      expect(find.byTooltip('Back'), findsOneWidget);
     });
   });
 

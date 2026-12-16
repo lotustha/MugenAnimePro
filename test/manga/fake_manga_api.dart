@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:suraj_anime/app/data/manga/manga_api.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
@@ -27,6 +29,9 @@ class FakeMangaApi extends MangaApi {
 
   /// Slug → detail builder (may throw).
   MangaDetail Function(String slug)? detailFor;
+
+  /// Holds detail() until completed: the page's loading state.
+  Completer<void>? detailGate;
 
   /// Genre seed key (sorted, comma-joined) → results.
   Map<String, List<MangaCard>> searchByGenres = const {};
@@ -85,6 +90,7 @@ class FakeMangaApi extends MangaApi {
   @override
   Future<MangaDetail> detail(String slug) async {
     detailCalls.add(slug);
+    await detailGate?.future;
     final f = detailFor;
     if (f == null) throw const MangaApiException(404, 'no detail');
     return f(slug);

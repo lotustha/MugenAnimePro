@@ -23,9 +23,35 @@ export 'package:suraj_anime/widget/ui/paged_list.dart';
 // infinite-scroll pager. Badge colours keep their meaning
 // (type, status); everything else is the shared palette.
 
-/// Opens a title's detail page.
-void openMangaDetail(String slug) =>
-    Get.toNamed(Routes.MANGA_DETAIL, arguments: slug);
+/// Opens a title's detail page. [title] and [thumbnail], what the tapped card
+/// already shows, let the page draw them at once while the rest loads.
+void openMangaDetail(String slug, {String? title, String? thumbnail}) {
+  MangaSeed.put(slug, title: title, thumbnail: thumbnail);
+  Get.toNamed(Routes.MANGA_DETAIL, arguments: slug);
+}
+
+/// The title and cover a detail page opens with, before its own load: the
+/// card that was tapped knew them. A handful, newest last.
+class MangaSeed {
+  MangaSeed._();
+  static final _seeds = <String, ({String title, String thumbnail})>{};
+
+  static void put(String slug, {String? title, String? thumbnail}) {
+    final t = title?.trim() ?? '';
+    final th = thumbnail?.trim() ?? '';
+    if (slug.isEmpty || (t.isEmpty && th.isEmpty)) return;
+    _seeds.remove(slug);
+    _seeds[slug] = (title: t, thumbnail: th);
+    while (_seeds.length > 24) {
+      _seeds.remove(_seeds.keys.first);
+    }
+  }
+
+  static ({String title, String thumbnail})? of(String slug) => _seeds[slug];
+
+  @visibleForTesting
+  static void clear() => _seeds.clear();
+}
 
 // ---- images ---------------------------------------------------------------
 
@@ -203,7 +229,8 @@ class _MangaCardTileState extends State<MangaCardTile> {
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => openMangaDetail(slug),
+        onTap: () =>
+            openMangaDetail(slug, title: title, thumbnail: thumb),
         child: KiroPosterFrame(
           title: title,
           subtitle: KiroPosterTile.subtitleText(subtitle),
@@ -227,7 +254,8 @@ class _MangaCardTileState extends State<MangaCardTile> {
     final type = m.type ?? '';
     final latest = m.latestChapter?.label ?? '';
     return GestureDetector(
-      onTap: () => openMangaDetail(m.slug),
+      onTap: () =>
+          openMangaDetail(m.slug, title: m.title, thumbnail: m.thumbnail),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -349,7 +377,7 @@ class MangaRail extends StatelessWidget {
 /// every chapter open is (see openMangaReader).
 void resumeMangaEntry(MangaContinueEntry e) {
   if (e.chapterId.isEmpty) {
-    openMangaDetail(e.slug);
+    openMangaDetail(e.slug, title: e.title, thumbnail: e.thumbnail);
     return;
   }
   // A finished chapter reopens at its first page rather than its last.
