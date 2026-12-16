@@ -9,10 +9,12 @@ import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/controllers/ads_service.dart';
 import 'package:suraj_anime/app/data/manga/chapter_gate.dart';
 import 'package:suraj_anime/app/data/manga/manga_api.dart';
+import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
 import 'package:suraj_anime/app/data/manga/manga_local.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
 import 'package:suraj_anime/app/data/manga/manga_shared.dart';
 import 'package:suraj_anime/app/modules/manga_detail/controllers/manga_detail_controller.dart';
+import 'package:suraj_anime/app/modules/manga_downloads/controllers/manga_downloads_controller.dart';
 import 'package:suraj_anime/app/modules/manga_reader/bindings/manga_reader_binding.dart';
 import 'package:suraj_anime/app/modules/manga_reader/controllers/manga_reader_controller.dart';
 import 'package:suraj_anime/app/modules/manga_reader/views/manga_reader_view.dart';
@@ -48,9 +50,31 @@ class _FakeGate {
       return unlockAnswer;
     },
     unavailable: () => calls.add('unavailable'),
+    unlockDownload: (t) async {
+      calls.add('download:${t.title}|${t.label}|${t.thumbnail}');
+      return unlockAnswer;
+    },
   );
 
   int get unlocks => calls.where((c) => c.startsWith('unlock')).length;
+  int get downloadAsks => calls.where((c) => c.startsWith('download')).length;
+}
+
+/// Downloads that only record what was queued.
+class _RecordingDownloads extends MangaDownloads {
+  _RecordingDownloads()
+      : super(
+          box: GetStorage(MangaDownloads.boxName),
+          root: () async => Directory.systemTemp,
+          fetchPages: (_) => Completer<List<String>>().future,
+        );
+  final queued = <List<String>>[];
+
+  @override
+  int enqueue(MangaDetail detail, String slug, List<MangaChapter> chapters) {
+    queued.add([for (final c in chapters) c.id]);
+    return chapters.length;
+  }
 }
 
 class _ReaderApi extends FakeMangaApi {
@@ -154,12 +178,14 @@ void main() {
     );
     await GetStorage.init();
     await GetStorage.init(MangaLocal.boxName);
+    await GetStorage.init(MangaDownloads.boxName);
   });
 
   late _FakeGate fake;
   setUp(() async {
     Get.reset();
     await GetStorage(MangaLocal.boxName).erase();
+    await GetStorage(MangaDownloads.boxName).erase();
     fake = _FakeGate();
     MangaChapterGate.debugOverride = fake.gate;
   });
@@ -382,17 +408,200 @@ void main() {
     });
   });
 
+  group('a downloaded chapter opens free (the anime download model)', () {
+    testWidgets('openMangaReader(downloaded: true): no gate, no page check',
+        (tester) async {
+      await _pumpApp(tester);
+      unawaited(openMangaReader(
+        chapterId: 'frieren/chapter-2',
+        title: 'Frieren',
+        chapterTitle: 'Chapter 2',
+        slug: 'frieren',
+        downloaded: true,
+      ));
+      await _frames(tester);
+      expect(fake.calls, isEmpty);
+      expect(_readerOpen('2'), isTrue);
+    });
+
+    testWidgets('the downloads list opens a saved chapter with no gate',
+        (tester) async {
+      await _pumpApp(tester);
+      final c = MangaDownloadsController(
+          slug: 'frieren', downloads: _RecordingDownloads()..onInit());
+      c.open(const MangaDlChapter(
+          id: 'frieren/chapter-3',
+          slug: 'frieren',
+          title: 'Chapter 3',
+          state: MangaDlState.done));
+      await _frames(tester);
+      expect(fake.calls, isEmpty);
+      expect(_readerOpen('3'), isTrue);
+    });
+
+    testWidgets('an online chapter tap is still gated', (tester) async {
+      await _pumpApp(tester);
+      fake.unlockAnswer = false;
+      await _open('2');
+      await _frames(tester);
+      expect(fake.unlocks, 1);
+      expect(_readerOpen('2'), isFalse);
+    });
+  });
+
+  group('downloading a chapter goes through the ad gate', () {
+    MangaDetailController detailWith(_RecordingDownloads dl, MangaLocal local) {
+      final c = MangaDetailController(
+        routeSlug: 'frieren',
+        local: local,
+        signedIn: () => false,
+        setTopic: (_, __) async {},
+        downloads: dl,
+      );
+      c.detail.value = MangaDetail.fromJson({
+        'title': 'Frieren',
+        'thumbnail': 'https://img.example/cover.jpg',
+        'chapters': [
+          for (var n = 3; n >= 1; n--)
+            {'id': 'frieren/chapter-$n', 'number': '$n', 'title': 'Chapter $n'},
+        ],
+      });
+      return c;
+    }
+
+    testWidgets('a free reader is asked once, with the chapter in the dialog',
+        (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      final n = await c.download([c.detail.value!.chapters[1]]);
+      expect(fake.calls,
+          ['download:Frieren|Ch 2|https://img.example/cover.jpg']);
+      expect(n, 1);
+      expect(dl.queued, [
+        ['frieren/chapter-2']
+      ]);
+      expect(fake.unlocks, 0, reason: 'no reader, no chapter unlock');
+    });
+
+    testWidgets('turned down: nothing is queued', (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      fake.unlockAnswer = false;
+      expect(await c.download([c.detail.value!.chapters[1]]), isNull);
+      expect(fake.downloadAsks, 1);
+      expect(dl.queued, isEmpty);
+    });
+
+    testWidgets('a batch is one ask for the whole batch', (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      expect(await c.downloadAll(), 3);
+      expect(fake.calls,
+          ['download:Frieren|3 chapters|https://img.example/cover.jpg']);
+      expect(dl.queued, [
+        ['frieren/chapter-1', 'frieren/chapter-2', 'frieren/chapter-3']
+      ]);
+    });
+
+    testWidgets('VIP (or ads off on the server): nothing asked',
+        (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      fake.adsEnabled = false;
+      expect(await c.download([c.detail.value!.chapters[0]]), 1);
+      expect(fake.calls, isEmpty);
+      expect(dl.queued, hasLength(1));
+    });
+
+    testWidgets('inside the 45-minute window: nothing asked', (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      fake.adFree = true;
+      expect(await c.download([c.detail.value!.chapters[0]]), 1);
+      expect(fake.calls, isEmpty);
+      expect(dl.queued, hasLength(1));
+    });
+
+    testWidgets('a failed chapter tapped again resumes without asking',
+        (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      dl.status('frieren/chapter-2').value = MangaDlState.failed('network');
+      expect(await c.download([c.detail.value!.chapters[1]]), 1);
+      expect(fake.calls, isEmpty);
+    });
+
+    testWidgets('a second tap while the gate is up asks nothing more',
+        (tester) async {
+      final (_, local) = await _pumpApp(tester);
+      final dl = _RecordingDownloads()..onInit();
+      final c = detailWith(dl, local);
+      final answer = Completer<bool>();
+      var asks = 0;
+      MangaChapterGate.debugOverride = MangaChapterGate(
+        adsEnabled: () => true,
+        adFreeNow: () => false,
+        checkPages: (_) async => true,
+        unlock: (_) async => true,
+        unavailable: () {},
+        unlockDownload: (_) {
+          asks++;
+          return answer.future;
+        },
+      );
+      final first = c.download([c.detail.value!.chapters[1]]);
+      expect(await c.download([c.detail.value!.chapters[1]]), isNull);
+      expect(asks, 1);
+      answer.complete(true);
+      expect(await first, 1);
+    });
+
+    test('the live gate: VIP and the window skip the ad; otherwise it asks',
+        () async {
+      var ads = true, window = false, asked = 0;
+      final gate = MangaChapterGate(
+        adsEnabled: () => ads,
+        adFreeNow: () => window,
+        checkPages: (_) async => true,
+        unlock: (_) async => true,
+        unavailable: () {},
+        unlockDownload: (_) async {
+          asked++;
+          return false;
+        },
+      );
+      const t = ChapterUnlockTicket(
+          chapterId: 'x/1', title: 'X', chapterTitle: 'Chapter 1');
+      expect(await gate.allowDownload(t), isFalse);
+      expect(asked, 1);
+      window = true;
+      expect(await gate.allowDownload(t), isTrue);
+      window = false;
+      ads = false;
+      expect(await gate.allowDownload(t), isTrue);
+      expect(asked, 1);
+    });
+  });
+
   group('runChapterUnlock (the episode unlock loop, in manga words)', () {
     Future<(bool, List<String>)> run({
       required List<UnlockChoice> choices,
       List<RewardedAdOutcome> ads = const [],
       bool boughtVip = false,
+      bool download = false,
     }) async {
       final log = <String>[];
       final choiceQ = [...choices];
       final adQ = [...ads];
       var vip = false;
       final ok = await runChapterUnlock(
+        download: download,
         adsEnabled: () => !vip,
         confirm: () async {
           log.add('confirm');
@@ -451,6 +660,42 @@ void main() {
         expect(ok, isFalse);
         expect(log, ['confirm', 'ad', 'notice:No reward earned']);
       }
+    });
+
+    test('download: no ad could load offers Retry or VIP, never a free '
+        'download', () async {
+      var (ok, log) = await run(
+        download: true,
+        choices: [UnlockChoice.watchAd, UnlockChoice.dismissed],
+        ads: [RewardedAdOutcome.unavailable],
+      );
+      expect(ok, isFalse);
+      expect(log, ['confirm', 'ad', 'unavailable']);
+
+      (ok, log) = await run(
+        download: true,
+        choices: [UnlockChoice.watchAd, UnlockChoice.goVip],
+        ads: [RewardedAdOutcome.unavailable],
+      );
+      expect(ok, isFalse, reason: 'VIP page opened, nothing bought');
+      expect(log, ['confirm', 'ad', 'unavailable', 'vip']);
+
+      (ok, log) = await run(
+        download: true,
+        choices: [UnlockChoice.watchAd],
+        ads: [RewardedAdOutcome.earned],
+      );
+      expect(ok, isTrue);
+      expect(log, ['confirm', 'ad', 'window'],
+          reason: 'the video buys the shared window too');
+    });
+
+    test('download: a dismissal is silent, like the anime download',
+        () async {
+      final (ok, log) =
+          await run(download: true, choices: [UnlockChoice.dismissed]);
+      expect(ok, isFalse);
+      expect(log, ['confirm']);
     });
 
     test('VIP: opens only if they bought', () async {

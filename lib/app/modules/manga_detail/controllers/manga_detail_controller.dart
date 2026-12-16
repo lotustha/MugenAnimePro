@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/manga/chapter_gate.dart';
 import 'package:suraj_anime/app/data/manga/manga_api.dart';
 import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
 import 'package:suraj_anime/app/data/manga/manga_local.dart';
@@ -311,8 +312,16 @@ class MangaDetailController extends GetxController {
   // ---- downloads -----------------------------------------------------------
 
   /// Queue [chapters] (any order; they download oldest first) for offline
-  /// reading. Returns how many were queued.
-  int download(List<MangaChapter> chapters) {
+  /// reading. Returns how many were queued, or null when the download was
+  /// turned down at the ad gate.
+  ///
+  /// The anime download's model: starting a download costs one short video
+  /// for a free reader outside the 45-minute window (VIP, ads off and the
+  /// window skip it), and one video covers the whole batch -- it buys the
+  /// window the rest of the batch would be asked inside. A failed chapter
+  /// tapped again resumes without asking (its video was watched when it was
+  /// first started). Reading a downloaded chapter is then free.
+  Future<int?> download(List<MangaChapter> chapters) async {
     final d = detail.value;
     final dl = downloads;
     if (d == null || dl == null || chapters.isEmpty) return 0;
@@ -322,14 +331,43 @@ class MangaDetailController extends GetxController {
         if (wanted.contains(c.id) && !dl.status(c.id).value.isDone) c,
     ];
     if (ordered.isEmpty) return 0;
+    final fresh = [
+      for (final c in ordered)
+        if (dl.status(c.id).value.isNone) c
+    ];
+    if (fresh.isNotEmpty) {
+      final gate = MangaChapterGate.resolve();
+      if (gate != null) {
+        // One gate at a time: a second tap while the dialog or the video is
+        // up would ask for a second video.
+        if (_downloadGateInFlight) return null;
+        _downloadGateInFlight = true;
+        try {
+          final allowed = await gate.allowDownload(ChapterUnlockTicket(
+            chapterId: fresh.first.id,
+            title: d.title,
+            chapterTitle: fresh.first.title,
+            thumbnail: d.thumbnail.isEmpty ? null : d.thumbnail,
+            labelOverride:
+                fresh.length == 1 ? null : '${fresh.length} chapters',
+          ));
+          if (!allowed) return null;
+        } finally {
+          _downloadGateInFlight = false;
+        }
+        if (isClosed) return null;
+      }
+    }
     return dl.enqueue(d, slug, ordered);
   }
 
+  bool _downloadGateInFlight = false;
+
   /// Every chapter not yet downloaded; with [unreadOnly], only those the
-  /// server doesn't have as read.
-  int downloadAll({bool unreadOnly = false}) {
+  /// server doesn't have as read. Null when turned down at the ad gate.
+  Future<int?> downloadAll({bool unreadOnly = false}) {
     final d = detail.value;
-    if (d == null) return 0;
+    if (d == null) return Future.value(0);
     final read = reads.value?.chapterIds ?? const <String>{};
     return download([
       for (final c in d.chapters)

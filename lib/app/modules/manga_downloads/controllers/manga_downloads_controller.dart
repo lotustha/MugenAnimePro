@@ -31,7 +31,10 @@ class MangaDownloadsController extends GetxController {
 
   String get title => summary?.title ?? downloads.titleOf(slug) ?? 'Manga';
 
+  /// Opens a downloaded chapter. Free, offline or online: its video was
+  /// watched when it was downloaded.
   void open(MangaDlChapter ch) => openMangaReader(
+        downloaded: true,
         chapterId: ch.id,
         title: title,
         chapterTitle: ch.title,

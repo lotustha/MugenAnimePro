@@ -229,7 +229,9 @@ class _DownloadsLive extends StatelessWidget {
       lastChapterId: local?.lastChapter(m.slug),
     );
     if (target == null) return;
+    // Always a saved chapter (mangaOpenTarget): free, like every download.
     openMangaReader(
+      downloaded: true,
       chapterId: target.chapterId,
       title: m.name,
       chapterTitle: target.chapterTitle,

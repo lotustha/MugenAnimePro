@@ -94,7 +94,7 @@ class MangaChapterSection extends StatefulWidget {
   /// answers how many chapters it queued).
   final MangaDownloads? downloads;
   final void Function(MangaChapter)? onDownload;
-  final int Function({bool unreadOnly})? onDownloadAll;
+  final Future<int?> Function({bool unreadOnly})? onDownloadAll;
   const MangaChapterSection({
     super.key,
     required this.chapters,
@@ -408,13 +408,16 @@ class MangaChapterTile extends StatelessWidget {
 
 /// "Download all" / "Download all unread" for the chapter list's header.
 class _DownloadAllMenu extends StatelessWidget {
-  final int Function({bool unreadOnly}) onDownloadAll;
+  final Future<int?> Function({bool unreadOnly}) onDownloadAll;
   const _DownloadAllMenu({required this.onDownloadAll});
 
-  void _run(BuildContext context, bool unreadOnly) {
-    final n = onDownloadAll(unreadOnly: unreadOnly);
+  Future<void> _run(BuildContext context, bool unreadOnly) async {
     HapticFeedback.selectionClick();
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final n = await onDownloadAll(unreadOnly: unreadOnly);
+    // Turned down at the ad gate: it already said why, if anything.
+    if (n == null) return;
+    messenger?.showSnackBar(SnackBar(
       behavior: SnackBarBehavior.floating,
       content: Text(n == 0
           ? 'Nothing new to download'

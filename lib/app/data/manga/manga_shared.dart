@@ -81,6 +81,10 @@ String? slugFromChapterId(String chapterId) {
 /// the chapter is actually opening (records the last chapter, flushes the
 /// previous chapter's progress). [stillWanted] is false once the caller has
 /// gone (the reader that was advancing was closed).
+///
+/// [downloaded] is a chapter opened from the downloads list or the offline
+/// home: it was paid for with one video when it was downloaded (the anime
+/// download's model), so it opens free, offline or online, with no gate.
 Future<dynamic> openMangaReader({
   required String chapterId,
   required String title,
@@ -90,6 +94,7 @@ Future<dynamic> openMangaReader({
   String? thumbnail,
   bool replace = false,
   bool automatic = false,
+  bool downloaded = false,
   FutureOr<void> Function()? beforeOpen,
   bool Function()? stillWanted,
 }) async {
@@ -113,7 +118,7 @@ Future<dynamic> openMangaReader({
         : Get.toNamed(Routes.READ_MANGA_PAGE, arguments: args);
   }
 
-  final gate = MangaChapterGate.resolve();
+  final gate = downloaded ? null : MangaChapterGate.resolve();
   if (gate == null) {
     await open();
     return pushed;

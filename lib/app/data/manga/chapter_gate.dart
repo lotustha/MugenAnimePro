@@ -18,6 +18,7 @@ class ChapterUnlockTicket {
     required this.title,
     required this.chapterTitle,
     this.thumbnail,
+    this.labelOverride,
   });
 
   final String chapterId;
@@ -27,8 +28,12 @@ class ChapterUnlockTicket {
   final String chapterTitle;
   final String? thumbnail;
 
+  /// The dialog's chapter label when it is not one chapter ("12 chapters"
+  /// for a batch download).
+  final String? labelOverride;
+
   /// "Ch 12".
-  String get label => chapterUnlockLabel(chapterTitle);
+  String get label => labelOverride ?? chapterUnlockLabel(chapterTitle);
 }
 
 /// The run-time half of the manga chapter gate: where its answers come from.
@@ -44,7 +49,8 @@ class MangaChapterGate {
     required this.checkPages,
     required this.unlock,
     required this.unavailable,
-  });
+    Future<bool> Function(ChapterUnlockTicket ticket)? unlockDownload,
+  }) : unlockDownload = unlockDownload ?? unlock;
 
   /// False for a VIP (or with ads switched off server-side).
   final bool Function() adsEnabled;
@@ -60,6 +66,10 @@ class MangaChapterGate {
 
   /// Says the chapter could not be loaded.
   final void Function() unavailable;
+
+  /// The download's dialog and rewarded video (the unlock dialog in download
+  /// words); true once the download may start. Defaults to [unlock].
+  final Future<bool> Function(ChapterUnlockTicket ticket) unlockDownload;
 
   /// Tests install their own gate here.
   static MangaChapterGate? debugOverride;
@@ -78,6 +88,8 @@ class MangaChapterGate {
         adFreeNow: () => ads.adFreeNow,
         checkPages: _checkPagesLive,
         unlock: (t) => unlockChapterWithAdOrVip(ads: ads, ticket: t),
+        unlockDownload: (t) =>
+            unlockChapterWithAdOrVip(ads: ads, ticket: t, download: true),
         unavailable: () => AppNotice.show(
           title: 'Chapter unavailable',
           message: 'This chapter could not be loaded. '
@@ -85,6 +97,22 @@ class MangaChapterGate {
           icon: Icons.cloud_off_rounded,
         ),
       );
+
+  /// Whether a chapter download may start: the anime download's model, one
+  /// short video per download, with the chapter gate's rule.
+  ///
+  /// * VIP, or ads switched off on the server: yes, nothing asked.
+  /// * Inside the shared 45-minute ad-free window: yes, nothing asked.
+  /// * Otherwise the unlock dialog (download words); the video it shows buys
+  ///   the same 45-minute window every rewarded video buys. No ad to be had
+  ///   offers Retry or VIP, never a free download.
+  ///
+  /// Reading a chapter once it is downloaded is free (`openMangaReader`'s
+  /// `downloaded`), offline or online.
+  Future<bool> allowDownload(ChapterUnlockTicket ticket) async {
+    if (!adsEnabled() || adFreeNow()) return true;
+    return unlockDownload(ticket);
+  }
 
   /// One chapter open through the gate. [automatic] is the reader's
   /// auto-advance; [open] pushes the reader.
@@ -211,20 +239,32 @@ Future<T?> runWithCheckingDialog<T extends Object>(Future<T> work) async {
 /// The chapter's unlock: the episode gate's dialog and rewarded video
 /// (`WatchAnimeController._unlockLockedEpisode`) in manga words. The reward is
 /// the shared 45-minute window, not this chapter.
+///
+/// [download] words it for a download instead: the same dialog, the same
+/// video and the same window, but the reward is the download starting.
 Future<bool> unlockChapterWithAdOrVip({
   required AdsService ads,
   required ChapterUnlockTicket ticket,
+  bool download = false,
 }) {
   final vip = ads.vipPurchasable;
   return runChapterUnlock(
+    download: download,
     adsEnabled: () => ads.adsEnabled,
     confirm: () => ads.showUnlockChoice(
-      title: 'Read ad-free for 45 minutes',
-      message: vip
-          ? 'Watch one short video and every chapter and episode is unlocked '
-              'for 45 minutes, with no more ads. Or go VIP for no ads ever.'
-          : 'Watch one short video and every chapter and episode is unlocked '
-              'for 45 minutes, with no more ads.',
+      title: download
+          ? 'Download to read offline'
+          : 'Read ad-free for 45 minutes',
+      message: download
+          ? 'Watch one short video to download. Downloaded chapters open '
+              'free, even offline, and every chapter and episode is ad-free '
+              'for 45 minutes.${vip ? ' Or go VIP for no ads ever.' : ''}'
+          : vip
+              ? 'Watch one short video and every chapter and episode is '
+                  'unlocked for 45 minutes, with no more ads. Or go VIP for '
+                  'no ads ever.'
+              : 'Watch one short video and every chapter and episode is '
+                  'unlocked for 45 minutes, with no more ads.',
       posterUrl: ticket.thumbnail,
       animeTitle: ticket.title,
       episodeLabel: ticket.label,
@@ -232,14 +272,16 @@ Future<bool> unlockChapterWithAdOrVip({
     adUnavailable: () => ads.showAdUnavailable(
       message: 'We could not load an ad. This usually means an ad blocker or '
           'a private DNS is filtering them. Try again'
-          '${vip ? ', or go VIP to read with no ads at all.' : '.'}',
+          '${vip ? ', or go VIP to ${download ? 'download' : 'read'} with no ads at all.' : '.'}',
       posterUrl: ticket.thumbnail,
       animeTitle: ticket.title,
       episodeLabel: ticket.label,
     ),
     showAd: () => runRewardedAdWithLoading(
       show: () => ads.showRewardedAd(optIn: false),
-      loadingText: 'Loading ad to unlock chapter...',
+      loadingText: download
+          ? 'Loading ad to start the download...'
+          : 'Loading ad to unlock chapter...',
     ),
     openVip: () async {
       await Get.toNamed(Routes.VIP_PAGE);
@@ -252,8 +294,11 @@ Future<bool> unlockChapterWithAdOrVip({
 /// The unlock loop's rules with the dialogs and the ad passed in, so they are
 /// tested without AdMob or a navigator. Mirrors the episode's: a dismissal is
 /// a "Chapter locked" notice; VIP opens the chapter only if they bought; an ad
-/// that cannot load offers Retry or VIP, never a free chapter.
+/// that cannot load offers Retry or VIP, never a free chapter. With
+/// [download] the same loop gates a download: a dismissal is silent (as the
+/// anime download's), and nothing is downloaded without the video or VIP.
 Future<bool> runChapterUnlock({
+  bool download = false,
   required bool Function() adsEnabled,
   required Future<UnlockChoice> Function() confirm,
   required Future<UnlockChoice> Function() adUnavailable,
@@ -266,8 +311,10 @@ Future<bool> runChapterUnlock({
   while (true) {
     switch (choice) {
       case UnlockChoice.dismissed:
-        notice('Chapter locked',
-            'Watch a short video for 45 minutes of ad-free reading, or go VIP.');
+        if (!download) {
+          notice('Chapter locked',
+              'Watch a short video for 45 minutes of ad-free reading, or go VIP.');
+        }
         return false;
 
       case UnlockChoice.goVip:
@@ -283,14 +330,24 @@ Future<bool> runChapterUnlock({
             onEarned();
             return true;
           case RewardedAdOutcome.cancelled:
-            notice('No reward earned',
-                'You cancelled before the video finished, so no ad-free time '
-                    'was added. Watch the full video for 45 minutes.');
+            notice(
+                'No reward earned',
+                download
+                    ? 'You cancelled before the video finished, so the '
+                        'download did not start. Watch the full video to '
+                        'download.'
+                    : 'You cancelled before the video finished, so no '
+                        'ad-free time was added. Watch the full video for '
+                        '45 minutes.');
             return false;
           case RewardedAdOutcome.skipped:
-            notice('No reward earned',
-                'The video was closed early, so no ad-free time was added. '
-                    'Watch it all the way through for 45 minutes.');
+            notice(
+                'No reward earned',
+                download
+                    ? 'The video was closed early, so the download did not '
+                        'start. Watch it all the way through to download.'
+                    : 'The video was closed early, so no ad-free time was '
+                        'added. Watch it all the way through for 45 minutes.');
             return false;
           case RewardedAdOutcome.unavailable:
             choice = await adUnavailable();
