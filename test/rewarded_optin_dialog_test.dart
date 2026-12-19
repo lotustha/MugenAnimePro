@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/controllers/ads_service.dart';
 import 'package:suraj_anime/widget/ui/app_buttons.dart';
+import 'package:suraj_anime/app/views/views/rewarded_optin_dialog.dart';
 
 /// Regression tests for the rewarded opt-in dialog.
 ///
@@ -272,7 +273,9 @@ void main() {
       await pumpApp(tester);
 
       UnlockChoice? result;
-      AdsService().showAdUnavailable(vipAvailable: true).then((v) => result = v);
+      AdsService()
+          .showAdUnavailable(vipAvailable: true)
+          .then((v) => result = v);
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Retry'));
@@ -285,7 +288,9 @@ void main() {
       await pumpApp(tester);
 
       UnlockChoice? result;
-      AdsService().showAdUnavailable(vipAvailable: true).then((v) => result = v);
+      AdsService()
+          .showAdUnavailable(vipAvailable: true)
+          .then((v) => result = v);
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Go VIP'));
@@ -298,7 +303,9 @@ void main() {
       await pumpApp(tester);
 
       UnlockChoice? result;
-      AdsService().showAdUnavailable(vipAvailable: true).then((v) => result = v);
+      AdsService()
+          .showAdUnavailable(vipAvailable: true)
+          .then((v) => result = v);
       await tester.pumpAndSettle();
 
       await tester.tapAt(const Offset(10, 10));
@@ -307,4 +314,44 @@ void main() {
       expect(result, UnlockChoice.dismissed);
     });
   });
+
+  // Crashlytics 8860ec49 (14.11.10): a tap reached the dialog after its route
+  // had stopped being the current one, and `pop` closed what was beneath it;
+  // with nothing left in the navigator that is "Bad state: No element".
+  for (final choice in [true, false]) {
+    testWidgets(
+        'a tap on a dialog that is no longer current closes nothing else '
+        '(${choice ? 'choice' : 'opt-in'} layout)', (tester) async {
+      await pumpApp(tester);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      final results = <Object?>[];
+      navigator
+          .push(DialogRoute<Object?>(
+            context: navigator.context,
+            builder: (_) => RewardedOptInDialog(
+              title: 'Unlock',
+              message: 'Watch an ad',
+              showVipOption: choice,
+              primaryLabel: 'Watch',
+            ),
+          ))
+          .then(results.add);
+      await tester.pumpAndSettle();
+      final watch = tester.widget<ButtonStyleButton>(find.ancestor(
+          of: find.text('Watch'),
+          matching: find.bySubtype<ButtonStyleButton>()));
+
+      // Something else is put on top before the tap is handled.
+      navigator.push(MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('on top'))));
+      await tester.pumpAndSettle();
+      watch.onPressed!();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('on top'), findsOneWidget,
+          reason: 'the route above the dialog must not be closed by its tap');
+      expect(results, isEmpty);
+    });
+  }
 }

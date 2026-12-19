@@ -78,6 +78,19 @@ class RewardedOptInDialog extends StatelessWidget {
     this.primaryIcon = Icons.play_arrow_rounded,
   });
 
+  /// Closes this dialog with [result], and only this dialog.
+  ///
+  /// A tap can still land after the dialog's route stopped being the current
+  /// one: the route was removed by navigation in the same frame. `pop` then
+  /// closes whatever is underneath, and with nothing left in the navigator
+  /// throws "Bad state: No element" (NooN Crashlytics 8860ec49). In that case
+  /// the route has been handled already, so the tap does nothing.
+  static void _close<T>(BuildContext context, T result) {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return;
+    Navigator.of(context).pop<T>(result);
+  }
+
   bool get _hasHeader =>
       (posterUrl?.isNotEmpty ?? false) || (animeTitle?.isNotEmpty ?? false);
 
@@ -292,8 +305,7 @@ class RewardedOptInDialog extends StatelessWidget {
           label: primaryLabel,
           icon: primaryIcon,
           iconSize: 20,
-          onPressed: () =>
-              Navigator.of(context).pop<UnlockChoice>(primaryChoice),
+          onPressed: () => _close<UnlockChoice>(context, primaryChoice),
         ),
         if (offerVip) ...[
           const SizedBox(height: 10),
@@ -301,7 +313,7 @@ class RewardedOptInDialog extends StatelessWidget {
             width: double.infinity,
             child: OutlinedButton.icon(
               onPressed: () =>
-                  Navigator.of(context).pop<UnlockChoice>(UnlockChoice.goVip),
+                  _close<UnlockChoice>(context, UnlockChoice.goVip),
               icon: const Icon(Icons.workspace_premium, size: 20),
               label: const Text(
                 'Go VIP',
@@ -323,7 +335,7 @@ class RewardedOptInDialog extends StatelessWidget {
           width: double.infinity,
           child: TextButton(
             onPressed: () =>
-                Navigator.of(context).pop<UnlockChoice>(UnlockChoice.dismissed),
+                _close<UnlockChoice>(context, UnlockChoice.dismissed),
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 12),
               foregroundColor: AppColors.textMuted,
@@ -346,7 +358,7 @@ class RewardedOptInDialog extends StatelessWidget {
       children: [
         Expanded(
           child: TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => _close<bool>(context, false),
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14),
               foregroundColor: AppColors.textMuted,
@@ -367,7 +379,7 @@ class RewardedOptInDialog extends StatelessWidget {
             label: 'Watch',
             icon: Icons.play_arrow_rounded,
             iconSize: 20,
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: () => _close<bool>(context, true),
           ),
         ),
       ],
