@@ -182,9 +182,23 @@ class StreamProxy {
   /// flight. Safe to call more than once.
   Future<void> close() => _closing ??= _close();
 
-  Future<void> _close() async {
-    _client.close(force: true);
-    await _server.close(force: true);
+  /// Run in a guarded zone of its own: dart:io hands the "Connection closed
+  /// while receiving data" of an upstream read that was paused (the player's
+  /// buffer full) to the zone that force-closes the client, which is the
+  /// caller's -- the player's dispose -- not the request's. The request zones
+  /// in [start] catch it only when the timing puts it there; this catches the
+  /// rest (Crashlytics 2ea9f0e5: its stack is exactly close -> dispose).
+  Future<void> _close() {
+    final done = Completer<void>();
+    runZonedGuarded(() async {
+      _client.close(force: true);
+      await _server.close(force: true);
+      if (!done.isCompleted) done.complete();
+    }, (e, _) {
+      debugPrint('StreamProxy: dropped on close $e');
+      if (!done.isCompleted) done.complete();
+    });
+    return done.future;
   }
 
   Future<void> _handle(HttpRequest request) async {
