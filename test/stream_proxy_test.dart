@@ -62,7 +62,8 @@ void main() {
   late Completer<void> endlessCut;
   var stopEndless = false;
 
-  Uri originUrl(String path) => Uri.parse('http://127.0.0.1:${origin.port}$path');
+  Uri originUrl(String path) =>
+      Uri.parse('http://127.0.0.1:${origin.port}$path');
   // A second host name for the same machine.
   Uri cdnUrl(String path) => Uri.parse('http://localhost:${cdn.port}$path');
 
@@ -102,8 +103,9 @@ void main() {
         ..contentType = ContentType.parse('video/mp2t')
         ..set(HttpHeaders.acceptRangesHeader, 'bytes');
       final range = request.headers.value(HttpHeaders.rangeHeader);
-      final match =
-          range == null ? null : RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(range);
+      final match = range == null
+          ? null
+          : RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(range);
       if (match == null) {
         response.contentLength = _segment.length;
         if (request.method != 'HEAD') response.add(_segment);
@@ -131,6 +133,22 @@ void main() {
       final socket = await response.detachSocket();
       socket.add(Uint8List(100));
       await socket.flush();
+      socket.destroy();
+      return;
+    } else if (path == '/stalled') {
+      // A sized TS segment whose host sends a first stretch and then goes
+      // quiet, as a slow CDN does, until the test ends.
+      response
+        ..headers.contentType = ContentType.parse('video/mp2t')
+        ..contentLength = 1 << 20
+        ..persistentConnection = false;
+      final socket = await response.detachSocket();
+      socket.add(Uint8List.fromList(
+          List<int>.generate(64 * 1024, (i) => i % 188 == 0 ? 0x47 : 0)));
+      await socket.flush();
+      while (!stopEndless) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
       socket.destroy();
       return;
     } else if (path == '/endless') {
@@ -259,7 +277,9 @@ void main() {
           '\r\n'
           '#EXTINF:4,\r\n'
           'a.ts\r\n';
-      expect(rewritePlaylist(text, base, mark), '#EXTM3U\r\n'
+      expect(
+          rewritePlaylist(text, base, mark),
+          '#EXTM3U\r\n'
           '## [ FirePlayer ] URI is mentioned here ##\r\n'
           '\r\n'
           '#EXTINF:4,\r\n'
@@ -304,7 +324,8 @@ void main() {
       expectMediaHeaders(seen.single);
     });
 
-    test('each rewritten URL fetches its own upstream path, with the media '
+    test(
+        'each rewritten URL fetches its own upstream path, with the media '
         'headers and none of the player\'s', () async {
       final master = await ask(proxy.urlFor(originUrl('/hls/master')));
       seen.clear();
@@ -330,7 +351,8 @@ void main() {
       }
     });
 
-    test('a playlist served as plain text is known by its first line: its '
+    test(
+        'a playlist served as plain text is known by its first line: its '
         'key, map and segments on another host are rewritten too', () async {
       final answer = await ask(proxy.urlFor(originUrl('/hls/VID720')));
 
@@ -388,7 +410,8 @@ void main() {
       expect(answer.headers.contentType!.mimeType, 'video/mp2t');
     });
 
-    test('an upstream that breaks off mid-segment ends the request at once, '
+    test(
+        'an upstream that breaks off mid-segment ends the request at once, '
         'short', () async {
       // Not a full answer, and not a wait for the player's own read timeout.
       await expectLater(
@@ -397,10 +420,8 @@ void main() {
           throwsA(isA<HttpException>()));
     });
 
-    test('the player closing mid-segment cancels the upstream read',
-        () async {
-      final request =
-          await player.getUrl(proxy.urlFor(originUrl('/endless')));
+    test('the player closing mid-segment cancels the upstream read', () async {
+      final request = await player.getUrl(proxy.urlFor(originUrl('/endless')));
       final response = await request.close();
       expect(response.statusCode, 200);
 
@@ -505,6 +526,39 @@ void main() {
       player = HttpClient();
       await expectLater(ask(url), throwsA(isA<SocketException>()));
     });
+
+    // Crashlytics 2ea9f0e5 (4.6k users, 14.11.4+): leaving the player while a
+    // segment is mid-flight closed the upstream client, and the
+    // "Connection closed while receiving data" it raised on that read was
+    // never handled, so every exit from a playing episode reported an error.
+    {
+      for (final path in ['/endless', '/stalled']) {
+        for (final reading in [true, false]) {
+          test(
+              'mid-segment raises no stray error ($path, '
+              'player ${reading ? 'reading' : 'paused'})', () async {
+            final p = proxy;
+            final stray = <Object>[];
+            await runZonedGuarded(() async {
+              final request = await player.getUrl(p.urlFor(originUrl(path)));
+              final response = await request.close();
+              final got = Completer<void>();
+              late StreamSubscription<List<int>> sub;
+              sub = response.listen((_) {
+                if (!got.isCompleted) got.complete();
+                // A full buffer: ExoPlayer stops reading.
+                if (!reading) sub.pause();
+              }, onError: (_) {});
+              await got.future;
+
+              await p.close();
+              await Future<void>.delayed(const Duration(milliseconds: 300));
+            }, (e, _) => stray.add(e));
+            expect(stray, isEmpty);
+          });
+        }
+      }
+    }
   });
 
   // The fixed-quality path fetches the master itself and hands ExoPlayer a
@@ -537,7 +591,8 @@ void main() {
           prefs: NativePlayerPrefs(quality: quality ?? kQualityAuto),
         );
 
-    test('plays a 127.0.0.1 URL with no headers, and its own fetch of the '
+    test(
+        'plays a 127.0.0.1 URL with no headers, and its own fetch of the '
         'master reaches the host with the media headers', () async {
       final plan = NativePlan(
           originUrl('/hls/master').toString(), mediaHeaders, const [],
@@ -564,12 +619,13 @@ void main() {
       final inline = Uri.parse(platform.created.last.uri!);
       expect(inline.scheme, 'data');
       expect(platform.created.last.httpHeaders, isEmpty);
-      final cut = HlsMaster.parse(
-          inline.data!.contentAsString(), Uri.parse('https://elsewhere.invalid/'));
+      final cut = HlsMaster.parse(inline.data!.contentAsString(),
+          Uri.parse('https://elsewhere.invalid/'));
       final named = [cut.variants.single.uri, ...cut.audios.map((a) => a.uri)];
       expect(named, hasLength(3));
       expect(named.every((u) => u.host == '127.0.0.1' && u.port == played.port),
-          isTrue, reason: '$named');
+          isTrue,
+          reason: '$named');
 
       // ...and each of them reaches its upstream path.
       seen.clear();
@@ -598,8 +654,8 @@ void main() {
       expect(c.quality.value, '480p');
       final inline = Uri.parse(platform.created.single.uri!);
       expect(inline.scheme, 'data');
-      final cut = HlsMaster.parse(
-          inline.data!.contentAsString(), Uri.parse('https://elsewhere.invalid/'));
+      final cut = HlsMaster.parse(inline.data!.contentAsString(),
+          Uri.parse('https://elsewhere.invalid/'));
       expect(cut.variants.single.uri.host, '127.0.0.1');
       expect(cut.variants.single.resolution, '854x480');
       expect(cut.audios.map((a) => a.uri.host), ['127.0.0.1', '127.0.0.1']);

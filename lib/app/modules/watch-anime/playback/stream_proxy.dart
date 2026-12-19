@@ -24,6 +24,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'package:suraj_anime/app/data/offline/pinned_http_client.dart';
 
@@ -123,8 +124,18 @@ class StreamProxy {
       (client ?? newPinnedHttpClient())..connectionTimeout = _kConnectTimeout,
       Map.unmodifiable(headers),
     );
-    server.listen((request) => unawaited(proxy._handle(request)),
-        onError: (_) {}, cancelOnError: false);
+    // Each request runs in a guarded zone. When the player has stopped reading
+    // (full buffer), the upstream body sits paused mid-read, and closing the
+    // client on the way out raises "Connection closed while receiving data"
+    // from inside dart:io with no listener left to take it. Unguarded, that
+    // reached the app's error handler on every exit from a playing episode
+    // (Crashlytics 2ea9f0e5, 4.6k users). Nothing the proxy does is worth
+    // reporting: the player has its own error handling for what it asked.
+    server.listen(
+        (request) => runZonedGuarded(() => unawaited(proxy._handle(request)),
+            (e, _) => debugPrint('StreamProxy: dropped $e')),
+        onError: (_) {},
+        cancelOnError: false);
     return proxy;
   }
 
@@ -158,8 +169,8 @@ class StreamProxy {
       }
       final encoded = requested.queryParameters[_kUpstream];
       if (encoded == null || encoded.isEmpty) return null;
-      final upstream =
-          Uri.parse(utf8.decode(base64Url.decode(base64Url.normalize(encoded))));
+      final upstream = Uri.parse(
+          utf8.decode(base64Url.decode(base64Url.normalize(encoded))));
       final http = upstream.isScheme('http') || upstream.isScheme('https');
       return http && upstream.host.isNotEmpty ? upstream : null;
     } catch (_) {
@@ -198,8 +209,7 @@ class StreamProxy {
       } catch (e) {
         if (e is TimeoutException) {
           // An answer that still comes must not hold its connection open.
-          unawaited(asking.then<void>(
-              (tardy) => tardy.listen(null).cancel(),
+          unawaited(asking.then<void>((tardy) => tardy.listen(null).cancel(),
               onError: (_) {}));
         }
         // Never reached the host: the player's own error handling takes it.
@@ -263,8 +273,8 @@ class StreamProxy {
             }
           }
           final text = utf8.decode(bytes.takeBytes(), allowMalformed: true);
-          rewritten = utf8.encode(rewritePlaylist(
-              text, _answeredFrom(upstream, answer), urlFor));
+          rewritten = utf8.encode(
+              rewritePlaylist(text, _answeredFrom(upstream, answer), urlFor));
         } catch (_) {
           // The playlist broke off on its way here.
           await _refuse(response, HttpStatus.badGateway);
