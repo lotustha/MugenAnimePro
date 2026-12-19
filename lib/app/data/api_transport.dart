@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:suraj_anime/app/utils/utf16_safety.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get_storage/get_storage.dart';
@@ -34,6 +35,7 @@ Dio apiDio(BaseOptions options) {
     createHttpClient: () => HttpClient()..idleTimeout = kApiIdleTimeout,
   );
   dio.interceptors.add(AdultModeInterceptor.live());
+  withUtf16Repair(dio);
   return dio;
 }
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:suraj_anime/app/utils/utf16_safety.dart';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -389,9 +390,10 @@ class LocalStorageService extends GetxService {
     if (_storage.hasData('myWatchedHistoryList')) {
       final storedHistoryList = _storage.read<List>('myWatchedHistoryList');
       if (storedHistoryList != null) {
-        myWatchedHistoryList.value = storedHistoryList
-            .map((animeJson) => SmallAnimeDetail.fromJson(animeJson))
-            .toList();
+        myWatchedHistoryList.value =
+            (repairJsonStrings(storedHistoryList) as List)
+                .map((animeJson) => SmallAnimeDetail.fromJson(animeJson))
+                .toList();
       }
     }
   }
@@ -502,7 +504,7 @@ class LocalStorageService extends GetxService {
     if (_storage.hasData('myAnimeList')) {
       final storedAnimeList = _storage.read<List>('myAnimeList');
       if (storedAnimeList != null) {
-        myAnimeList.value = storedAnimeList
+        myAnimeList.value = (repairJsonStrings(storedAnimeList) as List)
             .map((animeJson) => SmallAnimeDetail.fromJson(animeJson))
             .toList();
       }
