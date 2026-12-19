@@ -2,7 +2,7 @@ name: suraj_anime
 description: "Mugen Pro - Sub, Dub and Hindi anime, manga, news and wallpapers in one app."
 publish_to: "none"
 
-version: 1.1.7+9
+version: 1.1.8+10
 environment:
   sdk: ">=3.6.0 <4.0.0"
 dependency_overrides:
