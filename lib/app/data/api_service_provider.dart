@@ -10,6 +10,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:suraj_anime/app/data/api_transport.dart';
 import 'package:suraj_anime/app/data/app_constants_provider.dart';
+import 'package:suraj_anime/app/data/episode_answer.dart';
 import 'package:suraj_anime/app/data/global_settings_provider.dart';
 import 'package:suraj_anime/app/model/DownloadLinkModel.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
@@ -170,18 +171,17 @@ class ApiServiceProvider extends GetxService {
   /// crash in Crashlytics, and it left the player spinning forever. A failed
   /// lookup is an ordinary outcome on a phone with bad signal, so it now comes
   /// back as an EpisodeInfo with `status == false` and no servers, and the
-  /// caller shows a message.
+  /// caller shows a message. Which message depends on whether the API replied
+  /// at all: see lib/app/data/episode_answer.dart.
   Future<EpisodeInfo> getEpisodeInfo({episodeId, url}) async {
     try {
       final response = await dioExternalServer.get(
         "/episodeVideoPlayers?url=$url",
       );
-      final body = response.data;
-      if (body is! Map) return EpisodeInfo.unavailable();
-      return EpisodeInfo.fromJson(body["data"]);
+      return episodeInfoFromBody(response.data);
     } catch (e) {
       if (kDebugMode) print('getEpisodeInfo failed: $e');
-      return EpisodeInfo.unavailable();
+      return episodeInfoFromError(e);
     }
   }
 

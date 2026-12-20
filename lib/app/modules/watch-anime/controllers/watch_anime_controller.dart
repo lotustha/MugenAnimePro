@@ -47,6 +47,7 @@ import 'package:suraj_anime/app/utils/episode_start.dart';
 import 'package:suraj_anime/app/utils/orientation_policy.dart';
 import 'package:suraj_anime/app/utils/party_passes.dart';
 import 'package:suraj_anime/app/utils/player_failure.dart';
+import 'package:suraj_anime/app/utils/player_failure_icon.dart';
 import 'package:suraj_anime/app/utils/watch_party_rules.dart';
 import 'package:suraj_anime/app/utils/rewarded_ad_runner.dart';
 import 'package:suraj_anime/app/utils/secure_screen.dart';
@@ -610,7 +611,9 @@ class WatchAnimeController extends GetxController
       AppNotice.show(
         title: 'Episode unavailable',
         message: playerFailureCopy(PlayerFailure.allServersFailed).message,
-        icon: Icons.wifi_off_rounded,
+        // Hosts that would not load, not the viewer's wifi: a dropped
+        // connection never gets this far (see above).
+        icon: playerFailureIcon(PlayerFailure.allServersFailed),
       );
       return;
     }
@@ -2245,7 +2248,8 @@ class WatchAnimeController extends GetxController
   /// BEFORE the unlock prompt a hung one would leave a free viewer under the
   /// veil with every episode tap dropped. 25s is about twice the slowest
   /// honest answer measured (10s, backend under heavy load, 2026-12-13);
-  /// past it the panel says "check your connection" and offers Try again.
+  /// past it the panel says "check your connection" and offers Try again
+  /// (nothing answered, so [EpisodeInfo.serverAnswered] stays false).
   static const _serverFetchBudget = Duration(seconds: 25);
 
   /// The catalogue's servers for [episode]; never throws.
@@ -2351,9 +2355,9 @@ class WatchAnimeController extends GetxController
     loadingVideo.value = true;
   }
 
-  /// The episode on screen has nothing to play -- API down, no signal, the
-  /// host is out, or the video is not there. Say which, and leave nothing of
-  /// the previous episode behind that could be played in its place, on
+  /// The episode on screen has nothing to play -- no signal, our API failing,
+  /// the host is out, or the video is not there. Say which, and leave nothing
+  /// of the previous episode behind that could be played in its place, on
   /// either player.
   void _failEpisode(EpisodeInfo info) {
     final failure = failureForEpisodeInfo(info);
@@ -2376,15 +2380,15 @@ class WatchAnimeController extends GetxController
       referer: info.referer,
       hostsDown: info.hostsDown,
       videoMissing: info.videoMissing,
+      serverAnswered: info.serverAnswered,
     );
     _failPlayer(failure);
     AppNotice.show(
       title: 'Episode unavailable',
       message: playerFailureCopy(failure).message,
-      // "No wifi" is the wrong picture for a video that was never uploaded.
-      icon: failure == PlayerFailure.videoMissing
-          ? Icons.videocam_off_rounded
-          : Icons.wifi_off_rounded,
+      // "No wifi" is the wrong picture for a video that was never uploaded,
+      // and for an API that answered: only a request nobody answered gets it.
+      icon: playerFailureIcon(failure),
     );
   }
 

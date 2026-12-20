@@ -14,6 +14,7 @@ import 'package:suraj_anime/app/data/offline/download_index.dart';
 import 'package:suraj_anime/app/data/offline/fireplayer_client.dart';
 import 'package:suraj_anime/app/data/offline/hls_playlists.dart';
 import 'package:suraj_anime/app/data/offline/offline_media_server.dart';
+import 'package:suraj_anime/app/data/offline/offline_play_failure.dart';
 import 'package:suraj_anime/app/data/offline/pinned_http_client.dart';
 import 'package:suraj_anime/app/data/sources/anikoto_source.dart';
 import 'package:suraj_anime/app/data/sources/catalogue.dart';
@@ -501,6 +502,12 @@ class DownloadService extends GetxService {
     _storage.remove('$_watchedEndPrefix$key');
     _saveIndex();
   }
+
+  /// The files [key] cannot start playing without that are not on the
+  /// device; empty when it has them. Asked before the player is, so "the
+  /// files are gone" is said as that and not as a player error.
+  Future<List<String>> missingPlaybackFiles(String key) async =>
+      missingOfflineFiles(await _dirFor(key));
 
   /// Playback URL for a finished download; starts the loopback server on
   /// first use.

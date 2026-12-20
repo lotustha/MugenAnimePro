@@ -21,9 +21,14 @@ enum PlayerFailure {
   /// Every server for this episode was tried and none loaded.
   allServersFailed,
 
-  /// No servers came back and nothing says why: API down, no signal, or a
-  /// catalogue (anikoto) that does not report a reason.
+  /// No servers came back and nothing says why, because nothing answered:
+  /// no signal, a timeout, or a page that was not ours.
   noSource,
+
+  /// Our own API answered and had no servers and no reason to give: an error
+  /// body, an error status, or a catalogue (anikoto) with nothing listed. The
+  /// viewer's connection carried that answer, so it is not the thing to check.
+  serverFault,
 
   /// No servers came back because their host is failing right now.
   hostsDown,
@@ -66,6 +71,12 @@ PlayerFailureCopy playerFailureCopy(PlayerFailure failure) {
             'and try again.',
         'Try again',
       );
+    case PlayerFailure.serverFault:
+      return const PlayerFailureCopy(
+        'This episode is not available right now. The problem is on our '
+            'side. Try again later, or pick another episode.',
+        'Try again',
+      );
     case PlayerFailure.hostsDown:
       return const PlayerFailureCopy(
         'The video host is down right now. It usually comes back within a '
@@ -86,9 +97,13 @@ PlayerFailureCopy playerFailureCopy(PlayerFailure failure) {
 /// [EpisodeInfo.videoMissing] outranks [EpisodeInfo.hostsDown]: "there is no
 /// file" is the more specific answer, and retrying in a few minutes -- what
 /// the hosts-down copy suggests -- would not help it.
+///
+/// With no reason given, [EpisodeInfo.serverAnswered] decides who is asked to
+/// do something: the viewer (their connection) only when nothing answered.
 PlayerFailure failureForEpisodeInfo(EpisodeInfo info) {
   if (info.videoMissing) return PlayerFailure.videoMissing;
   if (info.hostsDown) return PlayerFailure.hostsDown;
+  if (info.serverAnswered) return PlayerFailure.serverFault;
   return PlayerFailure.noSource;
 }
 

@@ -78,6 +78,17 @@ void main() {
           contains('Check your connection'));
     });
 
+    /// The same answer the player's panel calls a problem on our side
+    /// (PlayerFailure.serverFault): the API replied, so the viewer's
+    /// connection carried it.
+    test('our API answered with nothing: not the connection', () {
+      final message =
+          noDownloadMessage(EpisodeInfo.unavailable(serverAnswered: true));
+      expect(message, contains('on our side'));
+      expect(message.toLowerCase(), isNot(contains('connection')));
+      expect(message, isNot(contains('\u2014')));
+    });
+
     test('servers, but none the downloader can use', () {
       final message = noDownloadMessage(
           EpisodeInfo(status: true, dubServers: [_server(_abyss)]));
@@ -90,6 +101,7 @@ void main() {
     test('every answer without a downloadable server has a message', () {
       for (final info in [
         EpisodeInfo.unavailable(),
+        EpisodeInfo.unavailable(serverAnswered: true),
         EpisodeInfo(status: true),
         EpisodeInfo(status: false, hostsDown: true),
         EpisodeInfo(status: false, videoMissing: true),

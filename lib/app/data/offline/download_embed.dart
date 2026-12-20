@@ -51,7 +51,12 @@ String noDownloadMessage(EpisodeInfo info) {
   final hasServers = info.subServers.isNotEmpty ||
       info.dubServers.isNotEmpty ||
       info.rawServers.isNotEmpty;
-  return hasServers
-      ? "This episode can't be downloaded from its servers."
-      : 'Could not reach the server. Check your connection.';
+  if (hasServers) return "This episode can't be downloaded from its servers.";
+  // Our API replied and had nothing: the viewer's connection carried that
+  // reply, so it is not the thing to check (PlayerFailure.serverFault).
+  if (info.serverAnswered) {
+    return 'This episode is not available right now. The problem is on our '
+        'side. Try the download again later.';
+  }
+  return 'Could not reach the server. Check your connection.';
 }

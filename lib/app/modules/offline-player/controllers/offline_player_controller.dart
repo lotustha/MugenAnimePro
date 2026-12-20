@@ -14,6 +14,7 @@ import 'package:suraj_anime/app/data/offline/hls_playlists.dart';
 import 'package:suraj_anime/app/data/offline/offline_captions.dart';
 import 'package:suraj_anime/app/data/offline/offline_episode_rows.dart';
 import 'package:suraj_anime/app/data/offline/offline_mode_service.dart';
+import 'package:suraj_anime/app/data/offline/offline_play_failure.dart';
 import 'package:suraj_anime/app/data/offline/offline_watch_marking.dart';
 import 'package:suraj_anime/app/data/sources/catalogue.dart';
 import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
@@ -159,21 +160,43 @@ class OfflinePlayerController extends GetxController
     storage.updateMyWatchedHistoryList(anime);
   }
 
+  /// Counts the opens, so an open that finishes (or fails) after the viewer
+  /// has moved to another episode says nothing about the one on screen.
+  int _openAttempt = 0;
+
   Future<void> _init() async {
+    final attempt = ++_openAttempt;
+    final key = downloadKey;
     _completed = false;
+    // The last episode's failure is not this one's: without this, one bad
+    // download left the error panel up over every episode after it, auto-next
+    // and drawer taps included.
+    error.value = null;
     _markWatched();
+    // Which step is running, so a failure can be told apart from the others
+    // (offline_play_failure.dart).
+    var step = OfflineOpenStep.files;
     try {
-      final url = await _downloads.playbackUrl(downloadKey);
-      _subtitlePath = await _downloads.subtitlePathFor(downloadKey);
+      final missing = await _downloads.missingPlaybackFiles(key);
+      if (missing.isNotEmpty) throw OfflineFilesMissing(missing);
+      final subtitlePath = await _downloads.subtitlePathFor(key);
+      step = OfflineOpenStep.server;
+      final url = await _downloads.playbackUrl(key);
+      if (attempt != _openAttempt || isClosed) return;
+      _subtitlePath = subtitlePath;
       hasSubtitles.value = _subtitlePath != null;
       if (!_subtitleChoiceMade) subtitlesOn.value = hasSubtitles.value;
+      step = OfflineOpenStep.player;
       final c = VideoPlayerController.networkUrl(
         url,
         formatHint: VideoFormat.hls,
         closedCaptionFile: subtitlesOn.value ? _loadCaptions() : null,
       );
       player = c;
-      await c.initialize();
+      // A load that never reported ready or an error was an endless spinner.
+      await c.initialize().timeout(offlineOpenTimeout);
+      // Swapped away while it was opening: [_swapTo] has disposed it.
+      if (attempt != _openAttempt || isClosed) return;
       await _preferHindiAudio(c);
       c.addListener(_onTick);
       duration.value = c.value.duration;
@@ -192,10 +215,28 @@ class OfflinePlayerController extends GetxController
       await c.play();
       playing.value = true;
       _scheduleHide();
-    } catch (e) {
-      error.value = 'This download could not be played. '
-          'Delete it and download the episode again.';
+    } catch (e, s) {
+      // An older open losing its race with a newer one, or with the page
+      // closing: nothing on screen is its to speak for.
+      if (attempt != _openAttempt || isClosed) return;
+      final failure = offlineOpenFailure(step, e);
+      final what = offlineFailureReport(failure, key);
+      debugPrint('[offline] $what: $e');
+      recordNonFatal(e, s, what: what);
+      _dropPlayer();
+      error.value = offlinePlayFailureMessage(failure);
     }
+  }
+
+  /// Lets go of a player that did not open. One that timed out is still
+  /// trying; left alone it would hold the decoder until the page closed.
+  void _dropPlayer() {
+    final dead = player;
+    if (dead == null) return;
+    player = null;
+    ready.value = false;
+    dead.removeListener(_onTick);
+    unawaited(dead.dispose().catchError((Object _) {}));
   }
 
   /// A download with more than one audio track (a multi-audio HLS kept
@@ -266,8 +307,15 @@ class OfflinePlayerController extends GetxController
           downloadKey, nowMs, v.duration.inMilliseconds);
     }
     if (v.hasError && error.value == null) {
-      error.value = 'Playback failed partway through. '
-          'Delete this download and fetch it again.';
+      // Once per failure ([error] is set below). What the player said is the
+      // whole diagnosis, and it used to go nowhere.
+      final said = v.errorDescription ?? 'no description';
+      final what =
+          offlineFailureReport(OfflinePlayFailure.stoppedMidPlay, downloadKey);
+      debugPrint('[offline] $what: $said');
+      recordNonFatal(OfflinePlaybackError(said), null, what: what);
+      error.value =
+          offlinePlayFailureMessage(OfflinePlayFailure.stoppedMidPlay);
     }
     // Completion: position reached the end and playback stopped.
     if (!_completed &&
@@ -651,6 +699,9 @@ class OfflinePlayerController extends GetxController
   }
 
   Future<void> _swapTo(String key) async {
+    // Whatever is still opening is no longer the episode on screen; its
+    // result, good or bad, is dropped ([_init]).
+    _openAttempt++;
     _savePosition();
     player?.removeListener(_onTick);
     await player?.dispose();

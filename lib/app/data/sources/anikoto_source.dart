@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:suraj_anime/app/data/api_transport.dart';
+import 'package:suraj_anime/app/data/episode_answer.dart';
 import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
 import 'package:suraj_anime/app/model/episode.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
@@ -137,6 +138,9 @@ class AnikotoSource implements CatalogueSource {
       status: groups[0].servers.isNotEmpty || groups[1].servers.isNotEmpty,
       episodeNumber: match?.group(1),
       referer: referer,
+      // One reply is enough to say the connection reached the API: with no
+      // servers in it, the fault is ours and the viewer is told so.
+      serverAnswered: groups[0].answered || groups[1].answered,
       subServers: groups[0].servers,
       dubServers: groups[1].servers,
       rawServers: const [],
@@ -157,10 +161,12 @@ class AnikotoSource implements CatalogueSource {
         anikotoServers(data, type: type),
         SkipRange.tryFromJson(data is Map ? data['intro'] : null),
         SkipRange.tryFromJson(data is Map ? data['outro'] : null),
+        answered: data is Map,
       );
-    } on DioException {
-      // One audio type failing should not hide the other.
-      return const _Watch([], null, null);
+    } on DioException catch (e) {
+      // One audio type failing should not hide the other. An error status is
+      // still the API replying; a request that never got through is not.
+      return _Watch(const [], null, null, answered: carriesResponse(e));
     }
   }
 
@@ -188,10 +194,14 @@ class AnikotoSource implements CatalogueSource {
 
 /// One `/watch` answer: its servers plus the episode's skip times.
 class _Watch {
-  const _Watch(this.servers, this.intro, this.outro);
+  const _Watch(this.servers, this.intro, this.outro, {required this.answered});
   final List<Server> servers;
   final SkipRange? intro;
   final SkipRange? outro;
+
+  /// Whether the API replied to this request (see
+  /// [EpisodeInfo.serverAnswered]).
+  final bool answered;
 }
 
 // ---------------------------------------------------------------------------

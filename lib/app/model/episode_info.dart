@@ -19,6 +19,17 @@ class EpisodeInfo {
   /// "check your connection" about a video that does not exist.
   final bool hostsDown;
   final bool videoMissing;
+
+  /// Whether the catalogue's own API replied at all: any JSON object, or an
+  /// error status. False when no reply came (no signal, a timeout) and when
+  /// what came back was not ours (a captive portal's page).
+  ///
+  /// Not a field of the body: whoever made the request sets it
+  /// (lib/app/data/episode_answer.dart). It only matters when there are no
+  /// servers and no reason flag: an API that replied "nothing" is a problem
+  /// on our side, and telling the viewer to check their connection sent them
+  /// to fix the one thing that had just worked.
+  final bool serverAnswered;
   final List<Server> subServers;
   final List<Server> dubServers;
   final List<Server> rawServers;
@@ -33,6 +44,7 @@ class EpisodeInfo {
     this.referer,
     this.hostsDown = false,
     this.videoMissing = false,
+    this.serverAnswered = false,
     List<Server>? subServers,
     List<Server>? dubServers,
     List<Server>? rawServers,
@@ -45,14 +57,20 @@ class EpisodeInfo {
   /// An episode with no playable source. Returned instead of throwing when the
   /// API is down, rate-limited, or answers with an error body -- callers check
   /// [status] and show a message rather than dying on a cast.
-  factory EpisodeInfo.unavailable() => EpisodeInfo(status: false);
+  ///
+  /// [serverAnswered]: see the field. Left false by the callers that never
+  /// heard back.
+  factory EpisodeInfo.unavailable({bool serverAnswered = false}) =>
+      EpisodeInfo(status: false, serverAnswered: serverAnswered);
 
   /// Deliberately takes `dynamic`: the API answers `{"data": null}` on a miss,
   /// and it used to reach `fromJson` as a null Map and crash playback for real
   /// users (Crashlytics: "type 'Null' is not a subtype of type
   /// 'Map<String, dynamic>'"). Nothing in here may assume a field exists.
-  factory EpisodeInfo.fromJson(dynamic json) {
-    if (json is! Map) return EpisodeInfo.unavailable();
+  factory EpisodeInfo.fromJson(dynamic json, {bool serverAnswered = false}) {
+    if (json is! Map) {
+      return EpisodeInfo.unavailable(serverAnswered: serverAnswered);
+    }
 
     List<Server> servers(String key) {
       final raw = json[key];
@@ -66,6 +84,7 @@ class EpisodeInfo {
       referer: json['referer']?.toString(),
       hostsDown: json['hostsDown'] == true,
       videoMissing: json['videoMissing'] == true,
+      serverAnswered: serverAnswered,
       subServers: servers('subServers'),
       dubServers: servers('dubServers'),
       rawServers: servers('rawServers'),
