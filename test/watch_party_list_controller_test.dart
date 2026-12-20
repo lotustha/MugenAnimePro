@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -47,18 +48,30 @@ void main() {
     await GetStorage().write('serverConfig', {'watchPartyEnabled': true});
   });
 
-  test('first load that fails is retried once after the delay', () async {
-    final service = _FlakyFetch(failures: 1, answer: const [_party]);
-    final controller = WatchPartyListController(fetch: service.call)
-      ..firstLoadRetryDelay = const Duration(milliseconds: 20);
+  // On a fake clock, not real timers. With a real 20 ms retry and a real
+  // 60 ms wait, a stalled isolate (the full suite on a loaded machine) finds
+  // both timers due in the same turn: the retry starts its fetch, the wait
+  // ends before that fetch's answer is applied, and `parties` is still
+  // empty. Here the retry has finished by the time `elapse` returns.
+  test('first load that fails is retried once after the delay', () {
+    fakeAsync((async) {
+      final service = _FlakyFetch(failures: 1, answer: const [_party]);
+      final controller = WatchPartyListController(fetch: service.call)
+        ..firstLoadRetryDelay = const Duration(seconds: 4);
 
-    await controller.refreshParties();
-    expect(controller.parties, isEmpty);
-    expect(service.calls, 1);
+      controller.refreshParties();
+      async.flushMicrotasks();
+      expect(controller.parties, isEmpty);
+      expect(service.calls, 1);
 
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    expect(service.calls, 2);
-    expect(controller.parties.map((p) => p.id), [1]);
+      async.elapse(const Duration(milliseconds: 3999));
+      expect(service.calls, 1, reason: 'not before the delay is over');
+
+      async.elapse(const Duration(milliseconds: 1));
+      expect(service.calls, 2);
+      expect(controller.parties.map((p) => p.id), [1]);
+      expect(controller.loading.value, isFalse);
+    });
   });
 
   test('only one retry: a second failure is left alone', () async {
