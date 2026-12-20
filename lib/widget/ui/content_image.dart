@@ -34,6 +34,7 @@ class ContentImage extends StatefulWidget {
     this.background = AppColors.surface,
     this.retryToken,
     this.onError,
+    this.fadeDuration = const Duration(milliseconds: 90),
   }) : assert((cacheWidth == null) != (cacheHeight == null),
             'Give exactly one of cacheWidth and cacheHeight.');
 
@@ -61,6 +62,11 @@ class ContentImage extends StatefulWidget {
   /// rotation); those extra tries are not reported, unless the picture came
   /// good in between.
   final VoidCallback? onError;
+
+  /// How long a picture that was not ready at once takes to fade in over the
+  /// box. 90 ms unless a page asks for a slower one (an article's pictures);
+  /// zero shows it as soon as it is decoded.
+  final Duration fadeDuration;
 
   /// Replaces the network provider in tests.
   @visibleForTesting
@@ -189,7 +195,7 @@ class _ContentImageState extends State<ContentImage> {
     if (sync) return child;
     return AnimatedOpacity(
       opacity: _shown ? 1 : 0,
-      duration: const Duration(milliseconds: 90),
+      duration: widget.fadeDuration,
       curve: Curves.easeOut,
       child: child,
     );

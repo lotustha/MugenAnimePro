@@ -31,9 +31,15 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.showBack,
     this.caption,
     this.transparentUntilScroll,
+    this.titleWidget,
   });
 
   final String title;
+
+  /// Drawn where [title] would be, when given: for a title that changes as
+  /// the page scrolls. It lays itself out in one line of the bar. Null (the
+  /// default) is the plain [title].
+  final Widget? titleWidget;
   final List<Widget> actions;
   final Widget? leading;
   final bool? showBack;
@@ -72,12 +78,13 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: kPageTitleStyle.copyWith(color: AppColors.text),
-                ),
+                titleWidget ??
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: kPageTitleStyle.copyWith(color: AppColors.text),
+                    ),
                 if (caption != null)
                   Text(
                     caption!,

@@ -13,6 +13,7 @@ import 'package:suraj_anime/app/data/content/mugen_content_api.dart';
 import 'package:suraj_anime/app/data/content/post.dart';
 import 'package:suraj_anime/app/modules/news/controllers/news_detail_controller.dart';
 import 'package:suraj_anime/app/modules/news/views/article_body.dart';
+import 'package:suraj_anime/app/modules/news/views/article_motion.dart';
 import 'package:suraj_anime/app/modules/news/views/news_detail_view.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/theme/app_color.dart';
@@ -93,9 +94,14 @@ List<TextSpan> _spansOf(WidgetTester tester, String text) {
   return out;
 }
 
+/// Lets an answer land and the page's motion finish: the opening (540 ms)
+/// and a cross-fade (220 ms). Not `pumpAndSettle`: while a load is out the
+/// skeleton's shimmer never settles.
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 600));
   await tester.pump();
 }
 
@@ -202,18 +208,23 @@ void main() {
       expect(find.byType(ArticleBody), findsNothing);
       expect(find.byType(SecondaryButton), findsNothing);
       expect(fake.detailCalls, ['post-1']);
-      // The body is on its way: the kit's small spinner under the summary.
-      final spinner = tester.widget<CircularProgressIndicator>(
-          find.byType(CircularProgressIndicator));
-      expect(spinner.color, AppColors.brand);
+      // The body is on its way: its skeleton under the summary, not a
+      // spinner.
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      final skeleton = tester.widget<ArticleSkeleton>(
+          find.byType(ArticleSkeleton));
+      expect(skeleton.header, isFalse);
       expect(
-          tester.getTopLeft(find.byType(CircularProgressIndicator)).dy,
-          greaterThan(
+          tester.getTopLeft(find.byType(ArticleSkeleton)).dy,
+          greaterThanOrEqualTo(
               tester.getBottomLeft(find.text('The seed summary.')).dy));
+      // Inside the 16 gutter, like the body it stands for.
+      expect(tester.getRect(find.byType(ArticleSkeleton)).left, 16);
+      expect(tester.getRect(find.byType(ArticleSkeleton)).width, 400 - 32);
 
       fake.detailGate!.complete();
       await _settle(tester);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(ArticleSkeleton), findsNothing);
       expect(find.byType(ArticleBody), findsOneWidget);
     });
 
@@ -738,9 +749,9 @@ void main() {
       unawaited(controller.load());
       await tester.pump();
       expect(fake.detailCalls.length, 2);
-      // The message gives way to the spinner while it asks.
+      // The message gives way to the skeleton while it asks.
       expect(find.byType(EmptyState), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(ArticleSkeleton), findsOneWidget);
       fake.detailGate!.complete();
       await _settle(tester);
       expect(find.byType(ArticleBody), findsOneWidget);
@@ -748,7 +759,7 @@ void main() {
   });
 
   group('opened without an item', () {
-    testWidgets('a spinner, no headline and no Share until the post is in',
+    testWidgets('a skeleton, no headline and no Share until the post is in',
         (tester) async {
       fake.detailGate = Completer<void>();
       fake.details = {'post-1': _post(1, content: _bodyA)};
@@ -756,17 +767,14 @@ void main() {
 
       expect(controller.post.value, isNull);
       expect(controller.loading.value, isTrue);
-      final spinner = find.byType(CircularProgressIndicator);
-      expect(spinner, findsOneWidget);
-      expect(tester.getSize(spinner), const Size(22, 22));
-      final indicator = tester.widget<CircularProgressIndicator>(spinner);
-      expect(indicator.strokeWidth, 2);
-      expect(indicator.color, AppColors.brand);
-      // Centred in what the app bar leaves.
-      expect(tester.getCenter(spinner).dx, 200);
-      expect(tester.getCenter(spinner).dy, closeTo(56 + (800 - 56) / 2, 1));
-      expect(_in(CustomScrollView, find.byType(SliverFillRemaining)),
-          findsOneWidget);
+      // The whole page's skeleton, where the page will be: under the bar,
+      // inside the gutter. No spinner.
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      final skeleton = find.byType(ArticleSkeleton);
+      expect(skeleton, findsOneWidget);
+      expect(tester.widget<ArticleSkeleton>(skeleton).header, isTrue);
+      expect(tester.getTopLeft(skeleton), const Offset(16, 56 + 8));
+      expect(tester.getSize(skeleton).width, 400 - 32);
       expect(find.text('Post 1'), findsNothing);
       expect(find.byType(EmptyState), findsNothing);
       expect(find.byType(MetaLine), findsNothing);
@@ -776,7 +784,7 @@ void main() {
 
       fake.detailGate!.complete();
       await _settle(tester);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(ArticleSkeleton), findsNothing);
       expect(find.text('Post 1'), findsOneWidget);
       expect(_in(ArticleBody, find.text('Two bold and it.')), findsOneWidget);
       expect(_shareButton(tester).onPressed, isNotNull);
@@ -979,7 +987,7 @@ void main() {
       await tester.pump();
     }
 
-    // The page's spinner never settles, so the push is pumped by hand.
+    // The skeleton's shimmer never settles, so the push is pumped by hand.
     Future<void> pumpPush(WidgetTester tester) async {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
@@ -1007,14 +1015,14 @@ void main() {
       expect(_in(ArticleBody, find.text('Two bold and it.')), findsOneWidget);
     });
 
-    testWidgets('a slug alone: the spinner, then the article', (tester) async {
+    testWidgets('a slug alone: the skeleton, then the article', (tester) async {
       fake.detailGate = Completer<void>();
       fake.details = {'post-1': _post(1, content: _bodyA)};
       await pumpRoutes(tester);
       unawaited(Get.toNamed<void>(Routes.NEWS_DETAIL,
           arguments: {'slug': 'post-1'}));
       await pumpPush(tester);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(ArticleSkeleton), findsOneWidget);
       expect(find.text('Post 1'), findsNothing);
       expect(_shareButton(tester).onPressed, isNull);
 
@@ -1197,7 +1205,9 @@ void main() {
       // The 720 column's edge, then the tablet gutter of 24.
       expect(tester.getRect(find.text('Post 1')).left, 500 - 336);
       expect(tester.getRect(find.text('Short.')).left, 500 - 336);
-      expect(tester.getCenter(find.byType(CircularProgressIndicator)).dx, 500);
+      // The skeleton keeps the column: its edge, then the tablet gutter.
+      expect(tester.getCenter(find.byType(ArticleSkeleton)).dx, 500);
+      expect(tester.getRect(find.byType(ArticleSkeleton)).left, 500 - 336);
       fake.detailGate!.complete();
     });
 

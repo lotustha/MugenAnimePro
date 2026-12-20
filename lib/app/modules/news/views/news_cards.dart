@@ -3,6 +3,8 @@ import 'package:suraj_anime/app/data/content/content_cache.dart';
 import 'package:suraj_anime/app/data/content/post.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_parts.dart';
 import 'package:suraj_anime/app/modules/news/news_format.dart';
+import 'package:suraj_anime/app/modules/news/news_motion.dart';
+import 'package:suraj_anime/app/modules/news/views/article_motion.dart';
 import 'package:suraj_anime/app/utils/responsive.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/ui/content_image.dart';
@@ -21,6 +23,14 @@ const double kNewsTwoColumnMinWidth = 840;
 
 /// A row's thumbnail: the mock's 80×80 (`w-20 h-20`).
 const double kNewsThumb = 80;
+
+/// The decode bound of a row's thumbnail at pixel ratio [dpr]. News pictures
+/// are wide: bounded by the square's height, cover crops a sharp picture.
+///
+/// The article is told it too, so the picture that flies in from a row is
+/// under its own until that one is decoded.
+int newsThumbCacheHeight(double dpr) =>
+    (kNewsThumb * dpr).round().clamp(80, 320);
 
 /// Whether News is two columns in a pane [width] wide: the lead story with
 /// its picture beside the text, and the rows two to a line under it.
@@ -144,6 +154,21 @@ class NewsHeroCard extends StatelessWidget {
   /// made, not how urgent it is.
   static const badgeLabel = 'NEW';
 
+  /// [picture] under the tag it shares with the article. The card's shape
+  /// clips it: the top corners, or the right ones beside the text.
+  Widget _flying(Widget picture) {
+    if (post.imageUrl.isEmpty) return picture;
+    const corner = Radius.circular(KiroTokens.radiusMd);
+    return NewsPictureHero(
+      tag: newsHeroTag(post),
+      radius: sideBySide
+          ? const BorderRadius.horizontal(right: corner)
+          : const BorderRadius.vertical(top: corner),
+      overlay: const _LeadGradient(),
+      child: picture,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final clock = now ?? DateTime.now();
@@ -161,32 +186,21 @@ class NewsHeroCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // With no picture this is the plain surface box.
-            ContentImage(
-              url: post.imageUrl,
-              cache: ContentCache.news,
-              background: KiroTokens.surfaceContainerHigh,
-              cacheWidth: context
-                  .cacheWidthFor(constraints.maxWidth)
-                  .clamp(300, 1080)
-                  .toInt(),
-              retryToken: retryToken,
-            ),
-            // `bg-gradient-to-t from-surface-container-lowest
-            // via-surface-container-lowest/40 to-transparent`.
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  colors: [
-                    KiroTokens.surfaceContainerLowest,
-                    Color(0x660A0E14),
-                    Color(0x000A0E14),
-                  ],
-                ),
+            // With no picture this is the plain surface box. With one, it
+            // flies into the article's header, the gradient fading off it.
+            _flying(
+              ContentImage(
+                url: post.imageUrl,
+                cache: ContentCache.news,
+                background: KiroTokens.surfaceContainerHigh,
+                cacheWidth: context
+                    .cacheWidthFor(constraints.maxWidth)
+                    .clamp(300, 1080)
+                    .toInt(),
+                retryToken: retryToken,
               ),
             ),
+            const _LeadGradient(),
             if (fresh)
               const Positioned(
                 key: ValueKey('news-badge'),
@@ -261,6 +275,30 @@ class NewsHeroCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [picture, text],
             ),
+    );
+  }
+}
+
+/// The gradient over the lead story's picture: `bg-gradient-to-t
+/// from-surface-container-lowest via-surface-container-lowest/40
+/// to-transparent`.
+class _LeadGradient extends StatelessWidget {
+  const _LeadGradient();
+
+  @override
+  Widget build(BuildContext context) {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [
+            KiroTokens.surfaceContainerLowest,
+            Color(0x660A0E14),
+            Color(0x000A0E14),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -341,15 +379,17 @@ class NewsRow extends StatelessWidget {
                                 size: 24, color: KiroTokens.outline),
                           ),
                         )
-                      // News pictures are wide: bound the decode by the
-                      // square's height, so cover crops a sharp picture.
-                      : ContentImage(
-                          url: post.imageUrl,
-                          cache: ContentCache.news,
-                          background: KiroTokens.surfaceContainerHigh,
-                          cacheHeight:
-                              (kNewsThumb * dpr).round().clamp(80, 320),
-                          retryToken: retryToken,
+                      // It flies into the article's header from here.
+                      : NewsPictureHero(
+                          tag: newsHeroTag(post),
+                          radius: KiroTokens.borderSm,
+                          child: ContentImage(
+                            url: post.imageUrl,
+                            cache: ContentCache.news,
+                            background: KiroTokens.surfaceContainerHigh,
+                            cacheHeight: newsThumbCacheHeight(dpr),
+                            retryToken: retryToken,
+                          ),
                         ),
                 ),
               ),

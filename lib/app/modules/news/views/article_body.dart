@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:suraj_anime/app/data/content/article_parser.dart';
 import 'package:suraj_anime/app/data/content/content_cache.dart';
+import 'package:suraj_anime/app/modules/news/views/article_motion.dart';
 import 'package:suraj_anime/app/modules/news/views/news_cards.dart';
 import 'package:suraj_anime/app/utils/responsive.dart';
 import 'package:suraj_anime/theme/app_color.dart';
@@ -20,6 +21,7 @@ class ArticleBody extends StatefulWidget {
     required this.article,
     required this.onLink,
     this.retryToken,
+    this.entranceOf,
   });
 
   final Article article;
@@ -27,6 +29,12 @@ class ArticleBody extends StatefulWidget {
 
   /// Passed to the body's pictures: change it to load a failed one again.
   final Object? retryToken;
+
+  /// The opening animation of block `index`, or null for a block that has
+  /// none. The page gives the first few a slice of its entrance, so they
+  /// rise in after the headline; with none given every block is simply
+  /// there.
+  final Animation<double>? Function(int index)? entranceOf;
 
   @override
   State<ArticleBody> createState() => _ArticleBodyState();
@@ -69,17 +77,23 @@ class _ArticleBodyState extends State<ArticleBody> {
     final blocks = widget.article.blocks;
     return SliverList.builder(
       itemCount: blocks.length,
-      itemBuilder: (context, index) => NewsColumn(
-        // The full column, so a short block starts at the gutter instead of
-        // being centred in a tablet's column.
-        child: SizedBox(
-          width: double.infinity,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: pageGutter(context)),
-            child: _block(context, index),
+      itemBuilder: (context, index) {
+        final entrance = widget.entranceOf?.call(index);
+        final block = _block(context, index);
+        return NewsColumn(
+          // The full column, so a short block starts at the gutter instead
+          // of being centred in a tablet's column.
+          child: SizedBox(
+            width: double.infinity,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: pageGutter(context)),
+              child: entrance == null
+                  ? block
+                  : Rise(animation: entrance, child: block),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -164,6 +178,7 @@ class _ArticleBodyState extends State<ArticleBody> {
               aspectRatio: 16 / 9,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
+                // It fades in once decoded, instead of popping in.
                 child: ContentImage(
                   url: block.src ?? '',
                   cache: ContentCache.news,
@@ -172,6 +187,9 @@ class _ArticleBodyState extends State<ArticleBody> {
                       .clamp(300, 1080)
                       .toInt(),
                   retryToken: widget.retryToken,
+                  fadeDuration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : kArticlePictureFade,
                 ),
               ),
             ),

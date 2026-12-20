@@ -102,13 +102,21 @@ class _NewsViewState extends State<NewsView> {
         .addPostFrameCallback((_) => fresh.currentState?.show());
   }
 
-  void _open(Post post) {
+  /// [fromRow] is a tap on a row, whose picture is a small square: the
+  /// article is told its decode bound, to keep that picture under its own
+  /// (which flies in from the row) until the full one is decoded.
+  void _open(Post post, {bool fromRow = false}) {
     final open = widget.onOpen;
     if (open != null) {
       open(post);
     } else {
-      Get.toNamed(Routes.NEWS_DETAIL,
-          arguments: {'slug': post.slug, 'post': post});
+      Get.toNamed(Routes.NEWS_DETAIL, arguments: {
+        'slug': post.slug,
+        'post': post,
+        if (fromRow && post.imageUrl.isNotEmpty)
+          'thumbHeight':
+              newsThumbCacheHeight(MediaQuery.devicePixelRatioOf(context)),
+      });
     }
   }
 
@@ -272,7 +280,7 @@ class _NewsViewState extends State<NewsView> {
           post: post,
           now: now,
           retryToken: retryToken,
-          onTap: () => _open(post),
+          onTap: () => _open(post, fromRow: true),
         );
 
     // One scroll view whatever the width: a tablet that is turned goes from
