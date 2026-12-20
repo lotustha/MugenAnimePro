@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.PowerManager
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
+import com.google.android.gms.cast.CastDevice
 import com.google.android.gms.cast.CastMediaControlIntent
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
@@ -292,6 +293,14 @@ class CastBridge private constructor(private val app: Context) {
         val s = selector ?: return
         val list = r.routes
             .filter { !it.isDefault && it.isEnabled && it.matchesSelector(s) }
+            // Speakers and speaker groups ("Google Cast Group") take the
+            // sound and drop the picture, so an episode cast to one plays
+            // audio only. Only screens are offered; a route the SDK cannot
+            // describe is kept.
+            .filter {
+                CastDevice.getFromBundle(it.extras)
+                    ?.hasCapability(CastDevice.CAPABILITY_VIDEO_OUT) != false
+            }
             .map {
                 mapOf(
                     "id" to it.id,
