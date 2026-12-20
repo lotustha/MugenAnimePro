@@ -9,6 +9,7 @@ import 'package:suraj_anime/app/data/adblock/house_countdown.dart';
 import 'package:suraj_anime/app/data/adblock/promo_rules.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 import 'package:suraj_anime/widget/ui/app_buttons.dart';
+import 'package:suraj_anime/app/utils/close_own_route.dart';
 
 /// Shows [creative] full screen for [seconds] with a visible countdown, and
 /// answers true when the countdown ran out (the viewer is then paid exactly
@@ -156,7 +157,7 @@ class _HousePromoViewState extends State<HousePromoView>
     _failed = true;
     // Nothing to show: no reward, straight back.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).pop(false);
+      if (mounted) closeOwnRoute<bool>(context, false);
     });
   }
 
@@ -168,7 +169,7 @@ class _HousePromoViewState extends State<HousePromoView>
     setState(() {});
     // A beat on the check, then back to what was unlocked.
     Future<void>.delayed(const Duration(milliseconds: 650), () {
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) closeOwnRoute<bool>(context, true);
     });
   }
 
@@ -213,7 +214,7 @@ class _HousePromoViewState extends State<HousePromoView>
     if (_finished || _asking) return;
     final cd = _countdown;
     if (cd == null || _failed) {
-      Navigator.of(context).pop(false);
+      closeOwnRoute<bool>(context, false);
       return;
     }
     _asking = true;
@@ -228,7 +229,7 @@ class _HousePromoViewState extends State<HousePromoView>
     _asking = false;
     if (!mounted || _finished) return;
     if (leave) {
-      Navigator.of(context).pop(false);
+      closeOwnRoute<bool>(context, false);
     } else {
       cd.resume();
       _video?.play();
@@ -477,7 +478,7 @@ class HousePromoLeaveDialog extends StatelessWidget {
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14)),
                   ),
-                  onPressed: () => Navigator.of(context).pop(false),
+                  onPressed: () => closeOwnRoute<bool>(context, false),
                   child: const Text(keepLabel,
                       style:
                           TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
@@ -492,7 +493,7 @@ class HousePromoLeaveDialog extends StatelessWidget {
                     foregroundColor: Colors.white.withValues(alpha: 0.7),
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
-                  onPressed: () => Navigator.of(context).pop(true),
+                  onPressed: () => closeOwnRoute<bool>(context, true),
                   child: const Text(leaveLabel),
                 ),
               ),

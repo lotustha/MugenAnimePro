@@ -5,6 +5,7 @@ import 'package:suraj_anime/app/data/adblock/unlock_config.dart';
 import 'package:suraj_anime/app/data/adblock/unlock_fallback.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 import 'package:suraj_anime/widget/ui/app_buttons.dart';
+import 'package:suraj_anime/app/utils/close_own_route.dart';
 
 /// The no-fill screen's words: there is no blocker to explain, so no DNS
 /// advice. Buttons keep the server's texts.
@@ -73,8 +74,7 @@ class _AdsBlockedDialogState extends State<AdsBlockedDialog> {
   bool _popped = false;
   void _pop(BlockedChoice c) {
     if (_popped || !mounted) return;
-    _popped = true;
-    Navigator.of(context).pop<BlockedChoice>(c);
+    _popped = closeOwnRoute<BlockedChoice>(context, c);
   }
 
   @override
