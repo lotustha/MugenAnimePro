@@ -45,8 +45,12 @@ class _FakeProxy implements StreamProxy {
   int get port => 4321;
 
   @override
-  Uri urlFor(Uri upstream) => Uri.parse('http://127.0.0.1:$port/tok/s'
-      '?u=${base64Url.encode(utf8.encode('$upstream'))}');
+  bool get forCast => false;
+
+  @override
+  Uri urlFor(Uri upstream, {int? variant, String? audio}) =>
+      Uri.parse('http://127.0.0.1:$port/tok/s'
+          '?u=${base64Url.encode(utf8.encode('$upstream'))}');
 
   /// The upstream URL [local] stands for.
   static String upstreamOf(Uri local) =>
@@ -199,8 +203,8 @@ void main() {
       await start();
 
       expect(platform.created.single.uri, _masterUrl);
-      expect(platform.created.single.httpHeaders,
-          fireplayerMediaHeaders(_embed));
+      expect(
+          platform.created.single.httpHeaders, fireplayerMediaHeaders(_embed));
       expect(fetched.single.$1.toString(), _masterUrl);
       expect(fetched.single.$2, fireplayerMediaHeaders(_embed));
     });
@@ -401,7 +405,8 @@ void main() {
       Duration masterArrivesAfter = Duration.zero,
     }) =>
         NativePlaybackController(
-          plan: NativePlan(_masterUrl, fireplayerMediaHeaders(_embed), const []),
+          plan:
+              NativePlan(_masterUrl, fireplayerMediaHeaders(_embed), const []),
           host: NativePlaybackHost(
             updateWatchProgress: (f, {positionSeconds}) {},
             onPlaybackStateChanged: (_) {},
@@ -446,8 +451,8 @@ void main() {
         expect(failed, 0, reason: 'the stream itself has not been tried');
         expect(platform.created, hasLength(2));
         expect(platform.created.last.uri, _masterUrl);
-        expect(platform.created.last.httpHeaders,
-            fireplayerMediaHeaders(_embed));
+        expect(
+            platform.created.last.httpHeaders, fireplayerMediaHeaders(_embed));
         expect(platform.created.last.formatHint, VideoFormat.hls);
         expect(platform.seeks, contains((1, const Duration(seconds: 95))));
         expect(platform.disposed, contains(0));
@@ -525,8 +530,8 @@ void main() {
         'from the start, the choice kept', () {
       fakeAsync((async) {
         final prefs = NativePlayerPrefs(quality: '720p');
-        final c = build(
-            prefs: prefs, masterArrivesAfter: const Duration(seconds: 5));
+        final c =
+            build(prefs: prefs, masterArrivesAfter: const Duration(seconds: 5));
         c.start();
         async.elapse(const Duration(milliseconds: 5100));
         expect(inline(platform.created.single), isTrue);

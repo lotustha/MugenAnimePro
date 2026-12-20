@@ -62,6 +62,8 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AdEnvChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        // Google Cast; the SDK starts only when Dart asks (CastBridge.kt).
+        CastBridge.register(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.mugenstream.pro/secure_screen",
