@@ -287,6 +287,15 @@ class WatchAnimeController extends GetxController
   /// and an anikoto title are the same page over different APIs.
   CatalogueSource get _source => _catalogue.sourceFor(shortAnimeDetail);
 
+  /// `No Hindi audio for this episode right now`, for an episode of a Hindi
+  /// title none of whose servers is Hindi; null otherwise, and always null on
+  /// the Sub/Dub catalogue ([noHindiAudioLineFor]). The line under the page's
+  /// server chips and in the native player's server sheet.
+  String? get noHindiAudioNote => noHindiAudioLineFor(
+        currentPlayEpisodeInfo.value,
+        hindiCatalogue: _source.id == CatalogueId.hindi,
+      );
+
   /// Both catalogues download: Hindi from fireplayer servers, Sub/Dub from
   /// the API's direct stream ([currentServerDownloadable] says per server).
   bool get downloadsSupported => _source.supportsDownloads;

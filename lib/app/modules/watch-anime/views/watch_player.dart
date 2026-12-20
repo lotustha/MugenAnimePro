@@ -389,6 +389,7 @@ class WatchPlayer extends StatelessWidget {
                           selectedServerId:
                               controller.currentSelectedServer.value.id,
                           onSelectServer: controller.onServerSelected,
+                          serverNote: controller.noHindiAudioNote,
                           audio: controller.currentAudio,
                           onSelectAudio: offersSubAndDub(
                                   controller.currentPlayEpisodeInfo.value)

@@ -867,6 +867,10 @@ class _ServerButtons extends StatelessWidget {
                 onSelected: controller.onServerSelected,
               );
             }),
+            // A Hindi title whose servers are all another language: said
+            // once, here, instead of starting in Japanese without a word.
+            if (controller.noHindiAudioNote case final note?)
+              ServerRowNote(text: note),
             if (info.subServers.length +
                     info.dubServers.length +
                     info.rawServers.length >

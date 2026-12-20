@@ -1164,16 +1164,10 @@ class _CastRemoteViewState extends State<CastRemoteView> {
     if (all.isEmpty) return const SizedBox.shrink();
     final selected = watch.currentSelectedServer.value.id;
     // The row scrolls and lists Sub before Dub: the audio being played
-    // comes first, so the server in use is always in view.
-    final kind = all
-        .firstWhereOrNull((c) => c.server.id == selected)
-        ?.label
-        .split(' ')
-        .first;
-    final choices = [
-      ...all.where((c) => c.label.split(' ').first == kind),
-      ...all.where((c) => c.label.split(' ').first != kind),
-    ];
+    // comes first, so the server in use is always in view. By the list a
+    // server came in, not by its label's first word: a label that names its
+    // own audio ("Server 2 Hindi") carries no Sub/Dub prefix.
+    final choices = playingGroupFirst(all, selected);
     return _Glass(
       child: Row(
         children: [

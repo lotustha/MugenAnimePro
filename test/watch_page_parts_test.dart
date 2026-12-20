@@ -320,6 +320,52 @@ void viewControlCases() {
     });
   });
 
+  group('ServerPillRow, Hindi catalogue', () {
+    testWidgets('a label that names its language carries no Dub prefix',
+        (t) async {
+      // Every Hindi server arrives in the dub list.
+      final multi = server('Server 1', 'Server 1');
+      final hindi = server('Server 2', 'Server 2 Hindi');
+      final sub = server('Server 3', 'Server 3 Japanese (Sub)');
+      Server? picked;
+      await t.pumpWidget(host(ServerPillRow(
+        sub: const [],
+        dub: [multi, hindi, sub],
+        raw: const [],
+        isSelected: (s) => s.id == 'Server 2',
+        onSelected: (s) => picked = s,
+      )));
+      final pills = t.widgetList<KiroPill>(find.byType(KiroPill)).toList();
+      expect(pills.map((p) => p.label),
+          ['Dub Server 1', 'Server 2 Hindi', 'Server 3 Japanese (Sub)']);
+      expect(pills.map((p) => p.selected), [false, true, false]);
+      // The pill that is on screen at this width; the row scrolls to the rest.
+      await t.tap(find.text('Dub Server 1'));
+      expect(picked, same(multi));
+    });
+  });
+
+  group('ServerRowNote', () {
+    const line = 'No Hindi audio for this episode right now';
+
+    testWidgets('one quiet line in the caption style', (t) async {
+      await t.pumpWidget(host(const ServerRowNote(text: line)));
+      final text = t.widget<Text>(find.text(line));
+      expect(text.style, kKiroCaption);
+      expect(
+          t.widget<Icon>(find.byType(Icon)).color, KiroTokens.onSurfaceVariant);
+      // Starts where the first pill does.
+      expect(t.getTopLeft(find.byType(Icon)).dx, 16);
+    });
+
+    testWidgets('wraps on a narrow phone at a large text size', (t) async {
+      await t.pumpWidget(
+          host(const ServerRowNote(text: line), width: 240, scale: 1.6));
+      expect(t.takeException(), isNull);
+      expect(find.text(line), findsOneWidget);
+    });
+  });
+
   group('ListTogglePills', () {
     testWidgets('Filler and Auto skip toggle their own switch', (t) async {
       var filler = 0, skip = 0;

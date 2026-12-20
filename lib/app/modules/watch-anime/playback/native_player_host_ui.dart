@@ -20,6 +20,7 @@ class NativePlayerHostUi {
     this.servers = const [],
     this.selectedServerId,
     this.onSelectServer,
+    this.serverNote,
     this.audio,
     this.onSelectAudio,
     this.onNextEpisode,
@@ -52,6 +53,11 @@ class NativePlayerHostUi {
   /// The playing server's `id`.
   final String? selectedServerId;
   final void Function(Server server)? onSelectServer;
+
+  /// One line under the server rows, from the page: what it has to say about
+  /// this episode's servers as a whole (`No Hindi audio for this episode
+  /// right now`). Null for no line.
+  final String? serverNote;
 
   /// Sub or Dub, for an episode that has both: the language the playing
   /// server gives, and the switch to the other group. A null [onSelectAudio]

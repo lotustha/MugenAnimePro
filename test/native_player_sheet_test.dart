@@ -47,7 +47,51 @@ void main() {
     );
     expect(playerServerChoices(info).map((c) => c.label),
         ['Sub HD-1', 'Sub HD-2', 'Dub HD-1']);
+    expect(playerServerChoices(info).map((c) => c.group),
+        ['Sub', 'Sub', 'Dub']);
     expect(playerServerChoices(EpisodeInfo.unavailable()), isEmpty);
+  });
+
+  test('a Hindi server that names its language carries no Dub prefix', () {
+    // Everything from the Hindi backend is in the dub list. The label says
+    // the audio; the group is still there for a caller to sort on.
+    final info = EpisodeInfo(status: true, dubServers: [
+      _server('Server 1', 'Server 1', 'iframe'),
+      _server('Server 2', 'Server 2 Hindi', 'iframe'),
+      _server('Server 3', 'Server 3 Japanese (Sub)', 'iframe'),
+    ]);
+    final choices = playerServerChoices(info);
+    expect(choices.map((c) => c.label),
+        ['Dub Server 1', 'Server 2 Hindi', 'Server 3 Japanese (Sub)']);
+    expect(choices.map((c) => c.group), ['Dub', 'Dub', 'Dub']);
+  });
+
+  test('playingGroupFirst goes by the group, not the label', () {
+    final info = EpisodeInfo(
+      status: true,
+      subServers: [_server('1', 'HD-1', 'sub'), _server('2', 'HD-2', 'sub')],
+      dubServers: [_server('3', 'HD-1', 'dub')],
+    );
+    final all = playerServerChoices(info);
+    // Dub is playing: it leads, and the order inside a group is kept.
+    expect(playingGroupFirst(all, '3').map((c) => c.label),
+        ['Dub HD-1', 'Sub HD-1', 'Sub HD-2']);
+    expect(playingGroupFirst(all, '2').map((c) => c.label),
+        ['Sub HD-1', 'Sub HD-2', 'Dub HD-1']);
+    // Nothing playing from this list: as it came.
+    expect(playingGroupFirst(all, 'gone').map((c) => c.label),
+        ['Sub HD-1', 'Sub HD-2', 'Dub HD-1']);
+
+    // One group whose labels start with different words: grouping by the
+    // label's first word used to pull "Server 2 Hindi" to the front and
+    // leave "Dub Server 1" behind it.
+    final hindi = playerServerChoices(EpisodeInfo(status: true, dubServers: [
+      _server('Server 1', 'Server 1', 'iframe'),
+      _server('Server 2', 'Server 2 Hindi', 'iframe'),
+      _server('Server 3', 'Server 3 English', 'iframe'),
+    ]));
+    expect(playingGroupFirst(hindi, 'Server 2').map((c) => c.label),
+        ['Dub Server 1', 'Server 2 Hindi', 'Server 3 English']);
   });
 
   final sub1 = _server('1', 'HD-1', 'sub');
@@ -70,6 +114,7 @@ void main() {
     double width = 400,
     SubDubAudio? audio,
     void Function(SubDubAudio)? onSelectAudio,
+    String? serverNote,
   }) async {
     // An upright phone: the pickers are bottom sheets.
     tester.view.devicePixelRatio = 1;
@@ -91,6 +136,7 @@ void main() {
                 ],
             selectedServerId: sub1.id,
             onSelectServer: onSelect,
+            serverNote: serverNote,
             audio: audio,
             onSelectAudio: onSelectAudio,
           ),
@@ -331,6 +377,31 @@ void main() {
     expect(picked, same(dub1));
     expect(find.byType(BottomSheet), findsNothing);
     expect(c.sheetOpen.value, isFalse);
+  });
+
+  testWidgets('server: the page\'s note sits under the rows', (tester) async {
+    const note = 'No Hindi audio for this episode right now';
+    final c = await start(tester);
+    await pumpView(tester, c, serverNote: note);
+    await openPicker(tester, 'server');
+    expect(find.text(note), findsOneWidget);
+    // Under the last server, and not something to tap.
+    expect(tester.getTopLeft(find.text(note)).dy,
+        greaterThan(tester.getBottomLeft(find.text('Dub HD-1')).dy));
+    expect(rowOf(note), findsNothing);
+    await tester.tap(find.text('Dub HD-1'));
+    await tester.pumpAndSettle();
+
+    // It belongs to the servers: no other picker shows it.
+    await openPicker(tester, 'speed');
+    expect(find.text(note), findsNothing);
+  });
+
+  testWidgets('server: no note, no line', (tester) async {
+    final c = await start(tester);
+    await pumpView(tester, c);
+    await openPicker(tester, 'server');
+    expect(find.textContaining('No Hindi audio'), findsNothing);
   });
 
   testWidgets('one server and no tracks: no Server and no Subtitles button',

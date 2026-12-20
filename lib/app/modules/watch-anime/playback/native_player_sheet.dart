@@ -307,6 +307,12 @@ class _PickerBody extends StatelessWidget {
               hostUi.onSelectServer?.call(s.server);
             },
           ),
+        // The same line the page shows under its server chips.
+        if (hostUi.serverNote != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: Text(hostUi.serverNote!, style: _kValueStyle),
+          ),
       ];
 }
 

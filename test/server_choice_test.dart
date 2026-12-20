@@ -14,6 +14,22 @@ EpisodeInfo _info({
     EpisodeInfo(
         status: true, subServers: sub, dubServers: dub, rawServers: raw);
 
+// The Hindi catalogue's servers, as the backend sends them: every one in the
+// dub list with type `iframe`, the id a bare position ("Server 5") and the
+// label that position plus the language, when the host says one.
+const _fire = 'https://as-cdn21.top/video/0123456789abcdef0123456789abcdef';
+const _abyss = 'https://abyssplayer.com/?v=K8R6OOjS7';
+const _megaSub = 'https://megaplay.buzz/stream/s-2/141568/sub';
+const _megaDub = 'https://megaplay.buzz/stream/s-2/141568/dub';
+
+Server _h(int n, [String language = '', String url = _abyss]) => Server(
+    id: 'Server $n',
+    serverId: url,
+    label: language.isEmpty ? 'Server $n' : 'Server $n $language',
+    type: 'iframe');
+
+EpisodeInfo _hindi(List<Server> servers) => _info(dub: servers);
+
 void main() {
   group('defaultServer', () {
     test('the first sub server, in the order the source gave them', () {
@@ -78,6 +94,214 @@ void main() {
 
     test('an empty episode has nothing to choose', () {
       expect(chooseServer(_info(), _s('sub', 'HD-1')), isNull);
+    });
+  });
+
+  // The Hindi catalogue. Its ids are positions, renumbered with the labels
+  // whenever a host is dropped or re-ranked, and the source lists a different
+  // set of languages per episode: a position says nothing about what plays.
+  group('chooseServer, Hindi catalogue', () {
+    test('a saved language is found again when its position moved', () {
+      // The reported bug: "Server 5 English" was saved, and on the next
+      // episode position 5 is Telugu. English is at 3.
+      final next = _hindi([
+        _h(1, '', _fire),
+        _h(2, 'Hindi'),
+        _h(3, 'English'),
+        _h(4, 'Tamil'),
+        _h(5, 'Telugu'),
+      ]);
+
+      expect(chooseServer(next, _h(5, 'English'))?.label, 'Server 3 English');
+    });
+
+    test('a position alone is never a match', () {
+      // Same id ("Server 2"), another language, and the saved language is not
+      // on this episode at all: the default, not whatever sits at 2.
+      final next = _hindi([_h(1, 'Hindi'), _h(2, 'Tamil')]);
+
+      expect(chooseServer(next, _h(2, 'English'))?.label, 'Server 1 Hindi');
+    });
+
+    test('the exact label comes first', () {
+      final next = _hindi([
+        _h(1, 'Hindi', _abyss),
+        _h(2, 'Hindi', 'https://other.example/e/abc'),
+      ]);
+
+      // Saved on abyss, and "Server 1 Hindi" is the abyss one here -- but the
+      // very label that was saved is offered, so that is the one.
+      expect(chooseServer(next, _h(2, 'Hindi', _abyss))?.label,
+          'Server 2 Hindi');
+    });
+
+    test('then the same language on the same kind of host', () {
+      final next = _hindi([
+        _h(1, 'Hindi'),
+        _h(2, 'English (Dub)', _megaDub),
+        _h(3, 'English', _abyss),
+      ]);
+
+      expect(chooseServer(next, _h(5, 'English', _abyss))?.label,
+          'Server 3 English');
+      expect(chooseServer(next, _h(4, 'English (Dub)', _megaDub))?.label,
+          'Server 2 English (Dub)');
+    });
+
+    test('then the same language on any host', () {
+      // "English (Dub)" on megaplay and "English" on abyss are one language.
+      final next = _hindi([
+        _h(1, 'Hindi'),
+        _h(2, 'Japanese (Sub)', _megaSub),
+        _h(3, 'English (Dub)', _megaDub),
+      ]);
+
+      expect(chooseServer(next, _h(5, 'English', _abyss))?.label,
+          'Server 3 English (Dub)');
+    });
+
+    test('a bare "Server N" matches only a server with no language', () {
+      // The multi-audio stream moved from 1 to 2. Position 1 is now Hindi
+      // only: not the same server.
+      final moved = _hindi([_h(1, 'Hindi'), _h(2, '', _fire)]);
+      expect(chooseServer(moved, _h(1, '', _fire))?.label, 'Server 2');
+
+      // No bare server on this episode: the default, even though its id is
+      // the saved one's.
+      final gone = _hindi([_h(1, 'Tamil'), _h(2, 'Hindi')]);
+      expect(chooseServer(gone, _h(2, '', _fire))?.label, 'Server 1 Tamil');
+    });
+
+    test('a language this episode does not have falls back to the default',
+        () {
+      final next = _hindi([_h(1, '', _fire), _h(2, 'Hindi'), _h(3, 'Tamil')]);
+
+      expect(chooseServer(next, _h(3, 'English'))?.label, 'Server 1');
+    });
+
+    test('a word the app has no language for still finds its server', () {
+      final next = _hindi([_h(1, 'Hindi'), _h(2, 'Backup')]);
+
+      expect(chooseServer(next, _h(4, 'Backup'))?.label, 'Server 2 Backup');
+    });
+
+    test('a choice stored by an older build is still read', () {
+      // What is in storage is the whole Server as JSON. An old row may carry
+      // no embed url; the label is enough.
+      final stored = Server.fromJson(
+          {'id': 'Server 5', 'label': 'Server 5 English', 'type': 'iframe'});
+      final next = _hindi([_h(1, 'Hindi'), _h(2, 'English')]);
+
+      expect(chooseServer(next, stored)?.label, 'Server 2 English');
+      // And one that went through toJson and back, as every saved row does.
+      final round = Server.fromJson(_h(5, 'English').toJson());
+      expect(chooseServer(next, round)?.label, 'Server 2 English');
+    });
+
+    test('Sub/Dub ids are still matched as ids', () {
+      // "HD-1" is the label of both; only the id tells them apart.
+      final info = _info(
+        sub: [_s('sub', 'HD-1'), _s('sub', 'HD-2')],
+        dub: [_s('dub', 'HD-1')],
+      );
+
+      expect(chooseServer(info, _s('dub', 'HD-1'))?.id, 'dub-HD-1');
+    });
+  });
+
+  group('serverLanguage', () {
+    test('the language a label names, whatever its position', () {
+      expect(serverLanguage(_h(2, 'Hindi')), 'hindi');
+      expect(serverLanguage(_h(9, 'Hindi')), 'hindi');
+      expect(serverLanguage(_h(5, 'English')), 'english');
+      expect(serverLanguage(_h(2, 'English (Dub)', _megaDub)), 'english');
+      expect(serverLanguage(_h(1, 'Japanese (Sub)', _megaSub)), 'japanese');
+    });
+
+    test('none for a bare label or a Sub/Dub one', () {
+      expect(serverLanguage(_h(1)), '');
+      expect(serverLanguage(_s('sub', 'HD-1')), '');
+      expect(serverLanguage(_s('dub', 'Vidstream-2')), '');
+    });
+  });
+
+  group('serverChipLabel', () {
+    test('a label that names its audio stands alone', () {
+      // Everything from the Hindi backend arrives in the dub list: "Dub
+      // Server 1 Japanese (Sub)" was a chip that contradicted itself.
+      expect(serverChipLabel(_h(2, 'Hindi'), 'Dub'), 'Server 2 Hindi');
+      expect(serverChipLabel(_h(1, 'Japanese (Sub)', _megaSub), 'Dub'),
+          'Server 1 Japanese (Sub)');
+      expect(serverChipLabel(_h(2, 'English (Dub)', _megaDub), 'Dub'),
+          'Server 2 English (Dub)');
+    });
+
+    test('Sub/Dub servers keep the prefix: it is their only cue', () {
+      expect(serverChipLabel(_s('sub', 'HD-1'), 'Sub'), 'Sub HD-1');
+      expect(serverChipLabel(_s('dub', 'HD-1'), 'Dub'), 'Dub HD-1');
+      expect(serverChipLabel(_s('raw', '1'), 'Raw'), 'Raw 1');
+    });
+
+    test('so does a label that says nothing about its audio', () {
+      expect(serverChipLabel(_h(1, '', _fire), 'Dub'), 'Dub Server 1');
+      expect(serverChipLabel(_h(4, 'Backup'), 'Dub'), 'Dub Server 4 Backup');
+    });
+  });
+
+  group('noHindiAudioLineFor', () {
+    final megaplayOnly = _hindi([
+      _h(1, 'Japanese (Sub)', _megaSub),
+      _h(2, 'English (Dub)', _megaDub),
+    ]);
+
+    test('every server names a language and none is Hindi', () {
+      expect(noHindiAudioLineFor(megaplayOnly, hindiCatalogue: true),
+          'No Hindi audio for this episode right now');
+      expect(noHindiAudioLine, 'No Hindi audio for this episode right now');
+      expect(noHindiAudioLine.contains('\u2014'), isFalse);
+    });
+
+    test('never on the Sub/Dub catalogue', () {
+      expect(noHindiAudioLineFor(megaplayOnly, hindiCatalogue: false), isNull);
+    });
+
+    test('not keyed on the host: a Sub/Dub episode is all megaplay', () {
+      // Its labels name no language, so nothing is known about its audio --
+      // whichever catalogue the caller says it is.
+      final subDub = _info(sub: [
+        Server(id: 'sub-HD-1', serverId: _megaSub, label: 'HD-1', type: 'sub')
+      ], dub: [
+        Server(id: 'dub-HD-1', serverId: _megaDub, label: 'HD-1', type: 'dub')
+      ]);
+
+      expect(noHindiAudioLineFor(subDub, hindiCatalogue: false), isNull);
+      expect(noHindiAudioLineFor(subDub, hindiCatalogue: true), isNull);
+    });
+
+    test('not while one server could still be Hindi', () {
+      // The bare "Server 1" is the multi-audio stream: it may well be Hindi.
+      expect(
+          noHindiAudioLineFor(
+              _hindi([_h(1, '', _fire), _h(2, 'English (Dub)', _megaDub)]),
+              hindiCatalogue: true),
+          isNull);
+      // A word the app has no language for is not known either.
+      expect(
+          noHindiAudioLineFor(_hindi([_h(1, 'Backup'), _h(2, 'English')]),
+              hindiCatalogue: true),
+          isNull);
+    });
+
+    test('not when Hindi is there, and not for an episode with no servers',
+        () {
+      expect(
+          noHindiAudioLineFor(_hindi([_h(1, 'Japanese (Sub)'), _h(2, 'Hindi')]),
+              hindiCatalogue: true),
+          isNull);
+      expect(noHindiAudioLineFor(_info(), hindiCatalogue: true), isNull);
+      expect(
+          noHindiAudioLineFor(EpisodeInfo.unavailable(), hindiCatalogue: true),
+          isNull);
     });
   });
 

@@ -154,7 +154,8 @@ class WatchActionTile extends StatelessWidget {
 }
 
 /// The server pills: one horizontal row, sub then dub then raw, each labelled
-/// `<prefix> <label>`. Selection is the caller's ([isSelected]).
+/// by [serverChipLabel]: `Sub HD-1`, and `Server 2 Hindi` for a label that
+/// names its own audio. Selection is the caller's ([isSelected]).
 class ServerPillRow extends StatelessWidget {
   const ServerPillRow({
     super.key,
@@ -175,7 +176,7 @@ class ServerPillRow extends StatelessWidget {
         padding: const EdgeInsets.only(right: 8),
         child: KiroPill(
           filled: true,
-          label: '$prefix ${server.label}',
+          label: serverChipLabel(server, prefix),
           selected: isSelected(server),
           onTap: () => onSelected(server),
         ),
@@ -191,6 +192,35 @@ class ServerPillRow extends StatelessWidget {
           for (final s in sub) _pill(s, 'Sub'),
           for (final s in dub) _pill(s, 'Dub'),
           for (final s in raw) _pill(s, 'Raw'),
+        ],
+      ),
+    );
+  }
+}
+
+/// One quiet line under the server pills: something true of this episode's
+/// servers as a whole (`No Hindi audio for this episode right now`). Starts
+/// where the first pill does, in the caption style of the hints around it.
+class ServerRowNote extends StatelessWidget {
+  const ServerRowNote({super.key, required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // A pixel down: a 14 icon on the caption's 16 line.
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(Icons.info_outline_rounded,
+                size: 14, color: KiroTokens.onSurfaceVariant),
+          ),
+          const SizedBox(width: 6),
+          Expanded(child: Text(text, style: kKiroCaption)),
         ],
       ),
     );
