@@ -413,6 +413,29 @@ class MangaDownloads extends GetxService {
     ]);
   }
 
+  /// How many chapters are saved, how many are queued or downloading, and
+  /// how many failed, counted from the index rows: no chapter objects, no
+  /// ordering. Reads [_rev] alone, so an `Obx` on it rebuilds when a
+  /// chapter changes state and not on every page of the one that is
+  /// downloading.
+  ({int saved, int active, int failed}) get chapterCounts {
+    _rev.value;
+    var saved = 0;
+    var active = 0;
+    var failed = 0;
+    for (final row in _chapters.values) {
+      switch (row['state']) {
+        case 'done':
+          saved++;
+        case 'queued' || 'downloading':
+          active++;
+        case 'failed':
+          failed++;
+      }
+    }
+    return (saved: saved, active: active, failed: failed);
+  }
+
   /// The title's stored display name, if it has anything in the index.
   String? titleOf(String slug) => _titles[slug]?['title']?.toString();
 

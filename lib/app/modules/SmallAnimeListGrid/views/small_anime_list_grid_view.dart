@@ -21,6 +21,7 @@ import 'package:suraj_anime/widget/ui/ui_tokens.dart';
 
 import '../../settings/bindings/settings_binding.dart';
 import '../../settings/views/settings_view.dart';
+import 'my_list_downloads_entry.dart';
 
 /// Fewest columns the grid has on a tablet, however narrow its pane (the
 /// poster grids' own floor).
@@ -113,6 +114,9 @@ class SmallAnimeListGridView extends StatelessWidget {
         ),
         body: Column(
           children: [
+            // The way to the Downloads page, online or not, first under the
+            // app bar: the icon in that bar alone went unseen.
+            const MyListDownloadsEntry(),
             // Above the list, not inside it: the list is a reorderable grid,
             // and a non-draggable header among draggable tiles is a drag
             // target that rejects every drop.
@@ -122,15 +126,23 @@ class SmallAnimeListGridView extends StatelessWidget {
                 final animeList = localStorageService.myAnimeList;
 
                 if (animeList.isEmpty) {
-                  return KiroEmptyState(
-                    icon: Icons.bookmark_border_rounded,
-                    title: 'Nothing saved yet',
-                    body: 'Tap My List on any title to keep it here.',
-                    actionLabel: 'Browse Home',
-                    actionIcon: Icons.home_rounded,
-                    primaryAction: true,
-                    onAction: () =>
-                        Get.find<HomeScreenController>().show(HomeTab.home),
+                  // Centred in what is seen, as the lists below end above
+                  // the bar: this area runs under the shell's bottom bar,
+                  // and on a short phone the two cards above leave the
+                  // button behind it otherwise.
+                  return Padding(
+                    padding:
+                        EdgeInsets.only(bottom: bottomNavClearance(context)),
+                    child: KiroEmptyState(
+                      icon: Icons.bookmark_border_rounded,
+                      title: 'Nothing saved yet',
+                      body: 'Tap My List on any title to keep it here.',
+                      actionLabel: 'Browse Home',
+                      actionIcon: Icons.home_rounded,
+                      primaryAction: true,
+                      onAction: () =>
+                          Get.find<HomeScreenController>().show(HomeTab.home),
+                    ),
                   );
                 }
 

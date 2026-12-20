@@ -13,6 +13,7 @@ import 'package:reorderable_grid_view/reorderable_grid_view.dart';
 import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/SmallAnimeListGrid/controllers/small_anime_list_grid_controller.dart';
+import 'package:suraj_anime/app/modules/SmallAnimeListGrid/views/my_list_downloads_entry.dart';
 import 'package:suraj_anime/app/modules/SmallAnimeListGrid/views/small_anime_list_grid_view.dart';
 import 'package:suraj_anime/app/modules/home_screen/controllers/home_screen_controller.dart';
 import 'package:suraj_anime/app/modules/home_screen/home_tabs.dart';
@@ -117,6 +118,15 @@ Future<void> _pumpInPane(
 
 List<String> _titles(int n) => [for (var i = 0; i < n; i++) 'T$i'];
 
+/// The Downloads entry's card and, under it, the profile card: the two
+/// cards above the list.
+final Finder _profileCard = find.descendant(
+    of: find.byType(ProfileSummaryCard),
+    matching: find.byType(KiroSurfaceCard));
+final Finder _downloadsCard = find.descendant(
+    of: find.byType(MyListDownloadsEntry),
+    matching: find.byType(KiroSurfaceCard));
+
 /// The columns the grid was told to have.
 int _gridColumns(WidgetTester tester) => (tester
         .widget<ReorderableGridView>(find.byType(ReorderableGridView))
@@ -194,6 +204,45 @@ void main() {
     expect(find.byTooltip('Change View'), findsOneWidget);
     expect(find.byTooltip('Downloads'), findsOneWidget);
     expect(find.byTooltip('Settings'), findsOneWidget);
+  });
+
+  testWidgets(
+      'the Downloads entry: first under the app bar, above the profile card '
+      'and the list, in both views and when the list is empty; the app bar '
+      'icon stays', (tester) async {
+    for (final mode in ViewMode.values) {
+      await _pump(tester, mode: mode, titles: ['A', 'B']);
+      final entry = find.byType(MyListDownloadsEntry);
+      expect(entry, findsOneWidget, reason: '$mode');
+      expect(find.byTooltip('Downloads'), findsOneWidget);
+      final bar = tester.getRect(find.byType(KiroPageAppBar));
+      final row = tester.getRect(entry);
+      final profile = tester.getRect(find.byType(ProfileSummaryCard));
+      expect(row.top, bar.bottom);
+      expect(row.width, 400);
+      expect(profile.top, row.bottom);
+      final list = mode == ViewMode.grid
+          ? find.byType(ReorderableGridView)
+          : find.byType(ReorderableListView);
+      expect(tester.getRect(list).top, profile.bottom);
+      // The same card as the profile's, edge for edge: 8 dp under the app
+      // bar, and the profile card 8 dp under it.
+      expect(find.byType(KiroSurfaceCard), findsNWidgets(2));
+      final above = tester.getRect(_downloadsCard);
+      final below = tester.getRect(_profileCard);
+      expect(above.top, bar.bottom + 8);
+      expect(below.left, above.left);
+      expect(below.right, above.right);
+      expect(below.top, above.bottom + 8);
+      await tester.pumpWidget(const SizedBox());
+    }
+    await _pump(tester);
+    expect(find.text('Nothing saved yet'), findsOneWidget);
+    expect(find.byType(MyListDownloadsEntry), findsOneWidget);
+    // The row ties the invitation's last two words with a no-break space.
+    expect(find.text('Save episodes to watch without\u00A0internet'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('no gradient decoration outside the avatar', (tester) async {
@@ -309,6 +358,59 @@ void main() {
     expect(grid.padding!.resolve(TextDirection.ltr).bottom,
         kBottomNavHeight + 24 + 16);
   });
+
+  // The empty list's message is centred in an area that runs under the
+  // shell's bar. With the Downloads entry above the profile card, a short
+  // phone had the "Browse Home" button behind the bar.
+  for (final (size, inset) in [
+    (const Size(360, 640), 48.0),
+    (const Size(360, 640), 24.0),
+    (const Size(360, 720), 48.0),
+    (const Size(320, 568), 48.0),
+  ]) {
+    testWidgets(
+        'inside the real shell the empty list\'s button clears the bar: '
+        '${size.width.toInt()}x${size.height.toInt()}, inset ${inset.toInt()}',
+        (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = FakeViewPadding(top: 24, bottom: inset);
+      tester.view.viewPadding = FakeViewPadding(top: 24, bottom: inset);
+      addTearDown(tester.view.reset);
+      Get.put(SmallAnimeListGridController());
+      await tester.pumpWidget(GetMaterialApp(
+        theme: darkTheme,
+        home: Scaffold(
+          extendBody: true,
+          bottomNavigationBar:
+              AppBottomNav(currentIndex: HomeTab.myList.index, onTap: (_) {}),
+          body: SmallAnimeListGridView(),
+        ),
+      ));
+      await tester.pump();
+      expect(find.text('Nothing saved yet'), findsOneWidget);
+      expect(find.byType(MyListDownloadsEntry), findsOneWidget);
+
+      final bar = tester.getRect(find.byType(AppBottomNav));
+      expect(bar.height, kBottomNavHeight + inset);
+      // The message's own area ends where the bar starts, and starts under
+      // the two cards: the Downloads entry, then the profile card.
+      final area = tester.getRect(find.byType(KiroEmptyState));
+      expect(area.bottom, bar.top);
+      expect(area.top, tester.getRect(_profileCard).bottom + 8);
+      expect(tester.getRect(_profileCard).top,
+          tester.getRect(_downloadsCard).bottom + 8);
+
+      // Where the message is taller than what is left it scrolls, and the
+      // button can be brought above the bar.
+      final button = find.widgetWithText(KiroPrimaryButton, 'Browse Home');
+      await tester.ensureVisible(button);
+      await tester.pump();
+      expect(tester.getRect(button).bottom, lessThanOrEqualTo(bar.top));
+      expect(tester.getRect(button).top, greaterThanOrEqualTo(area.top));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('scroll bottom padding clears the nav on a phone',
       (tester) async {
@@ -459,14 +561,19 @@ void main() {
     testWidgets('the profile card is at most 640 wide and centred',
         (tester) async {
       await _pumpInPane(tester, size: upright, rail: 88, titles: _titles(2));
-      var card = tester.getRect(find.byType(KiroSurfaceCard));
-      expect(card.width, 640);
-      expect(card.center.dx, 88 + 688 / 2);
+      // The Downloads entry above it is the same column.
+      for (final finder in [_profileCard, _downloadsCard]) {
+        final card = tester.getRect(finder);
+        expect(card.width, 640);
+        expect(card.center.dx, 88 + 688 / 2);
+      }
       tester.view.physicalSize = sideways;
       await tester.pump();
-      card = tester.getRect(find.byType(KiroSurfaceCard));
-      expect(card.width, 640);
-      expect(card.center.dx, 88 + (1164 - 88) / 2);
+      for (final finder in [_profileCard, _downloadsCard]) {
+        final card = tester.getRect(finder);
+        expect(card.width, 640);
+        expect(card.center.dx, 88 + (1164 - 88) / 2);
+      }
       expect(tester.takeException(), isNull);
     });
 
@@ -491,7 +598,8 @@ void main() {
         await tester.pumpWidget(at(1.3, SmallAnimeListGridView()));
         await tester.pump();
         expect(tester.takeException(), isNull, reason: '$mode');
-        expect(tester.getSize(find.byType(KiroSurfaceCard)).width, 640);
+        expect(tester.getSize(_profileCard).width, 640);
+        expect(tester.getSize(_downloadsCard).width, 640);
       }
       // Twice the size is tried on the card alone: a poster's caption and a
       // shared list row have fixed heights (poster_card.dart,
@@ -513,9 +621,11 @@ void main() {
       final first = tester.getRect(find.byType(PosterCard).first);
       expect(first.left, 16);
       expect(first.width, closeTo((390 - 32 - 16) / 3, 0.01));
-      final card = tester.getRect(find.byType(KiroSurfaceCard));
-      expect(card.left, 16);
-      expect(card.width, 390 - 32);
+      for (final finder in [_profileCard, _downloadsCard]) {
+        final card = tester.getRect(finder);
+        expect(card.left, 16);
+        expect(card.width, 390 - 32);
+      }
 
       Get.find<SmallAnimeListGridController>().currentViewMode.value =
           ViewMode.list;
@@ -536,9 +646,11 @@ void main() {
       final first = tester.getRect(find.byType(PosterCard).first);
       expect(first.left, 20);
       expect(first.width, closeTo((832 - 40 - 24) / 4, 0.01));
-      final card = tester.getRect(find.byType(KiroSurfaceCard));
-      expect(card.left, 20);
-      expect(card.width, 832 - 40);
+      for (final finder in [_profileCard, _downloadsCard]) {
+        final card = tester.getRect(finder);
+        expect(card.left, 20);
+        expect(card.width, 832 - 40);
+      }
 
       Get.find<SmallAnimeListGridController>().currentViewMode.value =
           ViewMode.list;

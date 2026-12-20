@@ -15,6 +15,7 @@ import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
 import 'package:suraj_anime/app/data/manga/manga_local.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
 import 'package:suraj_anime/app/data/manga/manga_shared.dart';
+import 'package:suraj_anime/app/modules/SmallAnimeListGrid/views/my_list_downloads_entry.dart';
 import 'package:suraj_anime/app/modules/downloads/views/downloads_view.dart';
 import 'package:suraj_anime/app/modules/manga_detail/controllers/manga_detail_controller.dart';
 import 'package:suraj_anime/app/modules/manga_detail/views/manga_detail_view.dart';
@@ -408,6 +409,28 @@ void main() {
       expect(dl.offlineDetail('frieren'), isNull);
     });
 
+    test('chapterCounts: saved, running and failed, straight off the index',
+        () async {
+      env.pagesError = (id) =>
+          id.endsWith('-3') ? const MangaApiException(0, 'offline') : null;
+      final dl = env.make();
+      expect(dl.chapterCounts, (saved: 0, active: 0, failed: 0));
+
+      // Queued and downloading both count as running.
+      dl.enqueue(_detail(), 'frieren', [_ch(1), _ch(2), _ch(3)]);
+      expect(dl.chapterCounts, (saved: 0, active: 3, failed: 0));
+      await dl.idle;
+      // Chapter 3 failed: neither saved nor running.
+      expect(dl.chapterCounts, (saved: 2, active: 0, failed: 1));
+      expect(dl.titles().single.saved, 2);
+      expect(dl.titles().single.failed, 1);
+
+      await dl.delete('frieren/chapter-1');
+      expect(dl.chapterCounts, (saved: 1, active: 0, failed: 1));
+      // The index survives a restart, and so do the counts.
+      expect(env.restart().chapterCounts, (saved: 1, active: 0, failed: 1));
+    });
+
     test('localPages is null when a saved page went missing', () async {
       final dl = env.make();
       dl.enqueue(_detail(), 'frieren', [_ch(1)]);
@@ -738,6 +761,29 @@ void main() {
       expect(find.text('Frieren'), findsOneWidget);
       expect(find.textContaining('1 chapter saved'), findsOneWidget);
       expect(find.textContaining('1 failed'), findsOneWidget);
+      await cleanUp(tester);
+    });
+
+    testWidgets('My List\'s Downloads entry counts the saved chapters, live',
+        (tester) async {
+      // The row ties its last two words with a no-break space.
+      const invitation = 'Save episodes to watch without\u00A0internet';
+      await seed(tester);
+      await tester.pumpWidget(GetMaterialApp(
+          home: Scaffold(body: MyListDownloadsEntry(onTap: () {}))));
+      await tester.pump();
+      // One saved; the failed one is not counted as saved.
+      expect(find.text('1 chapter saved'), findsOneWidget);
+      // Only the failed one is left: the Downloads page still lists it, so
+      // the row does not invite a first download.
+      await tester.runAsync(() => dl.delete('frieren/chapter-1'));
+      await tester.pump();
+      expect(find.text('1\u00A0unfinished'), findsOneWidget);
+      expect(find.text(invitation), findsNothing);
+      await tester.runAsync(() => dl.delete('frieren/chapter-2'));
+      await tester.pump();
+      expect(find.text(invitation), findsOneWidget);
+      expect(tester.takeException(), isNull);
       await cleanUp(tester);
     });
 
