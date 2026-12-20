@@ -72,6 +72,46 @@ void main() {
     });
   }
 
+  group('connecting card', () {
+    testWidgets('says what is happening and offers a way out', (tester) async {
+      final cast = CastService.to;
+      cast.connectingTo.value = 'Bedroom display';
+      await tester.pumpWidget(const GetMaterialApp(
+          home: Scaffold(
+              body: SizedBox(
+                  width: 411, height: 231, child: CastConnectingCard()))));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Getting ready to cast to Bedroom display…'),
+          findsOneWidget);
+      expect(find.byType(CastWaveIcon), findsOneWidget);
+
+      cast.session.value = CastSessionState.connecting;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Connecting to Bedroom display…'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('castConnectCancel')));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(cast.starting, isFalse);
+      expect(cast.session.value, CastSessionState.none);
+    });
+
+    testWidgets('the casting card words the TV\'s state', (tester) async {
+      expect(
+          castStateWord(CastStatus.from(const {'player': 'buffering'}),
+              loading: false),
+          'Buffering…');
+      expect(
+          castStateWord(CastStatus.from(const {'player': 'playing'}),
+              loading: true),
+          'Loading on TV…');
+      expect(
+          castStateWord(CastStatus.from(const {'player': 'paused'}),
+              loading: false),
+          'Paused');
+    });
+  });
+
   group('Home cast bar', () {
     Future<void> pumpBar(WidgetTester tester) async {
       await tester.pumpWidget(const GetMaterialApp(

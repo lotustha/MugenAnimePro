@@ -54,24 +54,28 @@ class _CastButtonState extends State<CastButton> {
     return Obx(() {
       if (!_cast.available) return const SizedBox.shrink();
       final on = _cast.connected;
-      final connecting = _cast.session.value == CastSessionState.connecting;
+      final starting = _cast.starting;
       return SizedBox(
         width: 48,
         height: 48,
         child: IconButton(
           key: const ValueKey('castButton'),
           padding: EdgeInsets.zero,
-          tooltip: on ? 'Casting to ${_cast.deviceName.value ?? 'TV'}' : 'Cast',
-          icon: Icon(
-            on
-                ? Icons.cast_connected_rounded
-                : connecting
-                    ? Icons.cast_rounded
-                    : Icons.cast_rounded,
-            color: on ? KiroTokens.primary : widget.color,
-            size: widget.size,
-            shadows: const [Shadow(color: Color(0xCC000000), blurRadius: 4)],
-          ),
+          tooltip: on
+              ? 'Casting to ${_cast.deviceName.value ?? 'TV'}'
+              : starting
+                  ? 'Connecting to ${_cast.connectingTo.value ?? 'TV'}'
+                  : 'Cast',
+          icon: starting
+              ? CastWaveIcon(size: widget.size, color: KiroTokens.primary)
+              : Icon(
+                  on ? Icons.cast_connected_rounded : Icons.cast_rounded,
+                  color: on ? KiroTokens.primary : widget.color,
+                  size: widget.size,
+                  shadows: const [
+                    Shadow(color: Color(0xCC000000), blurRadius: 4)
+                  ],
+                ),
           onPressed: () =>
               on ? openCastRemote(context) : showCastDevicePicker(context),
         ),
@@ -268,6 +272,187 @@ class _DeviceRow extends StatelessWidget {
 // ── Casting card (in the player's place) ───────────────────────────────────
 
 /// What the watch page shows where the video was, while it plays on the TV.
+/// What the TV is doing, in a word, for the casting card.
+String castStateWord(CastStatus s, {required bool loading}) {
+  if (loading || s.player == CastPlayerState.loading) return 'Loading on TV…';
+  return switch (s.player) {
+    CastPlayerState.buffering => 'Buffering…',
+    CastPlayerState.playing => 'Playing',
+    CastPlayerState.paused => 'Paused',
+    CastPlayerState.idle when s.finished => 'Finished',
+    CastPlayerState.idle when s.failed => "Couldn't play",
+    _ => 'Ready',
+  };
+}
+
+/// The cast glyph with its waves lighting up one after another: "looking
+/// for the TV". Drawn, not an icon font frame, so it scales and tints.
+class CastWaveIcon extends StatefulWidget {
+  const CastWaveIcon({super.key, this.size = 24, this.color = Colors.white});
+
+  final double size;
+  final Color color;
+
+  @override
+  State<CastWaveIcon> createState() => _CastWaveIconState();
+}
+
+class _CastWaveIconState extends State<CastWaveIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1400))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Connecting',
+      child: SizedBox.square(
+        dimension: widget.size,
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, __) =>
+              CustomPaint(painter: _CastWavePainter(_c.value, widget.color)),
+        ),
+      ),
+    );
+  }
+}
+
+class _CastWavePainter extends CustomPainter {
+  _CastWavePainter(this.t, this.color);
+
+  /// 0..1 through one sweep: the dot, then each wave, then a rest.
+  final double t;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final u = size.shortestSide / 24; // the glyph is laid out on 24 units
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2 * u
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // The screen: a rounded frame open at its bottom-left corner, where the
+    // waves come from.
+    final frame = Path()
+      ..moveTo(2 * u, 8 * u)
+      ..lineTo(2 * u, 6 * u)
+      ..quadraticBezierTo(2 * u, 4 * u, 4 * u, 4 * u)
+      ..lineTo(20 * u, 4 * u)
+      ..quadraticBezierTo(22 * u, 4 * u, 22 * u, 6 * u)
+      ..lineTo(22 * u, 18 * u)
+      ..quadraticBezierTo(22 * u, 20 * u, 20 * u, 20 * u)
+      ..lineTo(15 * u, 20 * u);
+    canvas.drawPath(frame, stroke..color = color.withValues(alpha: 0.9));
+
+    // Three steps, each lit while the sweep passes it and dim otherwise.
+    double lit(int step) {
+      final at = t * 4 - step; // 0..1 while this step is the newest
+      if (at < 0) return 0.22;
+      return (1 - (at - 0.2).clamp(0.0, 1.0) * 0.55).clamp(0.22, 1.0);
+    }
+
+    final origin = Offset(2 * u, 20 * u);
+    canvas.drawCircle(origin.translate(1 * u, -1 * u), 1.3 * u,
+        Paint()..color = color.withValues(alpha: lit(0)));
+    for (final (i, r) in [5.0, 9.0].indexed) {
+      canvas.drawArc(
+          Rect.fromCircle(center: origin, radius: r * u),
+          -math.pi / 2,
+          math.pi / 2,
+          false,
+          stroke..color = color.withValues(alpha: lit(i + 1)));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CastWavePainter old) => old.t != t || old.color != color;
+}
+
+/// Stands over the player from the moment a TV is picked until it answers:
+/// the phone's video is already paused, and this says what is happening
+/// (getting ready, then connecting), with a way out.
+class CastConnectingCard extends StatelessWidget {
+  const CastConnectingCard({super.key, this.poster = ''});
+
+  /// The anime's poster, blurred behind the status; none when empty.
+  final String poster;
+
+  @override
+  Widget build(BuildContext context) {
+    final cast = CastService.to;
+    return Obx(() {
+      final name = cast.connectingTo.value ?? cast.deviceName.value ?? 'TV';
+      final connecting = cast.session.value == CastSessionState.connecting;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          const ColoredBox(color: Colors.black),
+          if (poster.isNotEmpty)
+            ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: CachedNetworkImage(
+                  imageUrl: poster,
+                  fit: BoxFit.cover,
+                  errorWidget: (_, __, ___) => const SizedBox.shrink()),
+            ),
+          const ColoredBox(color: Color(0xCC000000)),
+          // Taps stop here: the player underneath is not to be driven while
+          // it is being handed to the TV.
+          const AbsorbPointer(child: SizedBox.expand()),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CastWaveIcon(size: 44, color: KiroTokens.primary),
+                  const SizedBox(height: 12),
+                  _Swap(
+                    child: Text(
+                      connecting
+                          ? 'Connecting to $name…'
+                          : 'Getting ready to cast to $name…',
+                      key: ValueKey(connecting),
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: KiroText.titleMd.copyWith(color: Colors.white),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'The video is paused here and carries on on the TV.',
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: KiroText.bodySm.copyWith(color: Colors.white70),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    key: const ValueKey('castConnectCancel'),
+                    onPressed: cast.cancelConnect,
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    });
+  }
+}
+
 class CastingCard extends StatelessWidget {
   const CastingCard({super.key, required this.controller});
 
@@ -376,7 +561,12 @@ class CastingCard extends StatelessWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${castClock(s.position)} / ${castClock(s.duration)}',
+                              '${castStateWord(s, loading: cast.loading.value)}'
+                              ' · ${castClock(s.position)} / '
+                              '${castClock(s.duration)}',
+                              key: const ValueKey('castCardStatus'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: KiroText.labelSm
                                   .copyWith(color: Colors.white70),
                             ),

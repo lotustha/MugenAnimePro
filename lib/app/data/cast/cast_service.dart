@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/data/cast/cast_channel.dart';
@@ -16,6 +17,7 @@ import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
     show audioLanguageCode;
 import 'package:suraj_anime/app/modules/watch-anime/playback/playback_resolver.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/stream_proxy.dart';
+import 'package:suraj_anime/app/views/views/app_notice.dart';
 
 export 'package:suraj_anime/app/data/cast/cast_rules.dart';
 
@@ -297,6 +299,16 @@ class CastService extends GetxService {
         final name = e['device']?.toString();
         if (name != null && name.isNotEmpty) deviceName.value = name;
         session.value = now;
+        // The connecting card comes down when the TV answers, either way.
+        if (now == CastSessionState.connected) {
+          _connectOver();
+        } else if (connectingTo.value != null &&
+            before == CastSessionState.connecting &&
+            (now == CastSessionState.failed || now == CastSessionState.none)) {
+          _connectOver(
+              problem: 'Could not connect to ${connectingTo.value}. Check it '
+                  'is on and on the same Wi-Fi, then try again.');
+        }
         if (now == CastSessionState.connected &&
             before != CastSessionState.connected) {
           GetStorage().write(_kCastActive, true);
@@ -380,22 +392,76 @@ class CastService extends GetxService {
 
   int _discoverers = 0;
 
+  /// The device a connection is being set up for: from the picker's tap
+  /// (the episode's cast ad included) until the TV answers. The watch page
+  /// stands a "Connecting to …" card over its player meanwhile, so a tap on
+  /// a device is never met with nothing.
+  final connectingTo = RxnString();
+
+  /// Whether a TV was picked and has not answered yet.
+  bool get starting => connectingTo.value != null && !connected;
+
+  /// A TV that never answers must not leave the card up for ever.
+  static const connectTimeout = Duration(seconds: 25);
+  Timer? _connectTimer;
+
+  /// Why the last connection did not happen, for the viewer; the watch page
+  /// shows it once and clears it.
+  final connectProblem = RxnString();
+
+  void _connectOver({String? problem}) {
+    _connectTimer?.cancel();
+    _connectTimer = null;
+    connectingTo.value = null;
+    if (problem != null) {
+      connectProblem.value = problem;
+      AppNotice.show(title: 'Cast', message: problem, icon: Icons.cast_rounded);
+    }
+  }
+
   Future<void> connect(CastDevice device) async {
     await start();
+    connectingTo.value = device.name;
+    connectProblem.value = null;
     session.value = CastSessionState.connecting;
     deviceName.value = device.name;
     _deviceId = device.id;
+    _connectTimer?.cancel();
+    _connectTimer = Timer(connectTimeout, () {
+      if (!starting) return;
+      final name = connectingTo.value ?? 'the TV';
+      if (session.value == CastSessionState.connecting) {
+        session.value = CastSessionState.failed;
+      }
+      _connectOver(
+          problem: '$name did not answer. Check it is on and on '
+              'the same Wi-Fi, then try again.');
+      unawaited(disconnect());
+    });
     await _platform.select(device.id);
   }
 
   /// The device picker's tap: the watch page's go-ahead first (its ad), then
   /// the connection.
   Future<void> connectWhenReady(CastDevice device) async {
+    connectingTo.value = device.name;
+    connectProblem.value = null;
     final host = _host;
     if (host != null && !await host.castBeforeConnect()) {
+      _connectOver();
       return;
     }
     await connect(device);
+  }
+
+  /// The viewer gave up waiting on the connecting card.
+  Future<void> cancelConnect() async {
+    final wasConnecting = session.value == CastSessionState.connecting;
+    _connectOver();
+    if (wasConnecting) {
+      session.value = CastSessionState.none;
+      await disconnect();
+    }
   }
 
   String? _deviceId;

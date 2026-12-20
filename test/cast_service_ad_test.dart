@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/data/cast/cast_channel.dart';
 import 'package:suraj_anime/app/data/cast/cast_service.dart';
@@ -39,6 +38,16 @@ class _Host implements CastHost {
   dynamic noSuchMethod(Invocation i) => null;
 }
 
+/// A host whose cast ad is still on screen until [gate] completes.
+class _GatedHost implements CastHost {
+  _GatedHost(this.gate);
+  final Future<bool> gate;
+  @override
+  Future<bool> castBeforeConnect() => gate;
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -70,6 +79,9 @@ void main() {
     await pumpEventQueue();
   });
 
+  // No connect timer may outlive its test (it would hold the run open).
+  tearDown(() => cast.cancelConnect());
+
   Future<void> session(String state) async {
     platform.bus.add({'type': 'session', 'state': state, 'device': 'TV'});
     await pumpEventQueue();
@@ -84,6 +96,80 @@ void main() {
     host.allow = true;
     await cast.connectWhenReady(tv);
     expect(platform.selected, ['tv-1']);
+  });
+
+  group('from the picker\'s tap until the TV answers', () {
+    test('a picked device is "starting", through the ad and the connect',
+        () async {
+      final gate = Completer<bool>();
+      final waiting = _GatedHost(gate.future);
+      cast.attachHost(waiting);
+      final tap = cast.connectWhenReady(tv);
+      await pumpEventQueue();
+      // The ad is still up: nothing is selected, but the page already says
+      // it is on its way to the TV.
+      expect(cast.starting, isTrue);
+      expect(cast.connectingTo.value, 'TV');
+      expect(platform.selected, isEmpty);
+      gate.complete(true);
+      await tap;
+      expect(platform.selected, ['tv-1']);
+      await session('connecting');
+      expect(cast.starting, isTrue);
+      await session('connected');
+      expect(cast.starting, isFalse);
+      expect(cast.connectingTo.value, isNull);
+      expect(cast.connectProblem.value, isNull);
+    });
+
+    test('a declined cast ad leaves nothing starting', () async {
+      host.allow = false;
+      await cast.connectWhenReady(tv);
+      expect(cast.starting, isFalse);
+      expect(cast.connectProblem.value, isNull);
+    });
+
+    test('a TV that refuses takes the card down and says why', () async {
+      await cast.connectWhenReady(tv);
+      await session('connecting');
+      await session('failed');
+      expect(cast.starting, isFalse);
+      expect(cast.connectProblem.value, contains('Could not connect to TV'));
+    });
+
+    test('a stray "no session" report before the connect changes nothing',
+        () async {
+      final gate = Completer<bool>();
+      cast.attachHost(_GatedHost(gate.future));
+      final tap = cast.connectWhenReady(tv);
+      await session('ended');
+      expect(cast.starting, isTrue);
+      gate.complete(false);
+      await tap;
+    });
+
+    test('Cancel on the card ends the attempt without a complaint', () async {
+      await cast.connectWhenReady(tv);
+      await session('connecting');
+      await cast.cancelConnect();
+      expect(cast.starting, isFalse);
+      expect(cast.session.value, CastSessionState.none);
+      await session('ended');
+      expect(cast.connectProblem.value, isNull);
+    });
+
+    testWidgets('a TV that never answers is given up on', (tester) async {
+      final p = _FakeCast();
+      final c = CastService(platform: p);
+      await c.start();
+      await c.connect(tv);
+      expect(c.starting, isTrue);
+      await tester
+          .pump(CastService.connectTimeout + const Duration(seconds: 1));
+      expect(c.starting, isFalse);
+      expect(c.connectProblem.value, contains('did not answer'));
+      expect(c.session.value, isNot(CastSessionState.connecting));
+    });
   });
 
   test('a session dropped during an ad is not the viewer stopping', () async {

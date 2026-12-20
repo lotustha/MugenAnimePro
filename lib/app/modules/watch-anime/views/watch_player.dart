@@ -303,231 +303,239 @@ class WatchPlayer extends StatelessWidget {
         key: controller.playerKey,
         width: width,
         height: height,
-        child: Obx(() {
-          // On the TV: the casting card stands where the video was.
-          if (controller.castingHere) {
-            return CastingCard(controller: controller);
-          }
-          final src = controller.currentPlayingEpisodeVideoSource.value;
-          // The native player when this episode resolved to a direct stream;
-          // the web player otherwise, and whenever native gives up.
-          final native = controller.nativePlayer.value;
+        child: Stack(fit: StackFit.expand, children: [
+          Obx(() {
+            // On the TV: the casting card stands where the video was.
+            if (controller.castingHere) {
+              return CastingCard(controller: controller);
+            }
+            final src = controller.currentPlayingEpisodeVideoSource.value;
+            // The native player when this episode resolved to a direct stream;
+            // the web player otherwise, and whenever native gives up.
+            final native = controller.nativePlayer.value;
 
-          // playerAreaFor owns the order of these tests -- in particular that
-          // a failure is shown before the source is even looked at, and that
-          // it does not take a native player off the screen. See there.
-          switch (playerAreaFor(
-            loading: controller.loadingVideo.value,
-            failed: controller.playerCrashed.value,
-            nativeOnScreen: native != null,
-            link: src?.link,
-          )) {
-            case PlayerArea.loading:
-              // The white 2 dp ring, as the native player draws it. Red here
-              // read as a thin red bar before the video on a black frame.
-              // Pure black: this is the video frame, not a page surface.
-              return const ColoredBox(
-                color: Colors.black,
-                child: Center(child: PlayerLoadingRing()),
-              );
-            case PlayerArea.failed:
-              return PlayerCrashedPanel(controller: controller);
-            case PlayerArea.empty:
-              // The empty video frame: black, with white drawn on it as the
-              // player's own controls are.
-              return const ColoredBox(
-                color: Colors.black,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.play_circle_outline,
-                          color: AppColors.text, size: 56),
-                      SizedBox(height: 8),
-                      Text('Select an episode',
-                          style: TextStyle(color: Colors.white54)),
-                    ],
+            // playerAreaFor owns the order of these tests -- in particular that
+            // a failure is shown before the source is even looked at, and that
+            // it does not take a native player off the screen. See there.
+            switch (playerAreaFor(
+              loading: controller.loadingVideo.value,
+              failed: controller.playerCrashed.value,
+              nativeOnScreen: native != null,
+              link: src?.link,
+            )) {
+              case PlayerArea.loading:
+                // The white 2 dp ring, as the native player draws it. Red here
+                // read as a thin red bar before the video on a black frame.
+                // Pure black: this is the video frame, not a page surface.
+                return const ColoredBox(
+                  color: Colors.black,
+                  child: Center(child: PlayerLoadingRing()),
+                );
+              case PlayerArea.failed:
+                return PlayerCrashedPanel(controller: controller);
+              case PlayerArea.empty:
+                // The empty video frame: black, with white drawn on it as the
+                // player's own controls are.
+                return const ColoredBox(
+                  color: Colors.black,
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.play_circle_outline,
+                            color: AppColors.text, size: 56),
+                        SizedBox(height: 8),
+                        Text('Select an episode',
+                            style: TextStyle(color: Colors.white54)),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            case PlayerArea.video:
-              break;
-          }
+                );
+              case PlayerArea.video:
+                break;
+            }
 
-          // PlayerArea.video is only returned for a non-empty link.
-          final rawLink = src!.link!;
-          final playerUrl = src.type == 'iframe'
-              ? '$rawLink${rawLink.contains('?') ? '&' : '?'}autoPlay=1&oa=1&asi=0'
-              : rawLink;
-          final wrapped = src.type == 'iframe' && needsIframeWrapper(rawLink);
-          final referer = controller.hindiReferer;
+            // PlayerArea.video is only returned for a non-empty link.
+            final rawLink = src!.link!;
+            final playerUrl = src.type == 'iframe'
+                ? '$rawLink${rawLink.contains('?') ? '&' : '?'}autoPlay=1&oa=1&asi=0'
+                : rawLink;
+            final wrapped = src.type == 'iframe' && needsIframeWrapper(rawLink);
+            final referer = controller.hindiReferer;
 
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              if (native != null)
-                // Its own Obx: the episode line and fullscreen flag change
-                // without the rest of the player stack rebuilding.
-                Obx(() => NativePlayerView(
-                      key: ObjectKey(native),
-                      player: native,
-                      // The overlay draws its own top bar (back, title,
-                      // its own buttons), so PlayerChrome stays off it.
-                      hostUi: NativePlayerHostUi(
-                        title: controller.mainAnime.title,
-                        episodeLine: formatEpisodeLine(
-                            controller.currentPlayingEpisode.value),
-                        // maybePop, not Get.back(): the party's leave
-                        // confirm -- see the note in PlayerChrome.
-                        onBack: () => Navigator.maybePop(context),
-                        fullscreen: controller.isAppFullscreen.value,
-                        onToggleFullscreen: controller.toggleAppFullscreen,
-                        onSwitchToWeb: controller.switchToWebPlayer,
-                        servers: playerServerChoices(
-                            controller.currentPlayEpisodeInfo.value),
-                        selectedServerId:
-                            controller.currentSelectedServer.value.id,
-                        onSelectServer: controller.onServerSelected,
-                        audio: controller.currentAudio,
-                        onSelectAudio: offersSubAndDub(
-                                controller.currentPlayEpisodeInfo.value)
-                            ? controller.selectAudio
-                            : null,
-                        // Read here so it follows episode, season and
-                        // filler changes.
-                        onNextEpisode: controller.nextUp == null
-                            ? null
-                            : controller.playNextEpisode,
-                        onPreviousEpisode:
-                            controller.previousPlayingEpisode.value == null
-                                ? null
-                                : controller.playPreviousEpisode,
-                        onCast: CastService.to.available
-                            ? () => showCastDevicePicker(context)
-                            : null,
-                      ),
-                      // The controls come and go with the page's chrome.
-                      controlsVisible: controller.chromeVisible,
-                      onToggleControls: controller.toggleChrome,
-                      onInteract: controller.revealChrome,
-                    ))
-              else
-                PlayerWebView(
-                  controller: controller,
-                  // The generation suffix is what makes a renderer-death
-                  // reload build a genuinely new webview rather than reusing
-                  // the dead one.
-                  webViewKey:
-                      ValueKey('$rawLink#${controller.playerGeneration.value}'),
-                  playerUrl: playerUrl,
-                  wrapped: wrapped,
-                  referer: referer,
-                ),
-              // Back and title, over the video rather than in a bar above it.
-              //
-              // The bar cost a permanent 48pt strip on a screen whose whole point
-              // is a 16:9 frame, to carry one button and a title. Over the player
-              // it costs nothing, and every streaming app puts it here — the top
-              // corners are where embedded players leave room, their own controls
-              // being centre and bottom.
-              //
-              // Suppressed while fullscreen for the same reason as the up-next
-              // card: the webview's video layer sits above the Flutter surface,
-              // so nothing drawn here would be visible.
-              // Touching the video anywhere brings the chrome back.
-              //
-              // A Listener, NOT a GestureDetector. onTap has to win the gesture
-              // arena, and the webview's platform view claims the tap first --
-              // so the first version of this never fired and the buttons, once
-              // faded, never returned. A Listener reports the raw pointer the
-              // moment hit testing reaches it, with no arena to lose.
-              //
-              // Translucent, and painted below the chrome: the embed keeps
-              // receiving the same touch for its own controls, and the buttons
-              // above stay tappable.
-              //
-              // Web only: the native player's own tap toggles the chrome, and
-              // a reveal on every pointer-down would undo each hide.
-              if (native == null)
-                Positioned.fill(
-                  child: Listener(
-                    behavior: HitTestBehavior.translucent,
-                    onPointerDown: (_) => controller.revealChrome(),
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (native != null)
+                  // Its own Obx: the episode line and fullscreen flag change
+                  // without the rest of the player stack rebuilding.
+                  Obx(() => NativePlayerView(
+                        key: ObjectKey(native),
+                        player: native,
+                        // The overlay draws its own top bar (back, title,
+                        // its own buttons), so PlayerChrome stays off it.
+                        hostUi: NativePlayerHostUi(
+                          title: controller.mainAnime.title,
+                          episodeLine: formatEpisodeLine(
+                              controller.currentPlayingEpisode.value),
+                          // maybePop, not Get.back(): the party's leave
+                          // confirm -- see the note in PlayerChrome.
+                          onBack: () => Navigator.maybePop(context),
+                          fullscreen: controller.isAppFullscreen.value,
+                          onToggleFullscreen: controller.toggleAppFullscreen,
+                          onSwitchToWeb: controller.switchToWebPlayer,
+                          servers: playerServerChoices(
+                              controller.currentPlayEpisodeInfo.value),
+                          selectedServerId:
+                              controller.currentSelectedServer.value.id,
+                          onSelectServer: controller.onServerSelected,
+                          audio: controller.currentAudio,
+                          onSelectAudio: offersSubAndDub(
+                                  controller.currentPlayEpisodeInfo.value)
+                              ? controller.selectAudio
+                              : null,
+                          // Read here so it follows episode, season and
+                          // filler changes.
+                          onNextEpisode: controller.nextUp == null
+                              ? null
+                              : controller.playNextEpisode,
+                          onPreviousEpisode:
+                              controller.previousPlayingEpisode.value == null
+                                  ? null
+                                  : controller.playPreviousEpisode,
+                          onCast: CastService.to.available
+                              ? () => showCastDevicePicker(context)
+                              : null,
+                        ),
+                        // The controls come and go with the page's chrome.
+                        controlsVisible: controller.chromeVisible,
+                        onToggleControls: controller.toggleChrome,
+                        onInteract: controller.revealChrome,
+                      ))
+                else
+                  PlayerWebView(
+                    controller: controller,
+                    // The generation suffix is what makes a renderer-death
+                    // reload build a genuinely new webview rather than reusing
+                    // the dead one.
+                    webViewKey: ValueKey(
+                        '$rawLink#${controller.playerGeneration.value}'),
+                    playerUrl: playerUrl,
+                    wrapped: wrapped,
+                    referer: referer,
                   ),
-                ),
-              // A free viewer tapped another episode and its servers are being
-              // asked for before the unlock prompt. This episode keeps playing
-              // under the veil, on whichever player has it -- they may still
-              // turn the unlock down -- but the tap has to be seen to have
-              // landed.
-              //
-              // Its own Obx for the same reason as the chrome below: the flag
-              // flips twice per tap and must not rebuild the player under it.
-              // The ring is the one the loading frame draws.
-              Positioned.fill(
-                child: Obx(
-                  () => controller.checkingEpisode.value
-                      ? const IgnorePointer(
-                          child: ColoredBox(
-                            color: Color(0x8A000000),
-                            child: Center(child: PlayerLoadingRing()),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ),
-              // Web only: the native overlay has its own top bar.
-              if (native == null && !controller.isFullscreen.value)
-                // Faded rather than removed: AnimatedOpacity keeps the buttons
-                // in the tree, so nothing below them is renumbered when they
-                // go. IgnorePointer stops an invisible button swallowing the
-                // touch meant to bring it back.
+                // Back and title, over the video rather than in a bar above it.
                 //
-                // The Positioned stays OUT here as the Stack's direct child --
-                // see the note in PlayerChrome.
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  // Its OWN Obx, deliberately.
-                  //
-                  // chromeVisible flips twice every time the buttons come and
-                  // go. Read from the player's outer Obx it rebuilt the whole
-                  // player subtree -- webview widget included -- for what is
-                  // only ever a change of opacity on two icons.
+                // The bar cost a permanent 48pt strip on a screen whose whole point
+                // is a 16:9 frame, to carry one button and a title. Over the player
+                // it costs nothing, and every streaming app puts it here — the top
+                // corners are where embedded players leave room, their own controls
+                // being centre and bottom.
+                //
+                // Suppressed while fullscreen for the same reason as the up-next
+                // card: the webview's video layer sits above the Flutter surface,
+                // so nothing drawn here would be visible.
+                // Touching the video anywhere brings the chrome back.
+                //
+                // A Listener, NOT a GestureDetector. onTap has to win the gesture
+                // arena, and the webview's platform view claims the tap first --
+                // so the first version of this never fired and the buttons, once
+                // faded, never returned. A Listener reports the raw pointer the
+                // moment hit testing reaches it, with no arena to lose.
+                //
+                // Translucent, and painted below the chrome: the embed keeps
+                // receiving the same touch for its own controls, and the buttons
+                // above stay tappable.
+                //
+                // Web only: the native player's own tap toggles the chrome, and
+                // a reveal on every pointer-down would undo each hide.
+                if (native == null)
+                  Positioned.fill(
+                    child: Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: (_) => controller.revealChrome(),
+                    ),
+                  ),
+                // A free viewer tapped another episode and its servers are being
+                // asked for before the unlock prompt. This episode keeps playing
+                // under the veil, on whichever player has it -- they may still
+                // turn the unlock down -- but the tap has to be seen to have
+                // landed.
+                //
+                // Its own Obx for the same reason as the chrome below: the flag
+                // flips twice per tap and must not rebuild the player under it.
+                // The ring is the one the loading frame draws.
+                Positioned.fill(
                   child: Obx(
-                    () => AnimatedOpacity(
-                      opacity: controller.chromeVisible.value ? 1 : 0,
-                      duration: const Duration(milliseconds: 220),
-                      child: IgnorePointer(
-                        ignoring: !controller.chromeVisible.value,
-                        child: PlayerChrome(controller: controller),
+                    () => controller.checkingEpisode.value
+                        ? const IgnorePointer(
+                            child: ColoredBox(
+                              color: Color(0x8A000000),
+                              child: Center(child: PlayerLoadingRing()),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+                // Web only: the native overlay has its own top bar.
+                if (native == null && !controller.isFullscreen.value)
+                  // Faded rather than removed: AnimatedOpacity keeps the buttons
+                  // in the tree, so nothing below them is renumbered when they
+                  // go. IgnorePointer stops an invisible button swallowing the
+                  // touch meant to bring it back.
+                  //
+                  // The Positioned stays OUT here as the Stack's direct child --
+                  // see the note in PlayerChrome.
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    // Its OWN Obx, deliberately.
+                    //
+                    // chromeVisible flips twice every time the buttons come and
+                    // go. Read from the player's outer Obx it rebuilt the whole
+                    // player subtree -- webview widget included -- for what is
+                    // only ever a change of opacity on two icons.
+                    child: Obx(
+                      () => AnimatedOpacity(
+                        opacity: controller.chromeVisible.value ? 1 : 0,
+                        duration: const Duration(milliseconds: 220),
+                        child: IgnorePointer(
+                          ignoring: !controller.chromeVisible.value,
+                          child: PlayerChrome(controller: controller),
+                        ),
                       ),
                     ),
                   ),
+                // Up after every episode that has a successor. It counts down
+                // and plays by itself when no unlock prompt or ad is due, and
+                // waits for a tap otherwise (WatchAnimeController.onEpisodeFinished).
+                //
+                // Suppressed while the web player is fullscreen: the webview's
+                // fullscreen video sits above the Flutter surface, so this card
+                // would be invisible there. The in-page button injected by
+                // syncInPageUpNext covers that case. The native player is all
+                // Flutter, so it shows this card windowed and fullscreen alike.
+                UpNextSlot(
+                  next: controller.upNextPrompt,
+                  secondsLeft: controller.upNextSecondsLeft,
+                  hidden: () =>
+                      controller.nativePlayer.value == null &&
+                      controller.isFullscreen.value,
+                  onRoute: controller.attachPlayerRoute,
+                  onPlay: () => controller.playUpNext(),
+                  onDismiss: controller.dismissUpNext,
                 ),
-              // Up after every episode that has a successor. It counts down
-              // and plays by itself when no unlock prompt or ad is due, and
-              // waits for a tap otherwise (WatchAnimeController.onEpisodeFinished).
-              //
-              // Suppressed while the web player is fullscreen: the webview's
-              // fullscreen video sits above the Flutter surface, so this card
-              // would be invisible there. The in-page button injected by
-              // syncInPageUpNext covers that case. The native player is all
-              // Flutter, so it shows this card windowed and fullscreen alike.
-              UpNextSlot(
-                next: controller.upNextPrompt,
-                secondsLeft: controller.upNextSecondsLeft,
-                hidden: () =>
-                    controller.nativePlayer.value == null &&
-                    controller.isFullscreen.value,
-                onRoute: controller.attachPlayerRoute,
-                onPlay: () => controller.playUpNext(),
-                onDismiss: controller.dismissUpNext,
-              ),
-            ],
-          );
-        }),
+              ],
+            );
+          }),
+          // A TV was picked and has not answered yet: its status stands
+          // over the (already paused) player. The player stays where it
+          // is in the tree, so a connection that fails leaves it intact.
+          Obx(() => controller.castStarting
+              ? CastConnectingCard(poster: controller.shortAnimeDetail.imageUrl)
+              : const SizedBox.shrink()),
+        ]),
       );
     });
   }
@@ -639,8 +647,8 @@ class PlayerWebView extends StatelessWidget {
           callback: (args) {
             final language = args.isNotEmpty ? args[0]?.toString() : null;
             final label = args.length > 1 ? args[1]?.toString() ?? '' : '';
-            noteViewerAudioPick(AudioPick(
-                language: audioLanguageCode(language), label: label));
+            noteViewerAudioPick(
+                AudioPick(language: audioLanguageCode(language), label: label));
           },
         );
         // Pause/play mirror for the party follow engine. Wrapped embeds

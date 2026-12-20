@@ -2921,12 +2921,39 @@ class WatchAnimeController extends GetxController
   /// may be the one on the TV (see [_castPlan]).
   bool _castAdopt = false;
 
+  /// Whether a TV was picked from this page and has not answered yet: the
+  /// player area shows the connecting card (see `PlayerSurface`).
+  bool get castStarting => _cast.starting && identical(_cast.host, this);
+
   @override
   Future<bool> castBeforeConnect() async {
+    // A device was picked: the phone stops playing at once, so the episode
+    // is not running on while the TV connects (the TV takes over from
+    // where the phone stopped).
+    final native = nativePlayer.value;
+    final nativeWasPlaying = native != null && !native.paused;
+    final webWasPlaying = native == null && !isPaused.value;
+    if (nativeWasPlaying) {
+      await native.pause();
+    } else if (webWasPlaying) {
+      await pause();
+    }
+    Future<void> carryOn() async {
+      if (isClosed) return;
+      if (nativeWasPlaying && nativePlayer.value == native) {
+        await native.play();
+      } else if (webWasPlaying && nativePlayer.value == null) {
+        await play();
+      }
+    }
+
     final key = currentPlayingEpisode.value?.episodeLink ?? '';
     if (key.isEmpty || _cast.adPaid(key)) return true;
-    // The phone's player pauses for the ad (and the TV takes over after).
-    if (!await gateCastWithAdOrVip(ads: _ads)) return false;
+    if (!await gateCastWithAdOrVip(ads: _ads)) {
+      // Not casting after all: the phone carries on as it was.
+      await carryOn();
+      return false;
+    }
     if (isClosed) return false;
     _cast.markAdPaid(key);
     return true;
