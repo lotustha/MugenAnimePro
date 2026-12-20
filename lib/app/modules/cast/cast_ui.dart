@@ -1849,8 +1849,14 @@ class _PlayingBar extends StatelessWidget {
   const _PlayingBar({super.key, required this.cast});
   final CastService cast;
 
+  // Its own Obx: the bar that hosts this one only follows the session, and
+  // the episode is not loaded yet when that connects. Without it the bar
+  // could keep saying "Connected to ..." with a dead play button while the
+  // TV played.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Obx(() => _bar(context));
+
+  Widget _bar(BuildContext context) {
     final m = cast.media.value;
     final s = cast.status.value;
     final last = cast.lastCast.value;
