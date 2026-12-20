@@ -42,6 +42,10 @@ const _kUpstream = 'u';
 /// TV's quality choice, see [keepOnlyVariant]).
 const _kVariant = 'v';
 
+/// Query parameter naming the audio rendition a master playlist should start
+/// on (see [preferAudioRendition]).
+const _kAudio = 'a';
+
 /// How long the upstream may take to connect, to answer with its headers, and
 /// to send its next piece of a body. A player that gives up sooner closes its
 /// connection, which ends the request here too.
@@ -132,6 +136,47 @@ String keepOnlyVariant(String text, int index) {
     for (var i = 0; i < lines.length; i++)
       if (!drop.contains(i)) lines[i],
   ].join('\n');
+}
+
+/// [text] with the `TYPE=AUDIO` rendition named [name] as the only one of
+/// its group, and the default (`DEFAULT=YES,AUTOSELECT=YES`). A TV's
+/// receiver picks the audio itself (by its own language setting, or the
+/// first, or the default, depending on the model) and most cannot switch:
+/// with one rendition left there is nothing to pick, so it plays the
+/// language the phone would. A group that has no rendition of that name is
+/// left as it is. Unchanged when no rendition has that name.
+String preferAudioRendition(String text, String name) {
+  final lines = text.split('\n');
+  String? attr(String line, String key) =>
+      RegExp('$key="([^"]*)"').firstMatch(line)?.group(1);
+  bool isAudio(String t) =>
+      t.startsWith('#EXT-X-MEDIA:') && t.contains('TYPE=AUDIO');
+  final groups = <String>{};
+  for (final l in lines) {
+    final t = l.trim();
+    if (isAudio(t) && attr(t, 'NAME') == name) {
+      groups.add(attr(t, 'GROUP-ID') ?? '');
+    }
+  }
+  if (groups.isEmpty) return text;
+  final out = <String>[];
+  for (final l in lines) {
+    final t = l.trim();
+    if (!isAudio(t) || !groups.contains(attr(t, 'GROUP-ID') ?? '')) {
+      out.add(l);
+      continue;
+    }
+    if (attr(t, 'NAME') != name) continue;
+    var line = t
+        .replaceAll(RegExp(r',?DEFAULT=(YES|NO)'), '')
+        .replaceAll(RegExp(r',?AUTOSELECT=(YES|NO)'), '')
+        .replaceFirst(
+            '#EXT-X-MEDIA:', '#EXT-X-MEDIA:DEFAULT=YES,AUTOSELECT=YES,');
+    line = line.replaceAll(',,', ',');
+    if (line.endsWith(',')) line = line.substring(0, line.length - 1);
+    out.add(line);
+  }
+  return out.join('\n');
 }
 
 /// The private IPv4 address of the phone's Wi-Fi (or Ethernet) among
@@ -251,7 +296,7 @@ class StreamProxy {
   /// The local URL that fetches [upstream] through this proxy. With
   /// [variant], a master playlist is served with only that video variant
   /// ([keepOnlyVariant]).
-  Uri urlFor(Uri upstream, {int? variant}) => Uri(
+  Uri urlFor(Uri upstream, {int? variant, String? audio}) => Uri(
         scheme: 'http',
         host: _host,
         port: port,
@@ -260,6 +305,7 @@ class StreamProxy {
           _kUpstream:
               base64Url.encode(utf8.encode('$upstream')).replaceAll('=', ''),
           if (variant != null) _kVariant: '$variant',
+          if (audio != null) _kAudio: audio,
         },
       );
 
@@ -349,7 +395,8 @@ class StreamProxy {
         return;
       }
       await _relay(method, upstream, answer, response,
-          variant: int.tryParse(request.uri.queryParameters[_kVariant] ?? ''));
+          variant: int.tryParse(request.uri.queryParameters[_kVariant] ?? ''),
+          audio: request.uri.queryParameters[_kAudio]);
     } catch (_) {
       // A torn-down connection mid-seek is normal; never let it crash the app.
       try {
@@ -377,7 +424,7 @@ class StreamProxy {
 
   Future<void> _relay(String method, Uri upstream, HttpClientResponse answer,
       HttpResponse response,
-      {int? variant}) async {
+      {int? variant, String? audio}) async {
     final body = StreamIterator<List<int>>(answer.timeout(_kIdleTimeout));
     try {
       // The start of the body, read to tell a playlist from media.
@@ -408,6 +455,7 @@ class StreamProxy {
           }
           var text = utf8.decode(bytes.takeBytes(), allowMalformed: true);
           if (variant != null) text = keepOnlyVariant(text, variant);
+          if (audio != null) text = preferAudioRendition(text, audio);
           rewritten = utf8.encode(
               rewritePlaylist(text, _answeredFrom(upstream, answer), urlFor));
         } catch (_) {

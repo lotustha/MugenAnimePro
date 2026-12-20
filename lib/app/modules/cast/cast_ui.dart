@@ -4,12 +4,16 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/cast/cast_service.dart';
+import 'package:suraj_anime/app/data/global_settings_provider.dart';
+import 'package:suraj_anime/app/model/small_anime_detail.dart';
+import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/native_playback_controller.dart'
     show kPlaybackSpeeds;
@@ -84,6 +88,7 @@ Future<void> showCastDevicePicker(BuildContext context) async {
   final sideways = MediaQuery.of(context).orientation == Orientation.landscape;
   await showModalBottomSheet<void>(
     context: context,
+    showDragHandle: false,
     useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
@@ -154,8 +159,10 @@ class _DevicePicker extends StatelessWidget {
                     Navigator.of(context).pop();
                     return;
                   }
-                  await cast.connect(d);
-                  if (context.mounted) Navigator.of(context).pop();
+                  // The sheet closes first: the episode's cast ad (if any)
+                  // comes before connecting, never during the session.
+                  Navigator.of(context).pop();
+                  await cast.connectWhenReady(d);
                 },
               ),
             if (cast.connected) ...[
@@ -422,17 +429,27 @@ class _RoundIcon extends StatelessWidget {
             width: size,
             height: size,
             child: Center(
-              child: icon == null
-                  ? SizedBox(
-                      width: size * 0.42,
-                      height: size * 0.42,
-                      child: const CircularProgressIndicator(
-                          strokeWidth: 2.2, color: Colors.white))
-                  : Icon(icon,
-                      color: filled
-                          ? KiroTokens.onPrimaryContainer
-                          : KiroTokens.onSurface,
-                      size: size * 0.55),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                transitionBuilder: (child, a) => ScaleTransition(
+                  scale: Tween(begin: 0.6, end: 1.0).animate(
+                      CurvedAnimation(parent: a, curve: Curves.easeOutBack)),
+                  child: FadeTransition(opacity: a, child: child),
+                ),
+                child: icon == null
+                    ? SizedBox(
+                        key: const ValueKey('busy'),
+                        width: size * 0.42,
+                        height: size * 0.42,
+                        child: const CircularProgressIndicator(
+                            strokeWidth: 2.2, color: Colors.white))
+                    : Icon(icon,
+                        key: ValueKey(icon),
+                        color: filled
+                            ? KiroTokens.onPrimaryContainer
+                            : KiroTokens.onSurface,
+                        size: size * 0.55),
+              ),
             ),
           ),
         ),
@@ -508,27 +525,54 @@ class _CastRemoteViewState extends State<CastRemoteView> {
           ),
         ),
         child: SafeArea(
-          child: Obx(() {
-            final watch = _watchOf(cast);
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(KiroTokens.pageMargin, 4,
-                  KiroTokens.pageMargin, KiroTokens.section),
-              children: [
-                _header(context),
-                const SizedBox(height: KiroTokens.gutterMd),
-                _nowPlaying(watch),
-                const SizedBox(height: KiroTokens.gutterMd),
-                _upNext(watch),
-                _transport(watch),
-                const SizedBox(height: KiroTokens.gutterMd),
-                if (watch != null) _servers(watch),
-                const SizedBox(height: KiroTokens.gutterMd),
-                _dock(context, watch),
-                const SizedBox(height: KiroTokens.gutterMd),
-                _tuning(watch),
-              ],
-            );
-          }),
+          // Fills the screen: the room left over is shared out evenly between
+          // the sections (no empty band at the bottom); a short screen
+          // scrolls instead. The LayoutBuilder sits outside the Obx: inside,
+          // its builder would read the state after Obx's build, and GetX
+          // throws when an Obx reads nothing while it builds.
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(KiroTokens.pageMargin, 0,
+                  KiroTokens.pageMargin, KiroTokens.gutterLg),
+              // As tall as the screen (never shorter than the content needs
+              // on a small one); no intrinsic sizing, which the scrolling
+              // server row cannot answer.
+              child: SizedBox(
+                height: math.max(
+                    box.maxHeight - KiroTokens.gutterLg, _kRemoteMinHeight),
+                child: Obx(() {
+                  final watch = _watchOf(cast);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _Enter(index: 0, child: _header(context)),
+                      const _Gap(),
+                      _Enter(index: 1, child: _nowPlaying(watch)),
+                      const _Gap(),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
+                        child: _upNext(watch),
+                      ),
+                      _Enter(index: 2, child: _transport(watch)),
+                      const _Gap(),
+                      if (watch != null) ...[
+                        _Enter(index: 3, child: _servers(watch)),
+                        const _Gap(),
+                      ],
+                      if (watch == null && cast.media.value != null) ...[
+                        _Enter(index: 3, child: _openEpisode(context)),
+                        const _Gap(),
+                      ],
+                      _Enter(index: 4, child: _dock(context, watch)),
+                      const _Gap(),
+                      _Enter(index: 5, child: _tuning(watch)),
+                    ],
+                  );
+                }),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -555,24 +599,7 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: live
-                              ? KiroTokens.primary
-                              : KiroTokens.onSurfaceVariant,
-                          boxShadow: live
-                              ? [
-                                  BoxShadow(
-                                      color: KiroTokens.primary
-                                          .withValues(alpha: 0.6),
-                                      blurRadius: 8)
-                                ]
-                              : null,
-                        ),
-                      ),
+                      _LiveDot(live: live),
                       const SizedBox(width: 6),
                       Text(live ? 'CASTING TO' : 'CONNECTING',
                           style: KiroText.labelSm.copyWith(
@@ -611,6 +638,35 @@ class _CastRemoteViewState extends State<CastRemoteView> {
     );
   }
 
+  /// Opened from Home: servers and episodes live on the episode page, one
+  /// tap away; it takes the cast over without reloading it.
+  Widget _openEpisode(BuildContext context) {
+    final key = cast.media.value?.episodeKey ?? '';
+    return _Glass(
+      child: Row(
+        children: [
+          const _SectionLabel(
+              icon: Icons.video_library_rounded, text: 'Servers & episodes'),
+          const Spacer(),
+          FilledButton.icon(
+            key: const ValueKey('castOpenEpisode'),
+            onPressed: () {
+              Navigator.of(context).maybePop();
+              openCastEpisode(path: key.toSiteRelativePath());
+            },
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: const Text('Open episode'),
+            style: FilledButton.styleFrom(
+              backgroundColor: KiroTokens.primaryContainer,
+              foregroundColor: KiroTokens.onPrimaryContainer,
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _nowPlaying(WatchAnimeController? watch) {
     final m = cast.media.value;
     final s = cast.status.value;
@@ -627,8 +683,8 @@ class _CastRemoteViewState extends State<CastRemoteView> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(KiroTokens.radiusMd),
                 child: SizedBox(
-                  width: 64,
-                  height: 92,
+                  width: 56,
+                  height: 80,
                   child: poster.isEmpty
                       ? const ColoredBox(color: KiroTokens.surfaceContainerHigh)
                       : CachedNetworkImage(
@@ -648,25 +704,27 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                         overflow: TextOverflow.ellipsis,
                         style: KiroText.labelMd
                             .copyWith(color: KiroTokens.primary)),
-                    const SizedBox(height: 4),
-                    Text(
-                        m == null
-                            ? 'Nothing playing yet'
-                            : (m.episodeLabel.isEmpty
-                                ? m.title
-                                : m.episodeLabel),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: KiroText.titleLg
-                            .copyWith(color: KiroTokens.onSurface)),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 2),
+                    _Swap(
+                      child: Text(
+                          m == null
+                              ? 'Nothing playing yet'
+                              : (m.episodeLabel.isEmpty
+                                  ? m.title
+                                  : m.episodeLabel),
+                          key: ValueKey(m?.episodeKey ?? ''),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: KiroText.titleMd
+                              .copyWith(color: KiroTokens.onSurface)),
+                    ),
+                    const SizedBox(height: 2),
                     _stateLine(s),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: KiroTokens.gutterSm),
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 4,
@@ -696,15 +754,18 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                     style: KiroText.labelSm
                         .copyWith(color: KiroTokens.onSurfaceVariant)),
                 const Spacer(),
-                if (skip != null)
-                  _Pill(
-                    key: const ValueKey('castSkip'),
-                    icon: Icons.fast_forward_rounded,
-                    label: skip.kind == SkipKind.intro
-                        ? 'Skip intro'
-                        : 'Skip outro',
-                    onTap: () => cast.seekTo(Duration(seconds: skip.to)),
-                  ),
+                _Swap(
+                  child: skip == null
+                      ? const SizedBox.shrink(key: ValueKey('noSkip'))
+                      : _Pill(
+                          key: const ValueKey('castSkip'),
+                          icon: Icons.fast_forward_rounded,
+                          label: skip.kind == SkipKind.intro
+                              ? 'Skip intro'
+                              : 'Skip outro',
+                          onTap: () => cast.seekTo(Duration(seconds: skip.to)),
+                        ),
+                ),
                 if (skip != null) const Spacer(),
                 Text(castClock(s.duration),
                     style: KiroText.labelSm
@@ -718,29 +779,45 @@ class _CastRemoteViewState extends State<CastRemoteView> {
   }
 
   Widget _stateLine(CastStatus s) {
-    final (
-      text,
-      color
-    ) = cast.loading.value || s.player == CastPlayerState.loading
-        ? ('Loading on TV…', KiroTokens.onSurfaceVariant)
-        : switch (s.player) {
-            CastPlayerState.buffering => (
-                'Buffering…',
-                KiroTokens.onSurfaceVariant
-              ),
-            CastPlayerState.playing => ('Playing', KiroTokens.primary),
-            CastPlayerState.paused => ('Paused', KiroTokens.onSurfaceVariant),
-            CastPlayerState.idle when s.finished => (
-                'Finished',
-                KiroTokens.onSurfaceVariant
-              ),
-            CastPlayerState.idle when s.failed => (
-                "Couldn't play",
-                KiroTokens.error
-              ),
-            _ => ('Ready', KiroTokens.onSurfaceVariant),
-          };
-    return Text(text, style: KiroText.labelMd.copyWith(color: color));
+    const v = KiroTokens.onSurfaceVariant;
+    final (text, color, icon) =
+        cast.loading.value || s.player == CastPlayerState.loading
+            ? ('Loading on TV…', v, Icons.downloading_rounded)
+            : switch (s.player) {
+                CastPlayerState.buffering => (
+                    'Buffering…',
+                    v,
+                    Icons.hourglass_top_rounded
+                  ),
+                CastPlayerState.playing => (
+                    'Playing',
+                    KiroTokens.primary,
+                    Icons.graphic_eq_rounded
+                  ),
+                CastPlayerState.paused => ('Paused', v, Icons.pause_rounded),
+                CastPlayerState.idle when s.finished => (
+                    'Finished',
+                    v,
+                    Icons.check_circle_outline_rounded
+                  ),
+                CastPlayerState.idle when s.failed => (
+                    "Couldn't play",
+                    KiroTokens.error,
+                    Icons.error_outline_rounded
+                  ),
+                _ => ('Ready', v, Icons.tv_rounded),
+              };
+    return _Swap(
+      child: Row(
+        key: ValueKey(text),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 5),
+          Text(text, style: KiroText.labelMd.copyWith(color: color)),
+        ],
+      ),
+    );
   }
 
   Widget _upNext(WatchAnimeController? watch) {
@@ -751,7 +828,7 @@ class _CastRemoteViewState extends State<CastRemoteView> {
         ? 'Next: Episode ${next.episode!.order ?? ''}'
         : 'Next: ${next.season?.title ?? 'next season'}';
     return Padding(
-      padding: const EdgeInsets.only(bottom: KiroTokens.gutterMd),
+      padding: const EdgeInsets.only(bottom: KiroTokens.gutterSm),
       child: _Glass(
         child: Row(
           children: [
@@ -763,13 +840,16 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                   style:
                       KiroText.titleMd.copyWith(color: KiroTokens.onSurface)),
             ),
-            TextButton(
-                onPressed: watch.dismissUpNext, child: const Text('Cancel')),
-            FilledButton(
+            TextButton.icon(
+                onPressed: watch.dismissUpNext,
+                icon: const Icon(Icons.close_rounded, size: 18),
+                label: const Text('Cancel')),
+            FilledButton.icon(
               onPressed: () => watch.playUpNext(next),
               style: FilledButton.styleFrom(
                   backgroundColor: KiroTokens.primaryContainer),
-              child: const Text('Play'),
+              icon: const Icon(Icons.play_arrow_rounded, size: 18),
+              label: const Text('Play'),
             ),
           ],
         ),
@@ -804,7 +884,7 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                         ? Icons.pause_rounded
                         : Icons.play_arrow_rounded,
                 label: s.playing ? 'Pause' : 'Play',
-                size: 68,
+                size: 64,
                 onTap: busy ? null : cast.togglePlay,
               ),
               _iconBtn(Icons.forward_10_rounded, 'Forward 10 seconds',
@@ -813,11 +893,11 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                   hasNext ? watch!.playNextEpisode : null),
             ],
           ),
-          const SizedBox(height: KiroTokens.gutterSm),
           Row(
             children: [
               IconButton(
                 tooltip: 'Volume down',
+                visualDensity: VisualDensity.compact,
                 onPressed: () => cast.setVolume(s.volume - 0.05),
                 icon: Icon(
                     volume <= 0.01
@@ -848,6 +928,7 @@ class _CastRemoteViewState extends State<CastRemoteView> {
               ),
               IconButton(
                 tooltip: 'Volume up',
+                visualDensity: VisualDensity.compact,
                 onPressed: () => cast.setVolume(s.volume + 0.05),
                 icon: const Icon(Icons.volume_up_rounded,
                     color: KiroTokens.onSurfaceVariant),
@@ -862,7 +943,8 @@ class _CastRemoteViewState extends State<CastRemoteView> {
   Widget _iconBtn(IconData icon, String label, VoidCallback? onTap) =>
       IconButton(
         tooltip: label,
-        iconSize: 30,
+        iconSize: 28,
+        visualDensity: VisualDensity.compact,
         onPressed: onTap,
         color: KiroTokens.onSurface,
         disabledColor: KiroTokens.onSurface.withValues(alpha: 0.25),
@@ -871,35 +953,46 @@ class _CastRemoteViewState extends State<CastRemoteView> {
 
   Widget _servers(WatchAnimeController watch) {
     final info = watch.currentPlayEpisodeInfo.value;
-    final choices = playerServerChoices(info);
-    if (choices.isEmpty) return const SizedBox.shrink();
+    final all = playerServerChoices(info);
+    if (all.isEmpty) return const SizedBox.shrink();
     final selected = watch.currentSelectedServer.value.id;
+    // The row scrolls and lists Sub before Dub: the audio being played
+    // comes first, so the server in use is always in view.
+    final kind = all
+        .firstWhereOrNull((c) => c.server.id == selected)
+        ?.label
+        .split(' ')
+        .first;
+    final choices = [
+      ...all.where((c) => c.label.split(' ').first == kind),
+      ...all.where((c) => c.label.split(' ').first != kind),
+    ];
     return _Glass(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Text('Server',
-              style: KiroText.labelMd
-                  .copyWith(color: KiroTokens.onSurfaceVariant)),
-          const SizedBox(height: KiroTokens.gutterSm),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final c in choices)
-                  Padding(
-                    padding: const EdgeInsets.only(right: KiroTokens.gutterSm),
-                    child: _ServerChip(
-                      label: c.label,
-                      selected: c.server.id == selected,
-                      castable: serverCastable(c.server),
-                      onTap: () => serverCastable(c.server)
-                          ? watch.onServerSelected(c.server)
-                          : _notice("This server can't be cast",
-                              'Pick a highlighted server.'),
+          const _SectionLabel(icon: Icons.dns_rounded, text: 'Server'),
+          const SizedBox(width: KiroTokens.gutterMd),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final c in choices)
+                    Padding(
+                      padding:
+                          const EdgeInsets.only(right: KiroTokens.gutterSm),
+                      child: _ServerChip(
+                        label: c.label,
+                        selected: c.server.id == selected,
+                        castable: serverCastable(c.server),
+                        onTap: () => serverCastable(c.server)
+                            ? watch.onServerSelected(c.server)
+                            : _notice("This server can't be cast",
+                                'Pick a highlighted server.'),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -914,6 +1007,7 @@ class _CastRemoteViewState extends State<CastRemoteView> {
     final sub = cast.subtitle.value;
     final hasAudio = (watch != null &&
             offersSubAndDub(watch.currentPlayEpisodeInfo.value)) ||
+        cast.audios.isNotEmpty ||
         s.audioTracks.length > 1;
     final q = cast.quality.value;
     return Row(
@@ -922,10 +1016,18 @@ class _CastRemoteViewState extends State<CastRemoteView> {
           child: _DockButton(
             icon: Icons.graphic_eq_rounded,
             label: 'Audio',
-            value: watch?.currentAudio?.label ??
-                (s.audioTracks.isEmpty ? 'Default' : 'Track'),
+            // The track the TV is on when the stream has several (a
+            // multi-audio Hindi stream); else the server's Sub/Dub group.
+            value: cast.audio.value != null
+                ? cast.audio.value!
+                : s.audioTracks.length > 1
+                    ? (s.audioTracks
+                            .firstWhereOrNull((t) => s.active.contains(t.id))
+                            ?.label ??
+                        'Default')
+                    : watch?.currentAudio?.label ?? 'Default',
             enabled: hasAudio,
-            onTap: () => _sheet(context, (_) => _AudioPanel(watch: watch)),
+            onTap: () => _sheet(context, (_) => _AudioSubsPanel(watch: watch)),
           ),
         ),
         const SizedBox(width: KiroTokens.gutterSm),
@@ -937,7 +1039,7 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                 ? 'Off'
                 : (subs[sub].lang.isEmpty ? 'On' : subs[sub].lang),
             enabled: subs.isNotEmpty,
-            onTap: () => _sheet(context, (_) => const _SubtitlePanel()),
+            onTap: () => _sheet(context, (_) => _AudioSubsPanel(watch: watch)),
           ),
         ),
         const SizedBox(width: KiroTokens.gutterSm),
@@ -972,71 +1074,36 @@ class _CastRemoteViewState extends State<CastRemoteView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Playback speed',
-              style: KiroText.labelMd
-                  .copyWith(color: KiroTokens.onSurfaceVariant)),
-          const SizedBox(height: KiroTokens.gutterSm),
-          Wrap(
-            spacing: KiroTokens.gutterSm,
-            runSpacing: KiroTokens.gutterSm,
+          Row(
             children: [
-              for (final r in kPlaybackSpeeds)
-                _Chip(
-                  label: r == 1.0 ? 'Normal' : '${_trim(r)}x',
-                  selected: (rate - r).abs() < 0.01,
-                  onTap: () => cast.setRate(r),
+              const _SectionLabel(icon: Icons.speed_rounded, text: 'Speed'),
+              const SizedBox(width: KiroTokens.gutterMd),
+              Expanded(
+                child: _SpeedBar(
+                  speeds: kPlaybackSpeeds,
+                  rate: rate,
+                  onPick: cast.setRate,
                 ),
+              ),
             ],
           ),
           const Divider(height: 24, color: KiroTokens.surfaceContainerHighest),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Auto-play next episode',
-                        style: KiroText.titleMd
-                            .copyWith(color: KiroTokens.onSurface)),
-                    Text('Starts the next episode on the TV when one ends',
-                        style: KiroText.bodySm
-                            .copyWith(color: KiroTokens.onSurfaceVariant)),
-                  ],
-                ),
-              ),
-              Switch(
-                key: const ValueKey('castAutoPlayNext'),
-                value: cast.autoPlayNext.value,
-                activeTrackColor: KiroTokens.primaryContainer,
-                onChanged: cast.setAutoPlayNext,
-              ),
-            ],
+          _ToggleRow(
+            key: const ValueKey('castAutoPlayNext'),
+            icon: Icons.playlist_play_rounded,
+            title: 'Auto-play next episode',
+            subtitle: 'Next one starts on the TV by itself',
+            value: cast.autoPlayNext.value,
+            onChanged: cast.setAutoPlayNext,
           ),
           if (watch != null) ...[
-            const SizedBox(height: KiroTokens.gutterMd),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Auto-skip intro & outro',
-                          style: KiroText.titleMd
-                              .copyWith(color: KiroTokens.onSurface)),
-                      Text(
-                          'Jumps past them on the TV when the episode has them',
-                          style: KiroText.bodySm
-                              .copyWith(color: KiroTokens.onSurfaceVariant)),
-                    ],
-                  ),
-                ),
-                Switch(
-                  key: const ValueKey('castAutoSkip'),
-                  value: watch.autoSkip.value,
-                  activeTrackColor: KiroTokens.primaryContainer,
-                  onChanged: (_) => watch.toggleAutoSkip(),
-                ),
-              ],
+            _ToggleRow(
+              key: const ValueKey('castAutoSkip'),
+              icon: Icons.fast_forward_rounded,
+              title: 'Auto-skip intro & outro',
+              subtitle: 'When the episode has them',
+              value: watch.autoSkip.value,
+              onChanged: (_) => watch.toggleAutoSkip(),
             ),
           ],
         ],
@@ -1052,9 +1119,6 @@ class _CastRemoteViewState extends State<CastRemoteView> {
     return watch.seasonList.length > 1 && n != null ? 'S$n E$order' : 'E$order';
   }
 
-  static String _trim(double r) =>
-      r == r.roundToDouble() ? r.toStringAsFixed(0) : '$r';
-
   void _notice(String title, String message) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(content: Text('$title. $message')),
@@ -1065,10 +1129,105 @@ class _CastRemoteViewState extends State<CastRemoteView> {
 Future<void> _sheet(BuildContext context, WidgetBuilder builder) =>
     showModalBottomSheet<void>(
       context: context,
+      showDragHandle: false,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (c) => _GlassSheet(child: builder(c)),
+      // Never under the status bar, however long the list is.
+      builder: (c) => ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.76),
+        child: _GlassSheet(child: builder(c)),
+      ),
     );
+
+/// Audio and subtitles side by side, as streaming apps lay them out: the
+/// audio choices in the left column, the subtitle choices in the right,
+/// the caption text size beneath both.
+class _AudioSubsPanel extends StatelessWidget {
+  const _AudioSubsPanel({required this.watch});
+  final WatchAnimeController? watch;
+
+  @override
+  Widget build(BuildContext context) {
+    final cast = CastService.to;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _AudioPanel(watch: watch)),
+                  Container(
+                    width: 1,
+                    margin: const EdgeInsets.symmetric(horizontal: 10),
+                    color: KiroTokens.onSurface.withValues(alpha: 0.08),
+                  ),
+                  const Expanded(child: _SubtitlePanel()),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: KiroTokens.gutterMd),
+        Obx(() {
+          final scale = cast.textScale.value;
+          final on = cast.subtitle.value != null;
+          return AnimatedOpacity(
+            duration: const Duration(milliseconds: 180),
+            opacity: on ? 1 : 0.4,
+            child: Row(
+              children: [
+                const Icon(Icons.format_size_rounded,
+                    size: 18, color: KiroTokens.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Text('Text size',
+                    style: KiroText.labelMd
+                        .copyWith(color: KiroTokens.onSurfaceVariant)),
+                const Spacer(),
+                for (final (name, label) in const [
+                  ('small', 'Small'),
+                  ('medium', 'Medium'),
+                  ('large', 'Large'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: _Chip(
+                      label: label,
+                      selected: (scale - castTextScale(name)).abs() < 0.01,
+                      onTap: () => cast.setTextScale(castTextScale(name)),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+class _ColumnHead extends StatelessWidget {
+  const _ColumnHead(this.text, this.icon);
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: 10, bottom: KiroTokens.gutterSm),
+        child: Row(
+          children: [
+            Icon(icon, color: KiroTokens.primary, size: 18),
+            const SizedBox(width: 8),
+            Text(text,
+                style: KiroText.titleMd.copyWith(color: KiroTokens.onSurface)),
+          ],
+        ),
+      );
+}
 
 class _AudioPanel extends StatelessWidget {
   const _AudioPanel({required this.watch});
@@ -1086,7 +1245,7 @@ class _AudioPanel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _SheetTitle('Audio'),
+          const _ColumnHead('Audio', Icons.graphic_eq_rounded),
           if (w != null && offersSubAndDub(w.currentPlayEpisodeInfo.value))
             for (final a in SubDubAudio.values)
               _OptionRow(
@@ -1097,7 +1256,28 @@ class _AudioPanel extends StatelessWidget {
                   Navigator.of(context).pop();
                 },
               ),
-          if (s.audioTracks.length > 1) ...[
+          if (cast.audios.isNotEmpty) ...[
+            const SizedBox(height: KiroTokens.gutterSm),
+            Text('Language',
+                style: KiroText.labelMd
+                    .copyWith(color: KiroTokens.onSurfaceVariant)),
+            for (final name in cast.audios)
+              _OptionRow(
+                label: name,
+                selected: cast.audio.value == name,
+                onTap: () {
+                  unawaited(cast.setAudio(name));
+                  Navigator.of(context).pop();
+                },
+              ),
+          ] else if (s.audioTracks.length <= 1 &&
+              !(w != null &&
+                  offersSubAndDub(w.currentPlayEpisodeInfo.value))) ...[
+            _OptionRow(
+                label: w?.currentAudio?.label ?? 'Default',
+                selected: true,
+                onTap: () {}),
+          ] else if (s.audioTracks.length > 1) ...[
             const SizedBox(height: KiroTokens.gutterSm),
             Text('Audio track',
                 style: KiroText.labelMd
@@ -1127,12 +1307,11 @@ class _SubtitlePanel extends StatelessWidget {
     return Obx(() {
       final subs = cast.media.value?.plan.subtitles ?? const [];
       final sel = cast.subtitle.value;
-      final scale = cast.textScale.value;
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _SheetTitle('Subtitles'),
+          const _ColumnHead('Subtitles', Icons.closed_caption_rounded),
           _OptionRow(
               label: 'Off',
               selected: sel == null,
@@ -1143,26 +1322,6 @@ class _SubtitlePanel extends StatelessWidget {
               selected: sel == i,
               onTap: () => cast.setSubtitle(i),
             ),
-          const SizedBox(height: KiroTokens.gutterMd),
-          Text('Text size',
-              style: KiroText.labelMd
-                  .copyWith(color: KiroTokens.onSurfaceVariant)),
-          const SizedBox(height: KiroTokens.gutterSm),
-          Wrap(
-            spacing: KiroTokens.gutterSm,
-            children: [
-              for (final (name, label) in const [
-                ('small', 'Small'),
-                ('medium', 'Medium'),
-                ('large', 'Large'),
-              ])
-                _Chip(
-                  label: label,
-                  selected: (scale - castTextScale(name)).abs() < 0.01,
-                  onTap: () => cast.setTextScale(castTextScale(name)),
-                ),
-            ],
-          ),
         ],
       );
     });
@@ -1181,7 +1340,7 @@ class _QualityPanel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _SheetTitle('Quality'),
+          const _SheetTitle('Quality', icon: Icons.high_quality_rounded),
           _OptionRow(
             label: 'Auto',
             hint: 'Adjusts to your Wi-Fi',
@@ -1227,7 +1386,8 @@ class _EpisodePanel extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _SheetTitle('Episodes'),
+            const _SheetTitle('Episodes',
+                icon: Icons.format_list_numbered_rounded),
             // Season selector, as on the watch page: picking one lists its
             // episodes here; tapping an episode casts it.
             if (seasons.length > 1) ...[
@@ -1297,109 +1457,329 @@ class _EpisodePanel extends StatelessWidget {
 
 // ── Mini controller ─────────────────────────────────────────────────────────
 
-/// Pinned above the bottom navigation while a session is live.
-class MiniCastBar extends StatelessWidget {
+class MiniCastBar extends StatefulWidget {
   const MiniCastBar({super.key});
 
   @override
+  State<MiniCastBar> createState() => _MiniCastBarState();
+}
+
+class _MiniCastBarState extends State<MiniCastBar> {
+  final cast = CastService.to;
+
+  @override
+  void initState() {
+    super.initState();
+    // Continue watching keeps moving while the TV plays with no watch page.
+    cast.offPageProgress ??= _saveProgress;
+    // After a restart: rejoin the TV, but only if casting was on, and not
+    // in the launch frames (the SDK start is not free).
+    if (CastService.mayHaveSession) {
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (mounted) unawaited(cast.resumeAfterLaunch());
+      });
+    }
+  }
+
+  static void _saveProgress(String key, Duration at, Duration of) {
+    if (of <= Duration.zero || !Get.isRegistered<GlobalSettingsProvider>()) {
+      return;
+    }
+    final g = Get.find<GlobalSettingsProvider>();
+    if (g.globalAnimeEpisode.value?.episodeLink != key) return;
+    g.globalProgressBar.value =
+        (at.inMilliseconds / of.inMilliseconds).clamp(0.0, 1.0);
+    g.saveProgressBarSoon();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!Get.isRegistered<CastService>()) return const SizedBox.shrink();
-    final cast = CastService.to;
     return Obx(() {
-      if (!cast.connected) return const SizedBox.shrink();
-      final m = cast.media.value;
-      final s = cast.status.value;
-      final dur = s.duration.inMilliseconds;
-      final p =
-          dur > 0 ? (s.position.inMilliseconds / dur).clamp(0.0, 1.0) : 0.0;
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-        child: Material(
-          color: KiroTokens.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(KiroTokens.radiusLg),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: const ValueKey('miniCastBar'),
-            onTap: () => openCastRemote(context),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 4, 6),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius:
-                            BorderRadius.circular(KiroTokens.radiusSm),
-                        child: SizedBox(
-                          width: 34,
-                          height: 48,
-                          child: (m?.poster ?? '').isEmpty
-                              ? const ColoredBox(
-                                  color: KiroTokens.surfaceContainerHighest,
-                                  child: Icon(Icons.cast_connected_rounded,
-                                      color: KiroTokens.primary, size: 18))
-                              : CachedNetworkImage(
-                                  imageUrl: m!.poster,
-                                  fit: BoxFit.cover,
-                                  errorWidget: (_, __, ___) =>
-                                      const SizedBox.shrink()),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                                m == null
-                                    ? 'Connected'
-                                    : (m.episodeLabel.isEmpty
-                                        ? m.title
-                                        : '${m.series} · ${m.episodeLabel}'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: KiroText.titleMd
-                                    .copyWith(color: KiroTokens.onSurface)),
-                            Text('Casting to ${cast.deviceName.value ?? 'TV'}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: KiroText.bodySm
-                                    .copyWith(color: KiroTokens.primary)),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: s.playing ? 'Pause' : 'Play',
-                        onPressed: m == null ? null : cast.togglePlay,
-                        icon: Icon(
-                            s.playing
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: KiroTokens.onSurface),
-                      ),
-                      IconButton(
-                        tooltip: 'Stop casting',
-                        onPressed: cast.disconnect,
-                        icon: const Icon(Icons.close_rounded,
-                            color: KiroTokens.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-                LinearProgressIndicator(
-                  value: p,
-                  minHeight: 2,
-                  backgroundColor: Colors.transparent,
-                  color: KiroTokens.primary,
-                ),
-              ],
+      final Widget bar;
+      if (cast.canResume && !cast.connected) {
+        bar = _ResumeBar(key: const ValueKey('resume'), cast: cast);
+      } else if (!cast.connected) {
+        bar = const SizedBox(key: ValueKey('none'), width: double.infinity);
+      } else {
+        bar = _PlayingBar(key: const ValueKey('playing'), cast: cast);
+      }
+      return AnimatedSize(
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.bottomCenter,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 280),
+          transitionBuilder: (child, a) => FadeTransition(
+            opacity: a,
+            child: SlideTransition(
+              position: Tween(begin: const Offset(0, 0.3), end: Offset.zero)
+                  .animate(a),
+              child: child,
             ),
           ),
+          child: bar,
         ),
       );
     });
   }
+}
+
+/// Opens the watch page of the anime last watched (the one on the TV), on
+/// [path] if given, else where it was left. There it takes the cast over, or
+/// puts the episode back on the TV.
+void openCastEpisode({String path = ''}) {
+  if (!Get.isRegistered<GlobalSettingsProvider>()) return;
+  final g = Get.find<GlobalSettingsProvider>();
+  final short = g.globalShortAnimeDetail.value;
+  final main = g.globalMainAnime.value;
+  if (short == null || main == null) return;
+  Get.toNamed(Routes.WATCH_ANIME,
+      arguments: [short, main, if (path.isNotEmpty) path]);
+}
+
+class _BarShell extends StatelessWidget {
+  const _BarShell({
+    required this.poster,
+    required this.title,
+    required this.subtitle,
+    required this.subtitleIcon,
+    required this.onTap,
+    required this.actions,
+    this.progress,
+  });
+
+  final String poster;
+  final String title;
+  final String subtitle;
+  final IconData subtitleIcon;
+  final VoidCallback onTap;
+  final List<Widget> actions;
+  final double? progress;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+      child: Material(
+        color: KiroTokens.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(KiroTokens.radiusLg),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('miniCastBar'),
+          onTap: onTap,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 4, 6),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(KiroTokens.radiusSm),
+                      child: SizedBox(
+                        width: 34,
+                        height: 48,
+                        child: poster.isEmpty
+                            ? const ColoredBox(
+                                color: KiroTokens.surfaceContainerHighest,
+                                child: Icon(Icons.cast_connected_rounded,
+                                    color: KiroTokens.primary, size: 18))
+                            : CachedNetworkImage(
+                                imageUrl: poster,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) =>
+                                    const SizedBox.shrink()),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _Swap(
+                            child: Text(title,
+                                key: ValueKey(title),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: KiroText.titleMd
+                                    .copyWith(color: KiroTokens.onSurface)),
+                          ),
+                          const SizedBox(height: 2),
+                          _Swap(
+                            child: Row(
+                              key: ValueKey(subtitle),
+                              children: [
+                                Icon(subtitleIcon,
+                                    size: 14, color: KiroTokens.primary),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(subtitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: KiroText.bodySm
+                                          .copyWith(color: KiroTokens.primary)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ...actions,
+                  ],
+                ),
+              ),
+              if (progress != null)
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: progress),
+                  duration: const Duration(milliseconds: 600),
+                  builder: (_, v, __) => LinearProgressIndicator(
+                    value: v,
+                    minHeight: 2,
+                    backgroundColor: Colors.transparent,
+                    color: KiroTokens.primary,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _stopButton(CastService cast) => IconButton(
+      tooltip: 'Stop casting',
+      onPressed: cast.disconnect,
+      icon: const Icon(Icons.close_rounded, color: KiroTokens.onSurfaceVariant),
+    );
+
+/// The TV plays (or has finished) what this phone sent it.
+class _PlayingBar extends StatelessWidget {
+  const _PlayingBar({super.key, required this.cast});
+  final CastService cast;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = cast.media.value;
+    final s = cast.status.value;
+    final last = cast.lastCast.value;
+    final dur = s.duration.inMilliseconds;
+    final p = dur > 0 ? (s.position.inMilliseconds / dur).clamp(0.0, 1.0) : 0.0;
+    final device = cast.deviceName.value ?? 'TV';
+    final upNext = cast.finishedOffPage.value &&
+            !cast.hasHost &&
+            last != null &&
+            last.nextPath.isNotEmpty
+        ? last
+        : null;
+    return _BarShell(
+      poster: m?.poster ?? '',
+      title: m == null
+          ? 'Connected to $device'
+          : (m.episodeLabel.isEmpty
+              ? m.title
+              : '${m.series} · ${m.episodeLabel}'),
+      subtitle: upNext != null
+          ? 'Finished · Up next: ${upNext.nextLabel}'
+          : 'Casting to $device',
+      subtitleIcon: upNext != null
+          ? Icons.playlist_play_rounded
+          : Icons.cast_connected_rounded,
+      progress: m == null ? null : p,
+      onTap: () => openCastRemote(context),
+      actions: [
+        if (upNext != null)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: FilledButton.icon(
+              key: const ValueKey('castUpNextPlay'),
+              onPressed: () => openCastEpisode(path: upNext.nextPath),
+              icon: const Icon(Icons.play_arrow_rounded, size: 18),
+              label: Text(upNext.nextLabel),
+              style: FilledButton.styleFrom(
+                backgroundColor: KiroTokens.primaryContainer,
+                foregroundColor: KiroTokens.onPrimaryContainer,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          )
+        else
+          IconButton(
+            tooltip: s.playing ? 'Pause' : 'Play',
+            onPressed: m == null ? null : cast.togglePlay,
+            icon: AnimatedSwitcher(
+              duration: _kQuick,
+              transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+              child: Icon(
+                  s.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  key: ValueKey(s.playing),
+                  color: KiroTokens.onSurface),
+            ),
+          ),
+        _stopButton(cast),
+      ],
+    );
+  }
+}
+
+/// After a restart while casting: the stream went through this phone and
+/// stopped with it. One tap reconnects to that TV and puts it back.
+class _ResumeBar extends StatelessWidget {
+  const _ResumeBar({super.key, required this.cast});
+  final CastService cast;
+
+  @override
+  Widget build(BuildContext context) {
+    final last = cast.lastCast.value!;
+    final dur = last.duration.inMilliseconds;
+    return _BarShell(
+      poster: last.poster,
+      title: last.episodeLabel.isEmpty
+          ? last.series
+          : '${last.series} · ${last.episodeLabel}',
+      subtitle: '${cast.deviceName.value ?? 'TV'} · '
+          '${castClock(last.position)}',
+      subtitleIcon: Icons.cast_rounded,
+      progress:
+          dur > 0 ? (last.position.inMilliseconds / dur).clamp(0.0, 1.0) : null,
+      onTap: () => _resume(last),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: FilledButton.icon(
+            key: const ValueKey('castResume'),
+            onPressed: () => _resume(last),
+            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            label: const Text('Resume'),
+            style: FilledButton.styleFrom(
+              backgroundColor: KiroTokens.primaryContainer,
+              foregroundColor: KiroTokens.onPrimaryContainer,
+              visualDensity: VisualDensity.compact,
+              // Narrow: the title and the TV's name need the room.
+              padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
+              minimumSize: const Size(0, 36),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+        ),
+        IconButton(
+          key: const ValueKey('castResumeDismiss'),
+          tooltip: 'Dismiss',
+          onPressed: cast.dismissResume,
+          icon: const Icon(Icons.close_rounded,
+              color: KiroTokens.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+
+  void _resume(LastCast last) {
+    cast.wantResume();
+    openCastEpisode(path: _pathOf(last));
+  }
+
+  static String _pathOf(LastCast c) => c.episodeKey.toSiteRelativePath();
 }
 
 // ── Pieces ──────────────────────────────────────────────────────────────────
@@ -1412,7 +1792,7 @@ class _Glass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(KiroTokens.gutterLg),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: KiroTokens.surfaceContainer.withValues(alpha: 0.78),
         borderRadius: BorderRadius.circular(20),
@@ -1468,14 +1848,21 @@ class _GlassSheet extends StatelessWidget {
 }
 
 class _SheetTitle extends StatelessWidget {
-  const _SheetTitle(this.text);
+  const _SheetTitle(this.text, {required this.icon});
   final String text;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: KiroTokens.gutterMd),
-        child: Text(text,
-            style: KiroText.titleLg.copyWith(color: KiroTokens.onSurface)),
+        child: Row(
+          children: [
+            Icon(icon, color: KiroTokens.primary, size: 22),
+            const SizedBox(width: 10),
+            Text(text,
+                style: KiroText.titleLg.copyWith(color: KiroTokens.onSurface)),
+          ],
+        ),
       );
 }
 
@@ -1553,22 +1940,18 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    return _AnimatedPill(
       color: selected
           ? KiroTokens.primaryContainer
           : KiroTokens.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(KiroTokens.radiusFull),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(KiroTokens.radiusFull),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          child: Text(label,
-              style: KiroText.labelLg.copyWith(
-                  color: selected
-                      ? KiroTokens.onPrimaryContainer
-                      : KiroTokens.onSurface)),
-        ),
+      onTap: onTap,
+      child: AnimatedDefaultTextStyle(
+        duration: _kQuick,
+        style: KiroText.labelLg.copyWith(
+            color: selected
+                ? KiroTokens.onPrimaryContainer
+                : KiroTokens.onSurface),
+        child: Text(label),
       ),
     );
   }
@@ -1594,29 +1977,26 @@ class _ServerChip extends StatelessWidget {
         : castable
             ? KiroTokens.onSurface
             : KiroTokens.onSurface.withValues(alpha: 0.35);
-    return Material(
+    return _AnimatedPill(
       color: selected
           ? KiroTokens.primaryContainer
           : KiroTokens.surfaceContainerHigh
               .withValues(alpha: castable ? 1 : 0.5),
-      borderRadius: BorderRadius.circular(KiroTokens.radiusFull),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(KiroTokens.radiusFull),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (!castable) ...[
-                Icon(Icons.desktop_access_disabled_rounded,
-                    size: 14, color: fg),
-                const SizedBox(width: 4),
-              ],
-              Text(label, style: KiroText.labelLg.copyWith(color: fg)),
-            ],
-          ),
-        ),
+      onTap: onTap,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+              castable
+                  ? (selected
+                      ? Icons.cast_connected_rounded
+                      : Icons.cast_rounded)
+                  : Icons.desktop_access_disabled_rounded,
+              size: 15,
+              color: fg),
+          const SizedBox(width: 6),
+          Text(label, style: KiroText.labelLg.copyWith(color: fg)),
+        ],
       ),
     );
   }
@@ -1650,7 +2030,7 @@ class _DockButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         onTap: enabled ? onTap : null,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
           child: Column(
             children: [
               Icon(icon, color: enabled ? KiroTokens.primary : c, size: 24),
@@ -1659,11 +2039,14 @@ class _DockButton extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: KiroText.labelMd.copyWith(color: c)),
-              Text(value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: KiroText.labelSm
-                      .copyWith(color: KiroTokens.onSurfaceVariant)),
+              _Swap(
+                child: Text(value,
+                    key: ValueKey(value),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: KiroText.labelSm
+                        .copyWith(color: KiroTokens.onSurfaceVariant)),
+              ),
             ],
           ),
         ),
@@ -1706,4 +2089,346 @@ class _Pill extends StatelessWidget {
       ),
     );
   }
+}
+
+// ── Small animated building blocks ──────────────────────────────────────────
+
+const _kQuick = Duration(milliseconds: 200);
+
+/// Cross-fades (with a small rise) whatever it holds when its key changes.
+class _Swap extends StatelessWidget {
+  const _Swap({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 240),
+        layoutBuilder: (current, previous) => Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [...previous, if (current != null) current],
+        ),
+        transitionBuilder: (child, a) => FadeTransition(
+          opacity: a,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.25), end: Offset.zero)
+                .animate(CurvedAnimation(parent: a, curve: Curves.easeOut)),
+            child: child,
+          ),
+        ),
+        child: child,
+      );
+}
+
+/// Fades and lifts a remote section in on open, one after another.
+class _Enter extends StatelessWidget {
+  const _Enter({required this.index, required this.child});
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: Duration(milliseconds: 320 + index * 70),
+        curve: Interval(index * 0.12 / (1 + index * 0.12), 1,
+            curve: Curves.easeOutCubic),
+        child: child,
+        builder: (_, t, child) => Opacity(
+          opacity: t,
+          child: Transform.translate(
+              offset: Offset(0, (1 - t) * 18), child: child),
+        ),
+      );
+}
+
+/// The casting dot in the header: breathes while the TV is connected.
+class _LiveDot extends StatefulWidget {
+  const _LiveDot({required this.live});
+  final bool live;
+
+  @override
+  State<_LiveDot> createState() => _LiveDotState();
+}
+
+class _LiveDotState extends State<_LiveDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1100));
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_LiveDot old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  void _sync() {
+    if (widget.live && !_c.isAnimating) {
+      _c.repeat(reverse: true);
+    } else if (!widget.live) {
+      _c
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) => Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color:
+                widget.live ? KiroTokens.primary : KiroTokens.onSurfaceVariant,
+            boxShadow: widget.live
+                ? [
+                    BoxShadow(
+                        color: KiroTokens.primary
+                            .withValues(alpha: 0.25 + 0.5 * _c.value),
+                        blurRadius: 4 + 8 * _c.value,
+                        spreadRadius: 1.5 * _c.value)
+                  ]
+                : null,
+          ),
+        ),
+      );
+}
+
+/// Rounded pill whose colour eases between states.
+class _AnimatedPill extends StatelessWidget {
+  const _AnimatedPill(
+      {required this.color, required this.onTap, required this.child});
+  final Color color;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(KiroTokens.radiusFull);
+    return AnimatedContainer(
+      duration: _kQuick,
+      curve: Curves.easeOut,
+      decoration: BoxDecoration(color: color, borderRadius: r),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: r,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: KiroTokens.primary),
+          const SizedBox(width: 6),
+          Text(text,
+              style: KiroText.labelMd
+                  .copyWith(color: KiroTokens.onSurfaceVariant)),
+        ],
+      );
+}
+
+class _ToggleRow extends StatelessWidget {
+  const _ToggleRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(KiroTokens.radiusMd),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            AnimatedContainer(
+              duration: _kQuick,
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: value
+                    ? KiroTokens.primary.withValues(alpha: 0.16)
+                    : KiroTokens.surfaceContainerHigh,
+              ),
+              child: Icon(icon,
+                  size: 20,
+                  color:
+                      value ? KiroTokens.primary : KiroTokens.onSurfaceVariant),
+            ),
+            const SizedBox(width: KiroTokens.gutterMd),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: KiroText.labelLg
+                          .copyWith(color: KiroTokens.onSurface)),
+                  Text(subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: KiroText.labelSm
+                          .copyWith(color: KiroTokens.onSurfaceVariant)),
+                ],
+              ),
+            ),
+            Transform.scale(
+              scale: 0.8,
+              child: Switch(
+                value: value,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                activeTrackColor: KiroTokens.primaryContainer,
+                onChanged: onChanged,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One-line speed picker: a track with a highlight that slides to the
+/// chosen speed.
+class _SpeedBar extends StatelessWidget {
+  const _SpeedBar(
+      {required this.speeds, required this.rate, required this.onPick});
+  final List<double> speeds;
+  final double rate;
+  final ValueChanged<double> onPick;
+
+  static String _label(double r) => r == r.roundToDouble()
+      ? '${r.toStringAsFixed(0)}x'
+      : '$r'.replaceFirst('0.', '.');
+
+  @override
+  Widget build(BuildContext context) {
+    // The nearest listed speed: receivers round the rate they report.
+    var picked = -1;
+    for (var i = 0; i < speeds.length; i++) {
+      if ((speeds[i] - rate).abs() < 0.06 &&
+          (picked < 0 ||
+              (speeds[i] - rate).abs() < (speeds[picked] - rate).abs())) {
+        picked = i;
+      }
+    }
+    final known = picked >= 0;
+    if (!known) picked = speeds.indexOf(1.0);
+    final n = speeds.length;
+    return Container(
+      key: const ValueKey('castSpeed'),
+      height: 36,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: KiroTokens.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(KiroTokens.radiusFull),
+      ),
+      child: Stack(
+        children: [
+          AnimatedAlign(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment(n == 1 ? 0 : -1 + 2 * picked / (n - 1), 0),
+            child: FractionallySizedBox(
+              widthFactor: 1 / n,
+              heightFactor: 1,
+              child: AnimatedOpacity(
+                duration: _kQuick,
+                opacity: known ? 1 : 0,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: KiroTokens.primaryContainer,
+                    borderRadius: BorderRadius.circular(KiroTokens.radiusFull),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              for (var i = 0; i < n; i++)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: known && i == picked,
+                    label: '${speeds[i]} times speed',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onPick(speeds[i]),
+                      child: Center(
+                        child: AnimatedDefaultTextStyle(
+                          duration: _kQuick,
+                          style: KiroText.labelMd.copyWith(
+                            color: known && i == picked
+                                ? KiroTokens.onPrimaryContainer
+                                : KiroTokens.onSurfaceVariant,
+                            fontWeight: known && i == picked
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                          child: Text(_label(speeds[i])),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The height the remote's sections need at their tightest; a screen shorter
+/// than this scrolls.
+const double _kRemoteMinHeight = 800;
+
+/// Space between remote sections: an even share of the height the screen
+/// has left over, so the sections spread over the whole screen.
+class _Gap extends StatelessWidget {
+  const _Gap();
+
+  @override
+  Widget build(BuildContext context) => const Expanded(child: SizedBox());
 }

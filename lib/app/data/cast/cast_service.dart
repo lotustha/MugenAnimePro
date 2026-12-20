@@ -11,6 +11,9 @@ import 'package:suraj_anime/app/data/offline/anikoto_download.dart'
     show variantLabel;
 import 'package:suraj_anime/app/data/offline/hls_playlists.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
+    show audioLanguageCode;
 import 'package:suraj_anime/app/modules/watch-anime/playback/playback_resolver.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/stream_proxy.dart';
 
@@ -30,6 +33,11 @@ class CastMedia {
   /// what the TV plays is the episode on screen.
   final String episodeKey;
 
+  /// The episode after it as a watch-page target, and its label, for the
+  /// Home bar's "Up next" when the TV finishes with no watch page open.
+  final String nextPath;
+  final String nextLabel;
+
   const CastMedia({
     required this.plan,
     required this.title,
@@ -39,12 +47,18 @@ class CastMedia {
     required this.episodeKey,
     this.intro,
     this.outro,
+    this.nextPath = '',
+    this.nextLabel = '',
   });
 }
 
 /// The watch page, while one is open: the remote's episode and server
 /// controls go through it, and it hears when the TV finishes an episode.
 abstract class CastHost {
+  /// Before a TV is connected from this page: true to go ahead (the
+  /// episode's cast ad is watched here, while nothing is connected).
+  Future<bool> castBeforeConnect();
+
   /// A session just connected: put the episode on screen onto the TV.
   void castSessionStarted();
 
@@ -98,6 +112,11 @@ class CastService extends GetxService {
   /// The stream's video variants (labels in master order); empty when the
   /// stream has one, or is not known yet. [quality] indexes it; null = Auto.
   final qualities = <String>[].obs;
+
+  /// The stream's own audio renditions (a multi-audio master), by name, and
+  /// the one the TV was told to start on. Empty for one-audio streams.
+  final audios = <String>[].obs;
+  final audio = RxnString();
   final quality = RxnInt();
 
   /// Index into the media's subtitles; null = off.
@@ -116,6 +135,103 @@ class CastService extends GetxService {
 
   final textScale = 1.1.obs;
 
+  // ── Outside the watch page ────────────────────────────────────────────────
+
+  static const _kLastCast = 'castLast';
+  static const _kCastActive = 'castActive';
+  static const _kCastDevice = 'castDevice';
+  static const _kCastPaid = 'castPaid';
+
+  /// What was last put on the TV (restored at start): the Home bar's
+  /// "Resume on TV" after a restart, and its "Up next".
+  final lastCast =
+      Rxn<LastCast>(LastCast.tryFrom(GetStorage().read<Map>(_kLastCast)));
+
+  /// The TV finished an episode while no watch page was open.
+  final finishedOffPage = false.obs;
+
+  /// The Home bar's offer after a restart: the session came back, but not
+  /// the stream (it ran through this phone, which restarted).
+  bool get canResume =>
+      resumeOffer.value &&
+      media.value == null &&
+      (lastCast.value?.freshAt(DateTime.now()) ?? false);
+
+  /// The app was closed while it was casting: the last cast is offered
+  /// back on Home, once. The TV's session does not come back by itself
+  /// (the stream went through this phone and stopped with it), so the
+  /// offer does not wait for one: taking it reconnects to that TV.
+  final resumeOffer = false.obs;
+  bool _resumeWanted = false;
+
+  void dismissResume() => resumeOffer.value = false;
+
+  /// The viewer took the offer: the watch page that opens next reconnects
+  /// to the TV the last cast was on, and casts from where it stopped.
+  void wantResume() {
+    resumeOffer.value = false;
+    _resumeWanted = true;
+  }
+
+  Future<void> _reconnectRemembered() async {
+    if (!await start()) return;
+    final name = GetStorage().read<String>(_kCastDevice);
+    if (name == null || name.isEmpty) return;
+    for (var i = 0; i < 24 && !connected; i++) {
+      final d = devices.firstWhereOrNull((d) => d.name == name);
+      if (d != null) {
+        await connectWhenReady(d);
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+  }
+
+  /// Whether a session may still be live from before a restart: the SDK is
+  /// started at launch only then, never otherwise.
+  static bool get mayHaveSession =>
+      GetStorage().read<bool>(_kCastActive) ?? false;
+
+  /// The cast ad of [episodeKey] was watched within [kCastMemory].
+  bool adPaid(String episodeKey) => freshCastPaid(
+          GetStorage().read<Map>(_kCastPaid) ?? const {}, DateTime.now())
+      .containsKey(episodeKey);
+
+  void markAdPaid(String episodeKey) {
+    final now = DateTime.now();
+    final paid =
+        freshCastPaid(GetStorage().read<Map>(_kCastPaid) ?? const {}, now);
+    paid[episodeKey] = now.millisecondsSinceEpoch;
+    GetStorage().write(_kCastPaid, paid);
+  }
+
+  /// The TV is playing [episodeKey] through this phone now: a watch page
+  /// opening on it takes the cast over instead of loading it again.
+  bool isOnTv(String episodeKey) =>
+      connected &&
+      media.value?.episodeKey == episodeKey &&
+      _loadedUrl.isNotEmpty &&
+      status.value.contentId == _loadedUrl &&
+      status.value.player != CastPlayerState.idle;
+
+  /// Progress of the episode on the TV while no watch page is open: the
+  /// Continue watching bar keeps moving. Wired by the app (it owns the
+  /// history); null in tests.
+  void Function(String episodeKey, Duration position, Duration duration)?
+      offPageProgress;
+
+  DateTime _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _remember(LastCast c, {bool now = false}) {
+    lastCast.value = c;
+    final t = DateTime.now();
+    if (!now && t.difference(_lastSaved) < const Duration(seconds: 10)) {
+      return;
+    }
+    _lastSaved = t;
+    GetStorage().write(_kLastCast, c.toJson());
+  }
+
   CastHost? _host;
   StreamProxy? _mediaProxy;
   StreamProxy? _subsProxy;
@@ -125,7 +241,14 @@ class CastService extends GetxService {
   bool get connected => session.value == CastSessionState.connected;
   bool get available => devices.isNotEmpty || connected;
 
-  void attachHost(CastHost host) => _host = host;
+  void attachHost(CastHost host) {
+    _host = host;
+    if (_resumeWanted) {
+      _resumeWanted = false;
+      unawaited(_reconnectRemembered());
+    }
+  }
+
   void detachHost(CastHost host) {
     if (identical(_host, host)) _host = null;
   }
@@ -143,7 +266,22 @@ class CastService extends GetxService {
     _sub = _platform.events.listen(_onEvent, onError: (_) {});
     final ok = await _platform.init();
     if (ok) unawaited(_platform.refresh());
+    if (!ok) GetStorage().write(_kCastActive, false);
     return ok;
+  }
+
+  /// At launch, only when casting was on when the app last ran: starts the
+  /// SDK, which rejoins a session the TV still holds. If none comes back
+  /// soon, casting is taken to be over.
+  Future<void> resumeAfterLaunch() async {
+    if (!mayHaveSession) return;
+    // Offered once: the next launch does not ask again.
+    GetStorage().write(_kCastActive, false);
+    if (!(lastCast.value?.freshAt(DateTime.now()) ?? false)) return;
+    final name = GetStorage().read<String>(_kCastDevice);
+    if (name == null || name.isEmpty) return;
+    deviceName.value ??= name;
+    resumeOffer.value = true;
   }
 
   void _onEvent(Map e) {
@@ -161,7 +299,14 @@ class CastService extends GetxService {
         session.value = now;
         if (now == CastSessionState.connected &&
             before != CastSessionState.connected) {
+          GetStorage().write(_kCastActive, true);
+          GetStorage().write(_kCastDevice, deviceName.value ?? '');
+          resumeOffer.value = false;
           _host?.castSessionStarted();
+        }
+        if (now == CastSessionState.none || now == CastSessionState.failed) {
+          GetStorage().write(_kCastActive, false);
+          finishedOffPage.value = false;
         }
         if ((now == CastSessionState.none || now == CastSessionState.failed) &&
             (before == CastSessionState.connected ||
@@ -169,7 +314,13 @@ class CastService extends GetxService {
                 before == CastSessionState.suspended)) {
           final at = status.value.position;
           unawaited(_reset());
-          _host?.castSessionEnded(at);
+          if (_inAd) {
+            // Not the viewer: see duringAd. Reconnected after the ad.
+            _droppedInAd = true;
+            GetStorage().write(_kCastActive, true);
+          } else {
+            _host?.castSessionEnded(at);
+          }
         }
       case 'status':
         _onStatus(CastStatus.from(e));
@@ -180,16 +331,31 @@ class CastService extends GetxService {
     status.value = s;
     final mine = s.contentId.isNotEmpty && s.contentId == _loadedUrl;
     if (!mine) return;
+    _pickStartAudio(s);
     if (s.player != CastPlayerState.idle &&
         s.player != CastPlayerState.unknown) {
       loading.value = false;
     }
     if (s.playing || s.player == CastPlayerState.paused) {
-      _host?.castProgress(s.position, s.duration);
+      final host = _host;
+      if (host != null) {
+        host.castProgress(s.position, s.duration);
+      } else if (media.value case final m?) {
+        offPageProgress?.call(m.episodeKey, s.position, s.duration);
+      }
+      if (lastCast.value case final c?
+          when c.episodeKey == media.value?.episodeKey) {
+        _remember(c.at(s.position, s.duration, DateTime.now()));
+      }
     }
     if (s.finished && !_finishedReported) {
       _finishedReported = true;
-      _host?.castEpisodeFinished();
+      final host = _host;
+      if (host != null) {
+        host.castEpisodeFinished();
+      } else {
+        finishedOffPage.value = true;
+      }
     }
     if (s.failed && loading.value) {
       loading.value = false;
@@ -218,7 +384,43 @@ class CastService extends GetxService {
     await start();
     session.value = CastSessionState.connecting;
     deviceName.value = device.name;
+    _deviceId = device.id;
     await _platform.select(device.id);
+  }
+
+  /// The device picker's tap: the watch page's go-ahead first (its ad), then
+  /// the connection.
+  Future<void> connectWhenReady(CastDevice device) async {
+    final host = _host;
+    if (host != null && !await host.castBeforeConnect()) {
+      return;
+    }
+    await connect(device);
+  }
+
+  String? _deviceId;
+  bool _inAd = false;
+  bool _droppedInAd = false;
+
+  /// Runs [ad] (an ad on the phone while the TV is connected). Some phones
+  /// hand media output back to the phone when its audio starts, and the
+  /// Cast SDK then ends the session: that is not the viewer stopping, so the
+  /// phone does not take over, and the same TV is reconnected afterwards
+  /// (the watch page then puts the episode back where it was).
+  Future<T> duringAd<T>(Future<T> Function() ad) async {
+    _inAd = true;
+    _droppedInAd = false;
+    try {
+      return await ad();
+    } finally {
+      _inAd = false;
+      if (_droppedInAd) {
+        _droppedInAd = false;
+        final d = devices.firstWhereOrNull((d) => d.id == _deviceId) ??
+            devices.firstWhereOrNull((d) => d.name == deviceName.value);
+        if (d != null) unawaited(connect(d));
+      }
+    }
   }
 
   /// Stops casting; the TV leaves the app.
@@ -234,7 +436,8 @@ class CastService extends GetxService {
       {Duration startAt = Duration.zero,
       String? subtitlePref,
       double rate = 1.0,
-      int? variant}) async {
+      int? variant,
+      String? audioName}) async {
     if (!connected) throw const CastLoadError('Not connected to a TV.');
     final lan = await findLanAddress();
     if (lan == null) {
@@ -245,6 +448,8 @@ class CastService extends GetxService {
     if (!sameMedia) {
       await _closeProxies();
       qualities.clear();
+      audios.clear();
+      audio.value = null;
       quality.value = null;
       subtitle.value = castSubtitleIndex(m.plan.subtitles, subtitlePref);
     }
@@ -258,7 +463,13 @@ class CastService extends GetxService {
           "Couldn't start casting on this network. Check the Wi-Fi.");
     }
     final upstream = Uri.parse(m.plan.url);
-    final url = _mediaProxy!.urlFor(upstream, variant: variant).toString();
+    // The master first: its qualities, and which audio the TV must start on
+    // (the receiver plays the master's default rendition and cannot switch).
+    if (!sameMedia) await _readMaster(upstream);
+    if (audioName != null) audio.value = audioName;
+    final url = _mediaProxy!
+        .urlFor(upstream, variant: variant, audio: audio.value)
+        .toString();
     final subs = [
       for (final t in m.plan.subtitles)
         {
@@ -270,6 +481,22 @@ class CastService extends GetxService {
     media.value = m;
     loading.value = true;
     _finishedReported = false;
+    finishedOffPage.value = false;
+    _remember(
+        LastCast(
+          episodeKey: m.episodeKey,
+          series: m.series,
+          episodeLabel: m.episodeLabel,
+          poster: m.poster,
+          position: startAt,
+          duration: lastCast.value?.episodeKey == m.episodeKey
+              ? lastCast.value!.duration
+              : Duration.zero,
+          savedAt: DateTime.now(),
+          nextPath: m.nextPath,
+          nextLabel: m.nextLabel,
+        ),
+        now: true);
     _loadedUrl = url;
     final sub = subtitle.value;
     try {
@@ -284,6 +511,7 @@ class CastService extends GetxService {
         'rate': rate,
         'subtitles': subs,
         'activeSubtitle': sub == null ? 0 : sub + 1,
+        'textScale': textScale.value,
       });
     } catch (e) {
       loading.value = false;
@@ -291,25 +519,56 @@ class CastService extends GetxService {
           "The TV couldn't play this server. Try another server.");
     }
     unawaited(_platform.setTextScale(textScale.value).catchError((_) {}));
-    if (!sameMedia) unawaited(_readQualities(upstream));
   }
 
-  Future<void> _readQualities(Uri upstream) async {
+  /// Another of the stream's audio renditions: the TV reloads the episode at
+  /// the current position with that one as the default. A pick by hand is the
+  /// viewer's for the session, as in the phone's player.
+  Future<void> setAudio(String name) async {
+    final m = media.value;
+    if (m == null || audio.value == name) return;
+    noteViewerAudioPick(AudioPick(language: _audioLang[name], label: name));
+    await load(m,
+        startAt: status.value.position,
+        rate: status.value.rate,
+        variant: quality.value,
+        audioName: name);
+  }
+
+  final _audioLang = <String, String?>{};
+
+  Future<void> _readMaster(Uri upstream) async {
     final proxy = _mediaProxy;
     if (proxy == null) return;
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final req = await client.getUrl(proxy.urlFor(upstream));
-      final res = await req.close().timeout(const Duration(seconds: 12));
+      final res = await req.close().timeout(const Duration(seconds: 6));
       final text = await res
           .transform(utf8.decoder)
           .join()
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 6));
       final master = HlsMaster.parse(text, upstream);
       if (!identical(proxy, _mediaProxy)) return;
       qualities.assignAll(master.variants.length > 1
           ? master.variants.map(variantLabel).toList()
           : const []);
+      _audioLang
+        ..clear()
+        ..addEntries(master.audios
+            .map((a) => MapEntry(a.name, audioLanguageCode(a.lang))));
+      audios.assignAll(master.audios.length > 1
+          ? master.audios.map((a) => a.name)
+          : const []);
+      final start = pickStartAudio(
+        [
+          for (final a in master.audios)
+            AudioChoice(
+                id: a.name, label: a.name, language: audioLanguageCode(a.lang)),
+        ],
+        sessionPick: sessionAudioPick,
+      );
+      audio.value = audios.isEmpty ? null : (start?.id ?? audios.first);
     } catch (e) {
       debugPrint('Cast: no quality list ($e)');
     } finally {
@@ -374,8 +633,41 @@ class CastService extends GetxService {
     await _applyTracks();
   }
 
-  /// One of the stream's own audio tracks (as the TV lists them).
-  Future<void> setAudioTrack(int trackId) => _applyTracks(audio: trackId);
+  /// One of the stream's own audio tracks (as the TV lists them). A pick by
+  /// hand is the viewer's for the session, as in the phone's player.
+  Future<void> setAudioTrack(int trackId) {
+    final t = status.value.audioTracks.firstWhereOrNull((t) => t.id == trackId);
+    if (t != null) {
+      noteViewerAudioPick(
+          AudioPick(language: audioLanguageCode(t.lang), label: t.label));
+    }
+    return _applyTracks(audio: trackId);
+  }
+
+  /// The stream the audio start was decided for (once per load).
+  String? _audioPickedFor;
+
+  /// The TV starts on the stream's default audio (often Japanese on a
+  /// multi-audio Hindi stream); the phone's player asks for Hindi, or the
+  /// viewer's own pick, first. Do the same once the TV lists the tracks.
+  void _pickStartAudio(CastStatus s) {
+    final tracks = s.audioTracks;
+    if (_audioPickedFor == _loadedUrl || tracks.length < 2) return;
+    _audioPickedFor = _loadedUrl;
+    final want = pickStartAudio(
+      [
+        for (final t in tracks)
+          AudioChoice(
+              id: '${t.id}',
+              label: t.label,
+              language: audioLanguageCode(t.lang)),
+      ],
+      sessionPick: sessionAudioPick,
+    );
+    final id = int.tryParse(want?.id ?? '');
+    if (id == null || s.active.contains(id)) return;
+    unawaited(_applyTracks(audio: id));
+  }
 
   Future<void> _applyTracks({int? audio}) async {
     final s = status.value;
@@ -424,6 +716,8 @@ class CastService extends GetxService {
     loading.value = false;
     _loadedUrl = '';
     qualities.clear();
+    audios.clear();
+    audio.value = null;
     quality.value = null;
     status.value = CastStatus.empty;
     await _closeProxies();

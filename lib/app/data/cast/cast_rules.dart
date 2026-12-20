@@ -124,7 +124,9 @@ class CastStatus {
               ? position.clamp(0, duration)
               : (position < 0 ? 0 : position)),
       duration: Duration(milliseconds: duration < 0 ? 0 : duration),
-      rate: d(raw['rate'], 1.0),
+      // Receivers report 0 while paused or buffering and some always do:
+      // that is not a speed the viewer picked.
+      rate: switch (d(raw['rate'], 1.0)) { > 0 && final r => r, _ => 1.0 },
       volume: d(raw['volume'], 0.5).clamp(0.0, 1.0),
       muted: raw['muted'] == true,
       tracks: tracks,
@@ -219,3 +221,96 @@ String castClock(Duration d) {
   final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
   return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$s' : '$m:$s';
 }
+
+// ── Casting outside the watch page ──────────────────────────────────────────
+
+/// How long the TV's episode is remembered for "Resume on TV", and how long
+/// its cast ad counts: a restart within it neither forgets nor asks again.
+const Duration kCastMemory = Duration(hours: 6);
+
+/// What was last put on the TV, kept across restarts: the Home bar offers to
+/// resume it when the app comes back to a TV still in its session.
+class LastCast {
+  final String episodeKey;
+  final String series;
+  final String episodeLabel;
+  final String poster;
+  final Duration position;
+  final Duration duration;
+  final DateTime savedAt;
+
+  /// The episode after it, as a watch-page target (`/episode/<slug>-1x6`),
+  /// and its label; empty when nothing follows in the season.
+  final String nextPath;
+  final String nextLabel;
+
+  const LastCast({
+    required this.episodeKey,
+    required this.series,
+    required this.episodeLabel,
+    required this.poster,
+    required this.position,
+    required this.duration,
+    required this.savedAt,
+    this.nextPath = '',
+    this.nextLabel = '',
+  });
+
+  bool freshAt(DateTime now) =>
+      episodeKey.isNotEmpty && now.difference(savedAt) < kCastMemory;
+
+  LastCast at(Duration p, Duration d, DateTime now) => LastCast(
+        episodeKey: episodeKey,
+        series: series,
+        episodeLabel: episodeLabel,
+        poster: poster,
+        position: p,
+        duration: d > Duration.zero ? d : duration,
+        savedAt: now,
+        nextPath: nextPath,
+        nextLabel: nextLabel,
+      );
+
+  Map<String, Object> toJson() => {
+        'key': episodeKey,
+        'series': series,
+        'label': episodeLabel,
+        'poster': poster,
+        'pos': position.inMilliseconds,
+        'dur': duration.inMilliseconds,
+        'at': savedAt.millisecondsSinceEpoch,
+        'nextPath': nextPath,
+        'nextLabel': nextLabel,
+      };
+
+  static LastCast? tryFrom(Object? raw) {
+    if (raw is! Map) return null;
+    final key = raw['key'];
+    final at = raw['at'];
+    if (key is! String || key.isEmpty || at is! int) return null;
+    int ms(Object? v) => v is int && v > 0 ? v : 0;
+    String str(Object? v) => v is String ? v : '';
+    return LastCast(
+      episodeKey: key,
+      series: str(raw['series']),
+      episodeLabel: str(raw['label']),
+      poster: str(raw['poster']),
+      position: Duration(milliseconds: ms(raw['pos'])),
+      duration: Duration(milliseconds: ms(raw['dur'])),
+      savedAt: DateTime.fromMillisecondsSinceEpoch(at),
+      nextPath: str(raw['nextPath']),
+      nextLabel: str(raw['nextLabel']),
+    );
+  }
+}
+
+/// The episodes whose cast ad was watched, by key, with when: a key counts
+/// for [kCastMemory]. Returns the map without the stale ones.
+Map<String, int> freshCastPaid(Map raw, DateTime now) => {
+      for (final e in raw.entries)
+        if (e.key is String &&
+            e.value is int &&
+            now.millisecondsSinceEpoch - (e.value as int) <
+                kCastMemory.inMilliseconds)
+          e.key as String: e.value as int,
+    };

@@ -754,6 +754,7 @@ class WatchAnimeController extends GetxController
     // the fullscreen gesture here -- see allowWatchRotation.
     allowWatchRotation();
     WakelockPlus.enable();
+    _castAdopt = CastService.to.connected && CastService.to.media.value != null;
     CastService.to.attachHost(this);
     // The Cast SDK starts with the first watch page, never at launch.
     unawaited(CastService.to.discover(true));
@@ -2896,7 +2897,6 @@ class WatchAnimeController extends GetxController
 
   /// Episodes already paid for with the one ad per cast (by link): switching
   /// server, quality or audio on the same episode costs nothing more.
-  final Set<String> _castPaid = {};
 
   /// Servers of this episode the TV was already sent to without success, so
   /// the fallback to the next castable server cannot go round in circles.
@@ -2915,6 +2915,21 @@ class WatchAnimeController extends GetxController
     if (currentPlayingEpisode.value == null || server.serverId.isEmpty) return;
     loadingVideo.value = true;
     getEpisodeLink(server).then((_) => loadingVideo.value = false);
+  }
+
+  /// This page opened while the TV was already playing: its first stream
+  /// may be the one on the TV (see [_castPlan]).
+  bool _castAdopt = false;
+
+  @override
+  Future<bool> castBeforeConnect() async {
+    final key = currentPlayingEpisode.value?.episodeLink ?? '';
+    if (key.isEmpty || _cast.adPaid(key)) return true;
+    // The phone's player pauses for the ad (and the TV takes over after).
+    if (!await gateCastWithAdOrVip(ads: _ads)) return false;
+    if (isClosed) return false;
+    _cast.markAdPaid(key);
+    return true;
   }
 
   @override
@@ -3009,10 +3024,36 @@ class WatchAnimeController extends GetxController
           server, "This episode's servers can only play on the phone.");
       return;
     }
-    if (!_castPaid.contains(key)) {
-      if (!await gateCastWithAdOrVip(ads: _ads)) return;
+    // Back on the page of the episode the TV is already playing (from Home,
+    // or the remote's "Open episode"): take it over as it is.
+    // Only the page's first stream: a server or Sub/Dub change after that
+    // is the same episode and must reach the TV.
+    final adopt = _castAdopt;
+    _castAdopt = false;
+    if (adopt && _cast.isOnTv(key)) {
+      loadingVideo.value = false;
+      return;
+    }
+    // One ad per episode, remembered for a while across restarts.
+    if (!_cast.adPaid(key)) {
+      if (!await _cast.duringAd(() => gateCastWithAdOrVip(ads: _ads))) {
+        return;
+      }
       if (!stillCurrent()) return;
-      _castPaid.add(key);
+      _cast.markAdPaid(key);
+      // The TV dropped during the ad and is being reconnected: the new
+      // session puts the episode on it.
+      if (!_cast.connected) return;
+    }
+    final next = nextUp?.episode;
+    final last = _cast.lastCast.value;
+    var startAt = Duration(seconds: playheadSecondsRx.value);
+    // Resuming after a restart: the TV's own spot, if it is further on.
+    if (last != null &&
+        last.episodeKey == key &&
+        last.freshAt(DateTime.now()) &&
+        last.position > startAt) {
+      startAt = last.position;
     }
     final box = GetStorage();
     final prefs = NativePlayerPrefs.load(box);
@@ -3028,8 +3069,10 @@ class WatchAnimeController extends GetxController
           episodeKey: key,
           intro: info.intro,
           outro: info.outro,
+          nextPath: (next?.episodeLink ?? '').toSiteRelativePath(),
+          nextLabel: next?.order == null ? '' : 'E${next!.order}',
         ),
-        startAt: Duration(seconds: playheadSecondsRx.value),
+        startAt: startAt,
         subtitlePref: prefs.subtitle,
         rate: prefs.speed,
       );

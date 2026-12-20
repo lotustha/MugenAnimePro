@@ -67,8 +67,8 @@ void main() {
     });
     test('outside both, or in the last second, nothing', () {
       expect(skipAt(const Duration(seconds: 10), intro, outro), isNull);
-      expect(skipAt(const Duration(milliseconds: 119500), intro, outro),
-          isNull);
+      expect(
+          skipAt(const Duration(milliseconds: 119500), intro, outro), isNull);
       expect(skipAt(const Duration(seconds: 40), null, null), isNull);
     });
   });
@@ -105,15 +105,15 @@ void main() {
       expect(s.active, [7]);
     });
     test('finished and failed', () {
-      expect(CastStatus.from({'player': 'idle', 'idleReason': 'finished'})
-          .finished, isTrue);
       expect(
-          CastStatus.from({'player': 'idle', 'idleReason': 'error'}).failed,
+          CastStatus.from({'player': 'idle', 'idleReason': 'finished'})
+              .finished,
+          isTrue);
+      expect(CastStatus.from({'player': 'idle', 'idleReason': 'error'}).failed,
           isTrue);
     });
     test('position never runs past the duration or below zero', () {
-      expect(
-          CastStatus.from({'positionMs': 9000, 'durationMs': 5000}).position,
+      expect(CastStatus.from({'positionMs': 9000, 'durationMs': 5000}).position,
           const Duration(seconds: 5));
       expect(CastStatus.from({'positionMs': -3}).position, Duration.zero);
     });
@@ -121,8 +121,8 @@ void main() {
 
   test('castClock', () {
     expect(castClock(const Duration(minutes: 3, seconds: 4)), '3:04');
-    expect(castClock(const Duration(hours: 1, minutes: 2, seconds: 9)),
-        '1:02:09');
+    expect(
+        castClock(const Duration(hours: 1, minutes: 2, seconds: 9)), '1:02:09');
   });
 
   group('LAN proxy', () {
@@ -153,10 +153,44 @@ void main() {
       expect(keepOnlyVariant(master, 5), master);
     });
 
+    test('preferAudioRendition leaves only the picked language', () {
+      const master = '#EXTM3U\n'
+          '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Japanese",LANGUAGE="ja",DEFAULT=YES,AUTOSELECT=YES,URI="ja.m3u8"\n'
+          '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Hindi",LANGUAGE="hi",DEFAULT=NO,URI="hi.m3u8"\n'
+          '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="English",URI="en.m3u8"\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\nv.m3u8\n';
+      final out = preferAudioRendition(master, 'Hindi');
+      final audio =
+          out.split('\n').where((l) => l.contains('TYPE=AUDIO')).toList();
+      expect(audio, hasLength(1), reason: 'the TV has nothing else to pick');
+      expect(audio.single, contains('NAME="Hindi"'));
+      expect(audio.single, contains('URI="hi.m3u8"'));
+      expect(audio.single, contains('DEFAULT=YES'));
+      expect(audio.single, contains('AUTOSELECT=YES'));
+      expect(audio.single, isNot(contains('DEFAULT=NO')));
+      expect(audio.single, isNot(endsWith(',')));
+      expect(out, contains('TYPE=SUBTITLES'));
+      expect(out, contains('AUDIO="a"\nv.m3u8'));
+      expect(preferAudioRendition(master, 'German'), master);
+    });
+
+    test('preferAudioRendition keeps a group without that language', () {
+      const master = '#EXTM3U\n'
+          '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="hi",NAME="Hindi",URI="h1.m3u8"\n'
+          '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="hi",NAME="English",URI="e1.m3u8"\n'
+          '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="lo",NAME="English",URI="e2.m3u8"\n'
+          '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="x",NAME="Tamil",URI="t.m3u8"\n';
+      final out = preferAudioRendition(master, 'English');
+      expect(out, isNot(contains('h1.m3u8')));
+      expect(out, contains('e1.m3u8'));
+      expect(out, contains('e2.m3u8'));
+      expect(out, contains('t.m3u8'));
+    });
+
     test('castMediaType names disguised segments and subtitles', () {
       expect(
-          StreamProxy.castMediaType(Uri.parse('https://cdn/seg1.js'),
-              'application/javascript', [
+          StreamProxy.castMediaType(
+              Uri.parse('https://cdn/seg1.js'), 'application/javascript', [
             [0x47, 0x40, 0x11]
           ]),
           'video/mp2t');
@@ -188,8 +222,8 @@ void main() {
       final proxy = await StreamProxy.start(const {}, lanAddress: '127.0.0.1');
       final client = HttpClient();
       try {
-        final url = proxy.urlFor(Uri.parse(
-            'http://127.0.0.1:${upstream.port}/seg-000.css'));
+        final url = proxy
+            .urlFor(Uri.parse('http://127.0.0.1:${upstream.port}/seg-000.css'));
         final pre = await (await client.openUrl('OPTIONS', url)).close();
         expect(pre.statusCode, HttpStatus.noContent);
         expect(pre.headers.value('access-control-allow-origin'), '*');
@@ -240,6 +274,69 @@ void main() {
         await proxy.close();
         await upstream.close(force: true);
       }
+    });
+  });
+
+  group('casting outside the watch page', () {
+    final t0 = DateTime(2026, 12, 20, 15);
+    final last = LastCast(
+      episodeKey: 'https://x/episode/solo-leveling-1x5',
+      series: 'Solo Leveling',
+      episodeLabel: 'E5',
+      poster: 'p.jpg',
+      position: const Duration(minutes: 7, seconds: 11),
+      duration: const Duration(minutes: 23, seconds: 40),
+      savedAt: t0,
+      nextPath: '/episode/solo-leveling-1x6',
+      nextLabel: 'E6',
+    );
+
+    test('the last cast survives a round trip through storage', () {
+      final back = LastCast.tryFrom(last.toJson())!;
+      expect(back.episodeKey, last.episodeKey);
+      expect(back.position, last.position);
+      expect(back.duration, last.duration);
+      expect(back.savedAt, t0);
+      expect(back.nextPath, '/episode/solo-leveling-1x6');
+      expect(back.nextLabel, 'E6');
+    });
+
+    test('a broken stored value is no last cast', () {
+      expect(LastCast.tryFrom(null), isNull);
+      expect(LastCast.tryFrom({'key': '', 'at': 1}), isNull);
+      expect(LastCast.tryFrom({'key': 'k'}), isNull);
+      expect(LastCast.tryFrom({'key': 'k', 'at': 1, 'pos': 'x'})!.position,
+          Duration.zero);
+    });
+
+    test('it is offered for 6 hours', () {
+      expect(last.freshAt(t0.add(const Duration(hours: 5))), isTrue);
+      expect(last.freshAt(t0.add(const Duration(hours: 6))), isFalse);
+    });
+
+    test('a new position keeps the episode and its next', () {
+      final later = last.at(
+          const Duration(minutes: 9), Duration.zero, t0.add(kCastMemory));
+      expect(later.position, const Duration(minutes: 9));
+      expect(later.duration, last.duration);
+      expect(later.nextLabel, 'E6');
+    });
+
+    test('a paid cast ad counts for 6 hours', () {
+      final now = t0.millisecondsSinceEpoch;
+      final kept = freshCastPaid({
+        'new': now - const Duration(hours: 1).inMilliseconds,
+        'old': now - const Duration(hours: 7).inMilliseconds,
+        3: now,
+        'bad': 'x',
+      }, t0);
+      expect(kept.keys, ['new']);
+    });
+
+    test('clock labels', () {
+      expect(castClock(const Duration(minutes: 7, seconds: 11)), '7:11');
+      expect(castClock(const Duration(hours: 1, minutes: 2, seconds: 5)),
+          '1:02:05');
     });
   });
 }
