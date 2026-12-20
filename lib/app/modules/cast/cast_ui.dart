@@ -68,9 +68,8 @@ class _CastButtonState extends State<CastButton> {
             size: widget.size,
             shadows: const [Shadow(color: Color(0xCC000000), blurRadius: 4)],
           ),
-          onPressed: () => on
-              ? openCastRemote(context)
-              : showCastDevicePicker(context),
+          onPressed: () =>
+              on ? openCastRemote(context) : showCastDevicePicker(context),
         ),
       );
     });
@@ -82,8 +81,7 @@ class _CastButtonState extends State<CastButton> {
 Future<void> showCastDevicePicker(BuildContext context) async {
   final cast = CastService.to;
   unawaited(cast.scan(true));
-  final sideways =
-      MediaQuery.of(context).orientation == Orientation.landscape;
+  final sideways = MediaQuery.of(context).orientation == Orientation.landscape;
   await showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,
@@ -117,8 +115,8 @@ class _DevicePicker extends StatelessWidget {
                 Expanded(
                   child: Text(
                     cast.connected ? 'Switch device' : 'Cast to a device',
-                    style: KiroText.titleLg
-                        .copyWith(color: KiroTokens.onSurface),
+                    style:
+                        KiroText.titleLg.copyWith(color: KiroTokens.onSurface),
                   ),
                 ),
                 const SizedBox(
@@ -237,8 +235,8 @@ class _DeviceRow extends StatelessWidget {
                         Text(device.description,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: KiroText.bodySm.copyWith(
-                                color: KiroTokens.onSurfaceVariant)),
+                            style: KiroText.bodySm
+                                .copyWith(color: KiroTokens.onSurfaceVariant)),
                     ],
                   ),
                 ),
@@ -702,8 +700,9 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                   _Pill(
                     key: const ValueKey('castSkip'),
                     icon: Icons.fast_forward_rounded,
-                    label:
-                        skip.kind == SkipKind.intro ? 'Skip intro' : 'Skip outro',
+                    label: skip.kind == SkipKind.intro
+                        ? 'Skip intro'
+                        : 'Skip outro',
                     onTap: () => cast.seekTo(Duration(seconds: skip.to)),
                   ),
                 if (skip != null) const Spacer(),
@@ -719,15 +718,26 @@ class _CastRemoteViewState extends State<CastRemoteView> {
   }
 
   Widget _stateLine(CastStatus s) {
-    final (text, color) = cast.loading.value ||
-            s.player == CastPlayerState.loading
+    final (
+      text,
+      color
+    ) = cast.loading.value || s.player == CastPlayerState.loading
         ? ('Loading on TV…', KiroTokens.onSurfaceVariant)
         : switch (s.player) {
-            CastPlayerState.buffering => ('Buffering…', KiroTokens.onSurfaceVariant),
+            CastPlayerState.buffering => (
+                'Buffering…',
+                KiroTokens.onSurfaceVariant
+              ),
             CastPlayerState.playing => ('Playing', KiroTokens.primary),
             CastPlayerState.paused => ('Paused', KiroTokens.onSurfaceVariant),
-            CastPlayerState.idle when s.finished => ('Finished', KiroTokens.onSurfaceVariant),
-            CastPlayerState.idle when s.failed => ("Couldn't play", KiroTokens.error),
+            CastPlayerState.idle when s.finished => (
+                'Finished',
+                KiroTokens.onSurfaceVariant
+              ),
+            CastPlayerState.idle when s.failed => (
+                "Couldn't play",
+                KiroTokens.error
+              ),
             _ => ('Ready', KiroTokens.onSurfaceVariant),
           };
     return Text(text, style: KiroText.labelMd.copyWith(color: color));
@@ -749,8 +759,7 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                 color: KiroTokens.primary),
             const SizedBox(width: KiroTokens.gutterMd),
             Expanded(
-              child: Text(
-                  secs == null ? label : '$label in $secs s',
+              child: Text(secs == null ? label : '$label in $secs s',
                   style:
                       KiroText.titleMd.copyWith(color: KiroTokens.onSurface)),
             ),
@@ -948,12 +957,9 @@ class _CastRemoteViewState extends State<CastRemoteView> {
           child: _DockButton(
             icon: Icons.format_list_numbered_rounded,
             label: 'Episodes',
-            value: watch?.currentPlayingEpisode.value?.order == null
-                ? ''
-                : 'E${watch!.currentPlayingEpisode.value!.order}',
+            value: _episodeValue(watch),
             enabled: watch != null,
-            onTap: () =>
-                _sheet(context, (_) => _EpisodePanel(watch: watch!)),
+            onTap: () => _sheet(context, (_) => _EpisodePanel(watch: watch!)),
           ),
         ),
       ],
@@ -982,8 +988,32 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                 ),
             ],
           ),
+          const Divider(height: 24, color: KiroTokens.surfaceContainerHighest),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Auto-play next episode',
+                        style: KiroText.titleMd
+                            .copyWith(color: KiroTokens.onSurface)),
+                    Text('Starts the next episode on the TV when one ends',
+                        style: KiroText.bodySm
+                            .copyWith(color: KiroTokens.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+              Switch(
+                key: const ValueKey('castAutoPlayNext'),
+                value: cast.autoPlayNext.value,
+                activeTrackColor: KiroTokens.primaryContainer,
+                onChanged: cast.setAutoPlayNext,
+              ),
+            ],
+          ),
           if (watch != null) ...[
-            const Divider(height: 24, color: KiroTokens.surfaceContainerHighest),
+            const SizedBox(height: KiroTokens.gutterMd),
             Row(
               children: [
                 Expanded(
@@ -993,9 +1023,10 @@ class _CastRemoteViewState extends State<CastRemoteView> {
                       Text('Auto-skip intro & outro',
                           style: KiroText.titleMd
                               .copyWith(color: KiroTokens.onSurface)),
-                      Text('Jumps past them on the TV when the episode has them',
-                          style: KiroText.bodySm.copyWith(
-                              color: KiroTokens.onSurfaceVariant)),
+                      Text(
+                          'Jumps past them on the TV when the episode has them',
+                          style: KiroText.bodySm
+                              .copyWith(color: KiroTokens.onSurfaceVariant)),
                     ],
                   ),
                 ),
@@ -1011,6 +1042,14 @@ class _CastRemoteViewState extends State<CastRemoteView> {
         ],
       ),
     );
+  }
+
+  /// `S2 E5` (season only when the show has several and it is a number).
+  static String _episodeValue(WatchAnimeController? watch) {
+    final order = watch?.currentPlayingEpisode.value?.order;
+    if (watch == null || order == null) return '';
+    final n = int.tryParse(watch.selectedSeason.value?.season ?? '');
+    return watch.seasonList.length > 1 && n != null ? 'S$n E$order' : 'E$order';
   }
 
   static String _trim(double r) =>
@@ -1106,8 +1145,8 @@ class _SubtitlePanel extends StatelessWidget {
             ),
           const SizedBox(height: KiroTokens.gutterMd),
           Text('Text size',
-              style:
-                  KiroText.labelMd.copyWith(color: KiroTokens.onSurfaceVariant)),
+              style: KiroText.labelMd
+                  .copyWith(color: KiroTokens.onSurfaceVariant)),
           const SizedBox(height: KiroTokens.gutterSm),
           Wrap(
             spacing: KiroTokens.gutterSm,
@@ -1174,40 +1213,81 @@ class _EpisodePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ConstrainedBox(
-      constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.62),
+      constraints:
+          BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.62),
       child: Obx(() {
         final list = watch.filteredEpisodes.toList();
         final current = watch.currentPlayingEpisode.value;
         final index = list.indexWhere((e) => e.id == current?.id);
+        final seasons = watch.seasonList;
+        final picked = watch.selectedSeason.value;
+        final loading =
+            watch.isLoadingEpisodes.value || watch.seasonLoading.value;
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const _SheetTitle('Episodes'),
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                controller: ScrollController(
-                    initialScrollOffset:
-                        index > 3 ? (index - 2) * 56.0 : 0),
-                itemCount: list.length,
-                itemBuilder: (_, i) {
-                  final e = list[i];
-                  final title = (e.title ?? '').trim();
-                  return _OptionRow(
-                    label: 'Episode ${e.order ?? i + 1}',
-                    hint: title.isEmpty || title == '${e.order}' ? null : title,
-                    selected: e.id == current?.id,
-                    watched: e.isWatched,
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      watch.getEpisodeInfo(episode: e);
-                    },
-                  );
-                },
+            // Season selector, as on the watch page: picking one lists its
+            // episodes here; tapping an episode casts it.
+            if (seasons.length > 1) ...[
+              SingleChildScrollView(
+                key: const ValueKey('castSeasons'),
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < seasons.length; i++)
+                      Padding(
+                        padding:
+                            const EdgeInsets.only(right: KiroTokens.gutterSm),
+                        child: _Chip(
+                          label: seasons[i].title ??
+                              seasons[i].season ??
+                              'Season ${i + 1}',
+                          selected: picked?.season == seasons[i].season,
+                          onTap: () => watch.onSeasonSelected(seasons[i]),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
+              const SizedBox(height: KiroTokens.gutterMd),
+            ],
+            if (loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(
+                  child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: KiroTokens.primary)),
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  controller: ScrollController(
+                      initialScrollOffset: index > 3 ? (index - 2) * 56.0 : 0),
+                  itemCount: list.length,
+                  itemBuilder: (_, i) {
+                    final e = list[i];
+                    final title = (e.title ?? '').trim();
+                    return _OptionRow(
+                      label: 'Episode ${e.order ?? i + 1}',
+                      hint:
+                          title.isEmpty || title == '${e.order}' ? null : title,
+                      selected: e.id == current?.id,
+                      watched: e.isWatched,
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        watch.getEpisodeInfo(episode: e);
+                      },
+                    );
+                  },
+                ),
+              ),
           ],
         );
       }),
@@ -1249,7 +1329,8 @@ class MiniCastBar extends StatelessWidget {
                   child: Row(
                     children: [
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(KiroTokens.radiusSm),
+                        borderRadius:
+                            BorderRadius.circular(KiroTokens.radiusSm),
                         child: SizedBox(
                           width: 34,
                           height: 48,
@@ -1528,7 +1609,8 @@ class _ServerChip extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (!castable) ...[
-                Icon(Icons.desktop_access_disabled_rounded, size: 14, color: fg),
+                Icon(Icons.desktop_access_disabled_rounded,
+                    size: 14, color: fg),
                 const SizedBox(width: 4),
               ],
               Text(label, style: KiroText.labelLg.copyWith(color: fg)),
@@ -1592,7 +1674,10 @@ class _DockButton extends StatelessWidget {
 
 class _Pill extends StatelessWidget {
   const _Pill(
-      {super.key, required this.icon, required this.label, required this.onTap});
+      {super.key,
+      required this.icon,
+      required this.label,
+      required this.onTap});
   final IconData icon;
   final String label;
   final VoidCallback onTap;

@@ -150,6 +150,14 @@ class AdmobAdsController extends GetxController {
     if (pending != null) return pending.future;
 
     final completer = _init = Completer<bool>();
+    // Device testing only: `--dart-define=ADMOB_TEST_DEVICE=<id>` (the id the
+    // SDK logs) gets Google's test ads on that phone, so a test run never
+    // counts against the real ad account. Empty in every store build.
+    const testDevice = String.fromEnvironment('ADMOB_TEST_DEVICE');
+    if (testDevice.isNotEmpty && debugStartSdk == null) {
+      MobileAds.instance.updateRequestConfiguration(
+          RequestConfiguration(testDeviceIds: const [testDevice]));
+    }
     final Future<void> started =
         debugStartSdk?.call() ?? MobileAds.instance.initialize();
     started.then(

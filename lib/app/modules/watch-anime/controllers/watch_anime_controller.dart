@@ -756,7 +756,7 @@ class WatchAnimeController extends GetxController
     WakelockPlus.enable();
     CastService.to.attachHost(this);
     // The Cast SDK starts with the first watch page, never at launch.
-    unawaited(CastService.to.start());
+    unawaited(CastService.to.discover(true));
   }
 
   /// Hooks a live room controller into this page: playhead feed, room-state
@@ -839,8 +839,7 @@ class WatchAnimeController extends GetxController
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('OK',
-                  style: TextStyle(color: AppColors.text)),
+              child: const Text('OK', style: TextStyle(color: AppColors.text)),
             ),
           ],
         ),
@@ -1058,7 +1057,11 @@ class WatchAnimeController extends GetxController
   /// so it is only ever matched back, never played from.
   Server _freshServer(Server server) {
     final info = currentPlayEpisodeInfo.value;
-    final offered = [...info.subServers, ...info.dubServers, ...info.rawServers];
+    final offered = [
+      ...info.subServers,
+      ...info.dubServers,
+      ...info.rawServers
+    ];
     return offered.firstWhereOrNull((s) => s.id == server.id) ??
         offered.firstWhereOrNull(
             (s) => s.type == server.type && s.label == server.label) ??
@@ -1728,7 +1731,8 @@ class WatchAnimeController extends GetxController
   Future<void> _leaveFullscreenForFlutterUi() async {
     if (!isFullscreen.value) return;
 
-    await quietWebViewCall(() => webViewController?.evaluateJavascript(source: '''
+    await quietWebViewCall(
+        () => webViewController?.evaluateJavascript(source: '''
       (function(){
         var d = document;
         var exit = d.exitFullscreen || d.webkitExitFullscreen
@@ -2015,8 +2019,8 @@ class WatchAnimeController extends GetxController
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Go VIP',
-                  style: TextStyle(color: AppColors.text)),
+              child:
+                  const Text('Go VIP', style: TextStyle(color: AppColors.text)),
             ),
           ],
         ),
@@ -2122,8 +2126,7 @@ class WatchAnimeController extends GetxController
       needsUnlock: needsUnlock,
       fetchServers: () => _fetchServers(episode),
       unlock: () => _unlockLockedEpisode(episode),
-      showEpisode: () =>
-          retry ? _resetPlayerForRetry() : _showEpisode(episode),
+      showEpisode: () => retry ? _resetPlayerForRetry() : _showEpisode(episode),
       pageOpen: () => !isClosed,
       stillShowing: () {
         final showing = currentPlayingEpisode.value;
@@ -2413,8 +2416,8 @@ class WatchAnimeController extends GetxController
             : _episodePlayerOverride ?? _playerPreference;
     PlaybackPlan plan;
     try {
-      plan = await resolvePlayback(fresh, pref,
-          fireplayerLink: fireplayerLookup);
+      plan =
+          await resolvePlayback(fresh, pref, fireplayerLink: fireplayerLookup);
     } catch (e, st) {
       debugPrint('Resolving the player for ${fresh.label} failed: $e');
       recordNonFatal(e, st,
@@ -2635,9 +2638,9 @@ class WatchAnimeController extends GetxController
   /// Hindi: only fireplayer embeds expose the getVideo endpoint the
   /// downloader needs (abyss servers play in an iframe and cannot be
   /// downloaded). Sub/Dub: a server with the API's direct stream.
-  bool get currentServerDownloadable => serverDownloadable(
-      currentSelectedServer.value,
-      anikoto: _source.id == CatalogueId.anikoto);
+  bool get currentServerDownloadable =>
+      serverDownloadable(currentSelectedServer.value,
+          anikoto: _source.id == CatalogueId.anikoto);
 
   /// Opens the Downloads page over this one with the embed quieted.
   ///
@@ -2760,8 +2763,7 @@ class WatchAnimeController extends GetxController
       if (stillHere()) {
         AppNotice.show(
             title: 'Downloads',
-            message:
-                'Could not reach the video server. Try again in a moment.',
+            message: 'Could not reach the video server. Try again in a moment.',
             icon: Icons.download_rounded);
       }
       return;
@@ -2831,8 +2833,7 @@ class WatchAnimeController extends GetxController
 
   /// The download gate, shared with the offline player's episode drawer —
   /// rules live in download_gate.dart so entry points cannot drift.
-  Future<bool> _gateDownloadWithAdOrVip() =>
-      gateDownloadWithAdOrVip(ads: _ads);
+  Future<bool> _gateDownloadWithAdOrVip() => gateDownloadWithAdOrVip(ads: _ads);
 
   @override
   void onClose() {
@@ -2876,6 +2877,7 @@ class WatchAnimeController extends GetxController
     }
     SecureScreen.release();
     CastService.to.detachHost(this);
+    unawaited(CastService.to.discover(false));
     super.onClose();
   }
 
@@ -2930,7 +2932,17 @@ class WatchAnimeController extends GetxController
   @override
   void castEpisodeFinished() {
     if (isClosed) return;
-    onEpisodeFinished();
+    _global.saveProgressBar();
+    final next = nextUp;
+    if (next == null) return;
+    if (_cast.autoPlayNext.value) {
+      // The viewer asked for it on the remote: straight on to the next
+      // episode on the TV (its cast ad, if any, is asked here).
+      unawaited(playUpNext(next));
+    } else {
+      onEpisodeFinished();
+      _upNext.waitForTap();
+    }
   }
 
   @override
@@ -2962,12 +2974,12 @@ class WatchAnimeController extends GetxController
       ...info.subServers,
       ...info.dubServers,
       ...info.rawServers,
-    ].firstWhereOrNull(
-        (s) => serverCastable(s) && !_castTried.contains(s.id));
+    ].firstWhereOrNull((s) => serverCastable(s) && !_castTried.contains(s.id));
     if (next != null) {
       AppNotice.show(
         title: 'Trying another server',
-        message: '${server.label} could not be cast. Switching to ${next.label}.',
+        message:
+            '${server.label} could not be cast. Switching to ${next.label}.',
         icon: Icons.cast_rounded,
       );
       onServerSelected(next);

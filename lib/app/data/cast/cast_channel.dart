@@ -9,6 +9,7 @@ abstract class CastPlatform {
   Future<bool> init();
   Future<void> startScan();
   Future<void> stopScan();
+  Future<void> discover(bool on);
   Future<void> select(String deviceId);
   Future<void> end({bool stopTv = true});
   Future<void> setReceiverId(String id);
@@ -55,6 +56,9 @@ class MethodChannelCast implements CastPlatform {
   Future<void> startScan() => _call('startScan');
   @override
   Future<void> stopScan() => _call('stopScan');
+
+  @override
+  Future<void> discover(bool on) => _call('discover', {'on': on});
   @override
   Future<void> select(String deviceId) => _call('select', {'id': deviceId});
   @override

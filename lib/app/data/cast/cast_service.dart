@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/data/cast/cast_channel.dart';
 import 'package:suraj_anime/app/data/cast/cast_rules.dart';
 import 'package:suraj_anime/app/data/offline/anikoto_download.dart'
@@ -101,6 +102,18 @@ class CastService extends GetxService {
 
   /// Index into the media's subtitles; null = off.
   final subtitle = RxnInt();
+
+  /// When the TV finishes an episode, start the next one by itself (its
+  /// cast ad, if it needs one, is asked on the phone). Off: the up-next card
+  /// waits for a tap. Remembered across sessions.
+  final autoPlayNext =
+      (GetStorage().read<bool>('castAutoPlayNext') ?? true).obs;
+
+  void setAutoPlayNext(bool on) {
+    autoPlayNext.value = on;
+    GetStorage().write('castAutoPlayNext', on);
+  }
+
   final textScale = 1.1.obs;
 
   CastHost? _host;
@@ -150,8 +163,7 @@ class CastService extends GetxService {
             before != CastSessionState.connected) {
           _host?.castSessionStarted();
         }
-        if ((now == CastSessionState.none ||
-                now == CastSessionState.failed) &&
+        if ((now == CastSessionState.none || now == CastSessionState.failed) &&
             (before == CastSessionState.connected ||
                 before == CastSessionState.ending ||
                 before == CastSessionState.suspended)) {
@@ -189,6 +201,18 @@ class CastService extends GetxService {
     await start();
     on ? await _platform.startScan() : await _platform.stopScan();
   }
+
+  /// Low-power background search for TVs, on while a watch page is open so
+  /// the cast button can appear; off when it closes.
+  /// Counted: a watch page replacing another opens before the old one
+  /// closes, and that close must not switch the search off.
+  Future<void> discover(bool on) async {
+    _discoverers = (_discoverers + (on ? 1 : -1)).clamp(0, 1 << 20);
+    if (!await start()) return;
+    await _platform.discover(_discoverers > 0);
+  }
+
+  int _discoverers = 0;
 
   Future<void> connect(CastDevice device) async {
     await start();
@@ -357,8 +381,8 @@ class CastService extends GetxService {
     final s = status.value;
     final textIds = s.textTracks.map((t) => t.id).toSet();
     final audioIds = s.audioTracks.map((t) => t.id).toSet();
-    final keepAudio = audio ??
-        s.active.firstWhereOrNull((id) => audioIds.contains(id));
+    final keepAudio =
+        audio ?? s.active.firstWhereOrNull((id) => audioIds.contains(id));
     final sub = subtitle.value;
     final ids = <int>[
       if (keepAudio != null) keepAudio,
