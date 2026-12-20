@@ -22,8 +22,11 @@ bool get isPhoneDevice {
 /// Tablets are left free. They are wide in both directions and their layouts
 /// are built for it.
 ///
-/// The one exception is the player's fullscreen, which calls
-/// [allowFullscreenRotation] and then restores this on the way out.
+/// The exceptions are the player pages. The watch page is free to turn for as
+/// long as it is open ([allowWatchRotation]) and sideways only in fullscreen
+/// ([allowFullscreenRotation]); leaving fullscreen goes back to free rotation,
+/// not to this. The offline player is sideways throughout. This is restored
+/// when a player page closes.
 Future<void> applyRestingOrientation() {
   return SystemChrome.setPreferredOrientations(
     isPhoneDevice
@@ -46,7 +49,9 @@ Future<void> applyRestingOrientation() {
 /// screen at all, where before the lock they simply turned the phone.
 ///
 /// Restored to [applyRestingOrientation] when the page closes, so the rest of
-/// the app stays upright.
+/// the app stays upright -- and asked for again when the embed leaves its own
+/// fullscreen, or when Downloads (and the offline player it can open) closes
+/// over the page, since the page is still open then.
 Future<void> allowWatchRotation() {
   return SystemChrome.setPreferredOrientations(const [
     DeviceOrientation.portraitUp,

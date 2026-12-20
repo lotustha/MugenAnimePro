@@ -1756,8 +1756,9 @@ class WatchAnimeController extends GetxController
   /// Takes the page out of HTML5 fullscreen so Flutter UI can be seen again.
   ///
   /// Asks the document to exit rather than faking it app-side: only the page can
-  /// dismiss its own fullscreen layer, and [onExitFullscreen] is what restores
-  /// portrait orientation and the system bars.
+  /// dismiss its own fullscreen layer, and the webview's onExitFullscreen
+  /// ([onEmbedFullscreenExit]) is what gives the page its rotation and the
+  /// system bars back.
   Future<void> _leaveFullscreenForFlutterUi() async {
     if (!isFullscreen.value) return;
 
@@ -1785,14 +1786,47 @@ class WatchAnimeController extends GetxController
 
     if (isFullscreen.value) {
       // The embed refused to leave. Nothing more can be done about its video
-      // layer, but restoring orientation and app state at least gets the viewer
-      // out of a locked landscape with an invisible dialog -- unless the app's
-      // own fullscreen has taken the layout over, in which case sideways and
-      // immersive are exactly what it wants.
-      setFullscreen(false);
-      if (isAppFullscreen.value) return;
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      applyRestingOrientation();
+      // layer, but freeing the rotation and restoring app state at least gets
+      // the viewer out of a locked landscape with an invisible dialog --
+      // unless the app's own fullscreen has taken the layout over, in which
+      // case sideways and immersive are exactly what it wants.
+      onEmbedFullscreenExit();
+    }
+  }
+
+  /// The embed left its own (HTML5) fullscreen: the webview's
+  /// onExitFullscreen, and the fallback in [_leaveFullscreenForFlutterUi] for
+  /// an embed that never confirmed it had left.
+  ///
+  /// Back to free rotation, not to the app's upright resting orientation.
+  /// This page is still open, and turning the phone is how its video is made
+  /// big (see allowWatchRotation). Resting here held a phone upright from the
+  /// first fullscreen exit until the page was reopened.
+  void onEmbedFullscreenExit() {
+    setFullscreen(false);
+    // Auto-advance hands the layout to app fullscreen before leaving the
+    // page's (fullscreenHandoffForSwitch); that layout is sideways and
+    // immersive on purpose, so do not undo it here.
+    if (isAppFullscreen.value) return;
+    _applyOwnScreen();
+  }
+
+  /// Asks the platform for the screen this page needs as it is right now:
+  /// sideways and immersive while the player fills the window, free to turn
+  /// with the system bars showing otherwise.
+  ///
+  /// Orientation and the bars are one setting each for the whole app. So
+  /// whenever something else has set them with this page still open (the
+  /// embed's fullscreen, a player page opened over it), this has to follow.
+  void _applyOwnScreen() {
+    final filled = isAppFullscreen.value || isFullscreen.value;
+    SystemChrome.setEnabledSystemUIMode(
+      filled ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+    );
+    if (filled) {
+      allowFullscreenRotation();
+    } else {
+      allowWatchRotation();
     }
   }
 
@@ -2677,6 +2711,13 @@ class WatchAnimeController extends GetxController
   /// The webview kept playing — audibly — underneath the pushed page, because
   /// nothing ever paused it. WebView.onPause (what `pause()` maps to on
   /// Android) suspends media and JS; resumed when the route pops back.
+  ///
+  /// The screen is taken back then too. Downloads can open the offline
+  /// player, and that page closes as the last player page would: the app's
+  /// upright resting orientation, wakelock off. A download finishing while
+  /// Downloads is on top gives the wakelock up as well. Nothing asked again
+  /// for this page, so its stream could not be turned and the screen could
+  /// sleep on it.
   Future<void> _openDownloadsOverPlayer() async {
     final wvc = webViewController;
     await quietWebViewCall(() => wvc?.pause());
@@ -2684,9 +2725,30 @@ class WatchAnimeController extends GetxController
     final nativeWasPlaying = native != null && !native.paused;
     if (nativeWasPlaying) await native.pause();
     await Get.toNamed(Routes.DOWNLOADS);
+    unawaited(_takeScreenBack());
     if (nativeWasPlaying && nativePlayer.value == native) await native.play();
     // Same instance check: the webview can be rebuilt while we were away.
     if (webViewController == wvc) await quietWebViewCall(() => wvc?.resume());
+  }
+
+  /// Gives this page its screen and the wakelock again once a page pushed
+  /// over it has closed.
+  ///
+  /// An offline player opened from Downloads rests the app when its route is
+  /// disposed, which is after its closing transition. Two quick backs get
+  /// here before that, and it would undo this a moment later, so it is
+  /// waited for: playingKey is set for exactly as long as one is open. The
+  /// wait is bounded in case one is open for another reason.
+  ///
+  /// Not for a page that closed underneath: its onClose rested the app, and
+  /// the rest of the app stays upright.
+  Future<void> _takeScreenBack() async {
+    for (var i = 0; i < 20 && downloads.playingKey != null && !isClosed; i++) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+    if (isClosed) return;
+    _applyOwnScreen();
+    WakelockPlus.enable();
   }
 
   /// The tap target for the watch-page download bar:

@@ -766,15 +766,9 @@ class PlayerWebView extends StatelessWidget {
         // The one place in the app that asks for landscape.
         allowFullscreenRotation();
       },
-      onExitFullscreen: (_) {
-        controller.setFullscreen(false);
-        // Auto-advance hands the layout to app fullscreen before leaving the
-        // page's (fullscreenHandoffForSwitch); that layout is sideways and
-        // immersive on purpose, so do not undo it here.
-        if (controller.isAppFullscreen.value) return;
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-        applyRestingOrientation();
-      },
+      // Frees the rotation again (the page is still open); the app's upright
+      // resting orientation is for when it closes.
+      onExitFullscreen: (_) => controller.onEmbedFullscreenExit(),
       shouldOverrideUrlLoading: (_, action) async {
         final url = action.request.url?.toString() ?? '';
         if (isMegaUrl(url)) {
