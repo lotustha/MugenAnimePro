@@ -685,10 +685,27 @@ class _CastRemoteViewState extends State<CastRemoteView> {
     // The session ended (from here, the TV's own remote or the
     // notification): nothing left to control.
     _ended = ever<CastSessionState>(cast.session, (s) {
-      if (s == CastSessionState.none && mounted) {
-        Navigator.of(context).maybePop();
-      }
+      if (s == CastSessionState.none && mounted) _leave();
     });
+  }
+
+  /// Takes this page, and only this page, off the stack (with any sheet it
+  /// opened). `maybePop` is not it: that pops whatever is on top, and it
+  /// does nothing at all when another route is pushed in the same turn, so
+  /// "Open episode" left the remote under the episode, and Back from there
+  /// landed on a remote with nothing to control.
+  void _leave() {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    final nav = Navigator.of(context);
+    if (!route.isCurrent) {
+      nav.popUntil((r) => r == route || r is PageRoute);
+    }
+    if (route.isCurrent) {
+      nav.pop();
+    } else {
+      nav.removeRoute(route);
+    }
   }
 
   @override
@@ -841,7 +858,7 @@ class _CastRemoteViewState extends State<CastRemoteView> {
           FilledButton.icon(
             key: const ValueKey('castOpenEpisode'),
             onPressed: () {
-              Navigator.of(context).maybePop();
+              _leave();
               openCastEpisode(path: key.toSiteRelativePath());
             },
             icon: const Icon(Icons.open_in_new_rounded, size: 18),

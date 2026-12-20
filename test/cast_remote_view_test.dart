@@ -72,6 +72,54 @@ void main() {
     });
   }
 
+  group('the remote leaves the stack', () {
+    Future<GlobalKey<NavigatorState>> open(WidgetTester tester) async {
+      final cast = CastService.to;
+      cast.session.value = CastSessionState.connected;
+      cast.deviceName.value = 'TV';
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(GetMaterialApp(
+          navigatorKey: nav, home: const Scaffold(body: Text('home'))));
+      nav.currentState!.push(PageRouteBuilder<void>(
+          pageBuilder: (_, __, ___) => const CastRemoteView()));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(CastRemoteView), findsOneWidget);
+      return nav;
+    }
+
+    testWidgets('when the session ends', (tester) async {
+      await open(tester);
+      CastService.to.session.value = CastSessionState.none;
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(CastRemoteView), findsNothing);
+      expect(find.text('home'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    // maybePop took the page on top instead, or nothing: Back from the
+    // episode then landed on a remote with no TV behind it.
+    testWidgets('and only the remote, when an episode is open over it',
+        (tester) async {
+      final nav = await open(tester);
+      nav.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('episode'))));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      CastService.to.session.value = CastSessionState.none;
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('episode'), findsOneWidget);
+      nav.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('home'), findsOneWidget);
+      expect(find.byType(CastRemoteView, skipOffstage: false), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('connecting card', () {
     testWidgets('says what is happening and offers a way out', (tester) async {
       final cast = CastService.to;
