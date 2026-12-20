@@ -40,6 +40,118 @@ void main() {
       expect(watchedKeysOf([Episode(id: 3, order: 3, episodeLink: '  ')]),
           isEmpty);
     });
+
+    test('the source site is not part of the key', () {
+      const key = '/episode/black-clover-1x12/';
+      for (final link in [
+        'https://animesky.app$key',
+        'https://animesalt.cx$key',
+        'http://animesky.top$key',
+        '  https://animesalt.cx$key\n',
+        key,
+      ]) {
+        expect(watchedKeyOf(Episode(id: 12, episodeLink: link)), key,
+            reason: link);
+      }
+    });
+
+    test('a Sub/Dub episode id is the key as it is', () {
+      // That catalogue's episodeLink is an id, not a link: nothing to strip.
+      const id = r'flaming-dodgeball-girl-danko-394e2$ep=1$id=8934';
+      expect(watchedKeyOf(Episode(id: 1, episodeLink: id)), id);
+      expect(watchedKeysOf([Episode(id: 1, episodeLink: id)]), {id});
+    });
+
+    test('a link that is only a site cannot be keyed', () {
+      // With the site gone nothing is left to tell one such row from
+      // another: a shared key would let one of them mark all of them watched.
+      for (final link in ['https://animesky.app', 'https://animesalt.cx/']) {
+        expect(watchedKeyOf(Episode(id: 3, episodeLink: link)), isNull,
+            reason: link);
+      }
+      expect(watchedKeysOf([Episode(id: 3, episodeLink: 'https://x.app/')]),
+          isEmpty);
+    });
+  });
+
+  // The server sends the link it scraped, site included, and the source has
+  // moved (animesky.top, animesky.app, animesalt.cx since 12-13). Phones keep
+  // the links as they were saved, with no expiry, so an episode stored under
+  // the old site has to count for the same episode under the new one:
+  // otherwise the ticks, the dimming and the open padlock in the grid all
+  // vanish the day the source moves, and the season forgets where it was.
+  group('a source that moved site', () {
+    Episode on(String host, int season, int order) => Episode(
+          id: order,
+          order: order,
+          title: 'Episode $order',
+          episodeLink: 'https://$host/episode/jujutsu-kaisen-${season}x$order/',
+        );
+
+    final stored = [on('animesky.app', 1, 20), on('animesky.top', 1, 3)];
+    final watched = watchedKeysOf(stored);
+
+    test('an episode watched on the old site is still watched', () {
+      expect(isEpisodeWatched(on('animesalt.cx', 1, 20), watched), isTrue);
+      expect(isEpisodeWatched(on('animesalt.cx', 1, 3), watched), isTrue);
+    });
+
+    test('and so is one the server sends as a bare path', () {
+      final bare = Episode(
+          id: 20, order: 20, episodeLink: '/episode/jujutsu-kaisen-1x20/');
+      expect(isEpisodeWatched(bare, watched), isTrue);
+      // The other way round too: stored bare, listed with a site.
+      expect(
+          isEpisodeWatched(on('animesalt.cx', 1, 20), watchedKeysOf([bare])),
+          isTrue);
+    });
+
+    test('the move marks nothing that was not watched', () {
+      expect(isEpisodeWatched(on('animesalt.cx', 1, 21), watched), isFalse);
+      expect(isEpisodeWatched(on('animesalt.cx', 2, 20), watched), isFalse);
+      expect(isEpisodeWatched(on('animesalt.cx', 1, 2), watched), isFalse);
+    });
+
+    test('the season resumes where it was left, across the move', () {
+      final season = List.generate(24, (i) => on('animesalt.cx', 1, i + 1));
+      expect(resumeTargetIn(season, watched)?.order, 20);
+    });
+
+    test('the stored row is the same episode, so it is replaced, not doubled',
+        () {
+      expect(
+          sameStoredEpisode(
+              on('animesky.app', 1, 20), on('animesalt.cx', 1, 20)),
+          isTrue);
+      expect(
+          sameStoredEpisode(
+              on('animesky.app', 1, 20), on('animesalt.cx', 2, 20)),
+          isFalse);
+      // What LocalStorageService.setWatchedEpisode does with the list.
+      final list = [...stored];
+      final again = on('animesalt.cx', 1, 20);
+      list.removeWhere((e) => sameStoredEpisode(e, again));
+      list.insert(0, again);
+      expect(list.map((e) => e.episodeLink), [
+        'https://animesalt.cx/episode/jujutsu-kaisen-1x20/',
+        'https://animesky.top/episode/jujutsu-kaisen-1x3/',
+      ]);
+    });
+
+    test('the same episode kept under two sites counts once', () {
+      // Lists that already doubled before this was fixed.
+      expect(
+          watchedKeysOf([on('animesky.app', 1, 20), on('animesalt.cx', 1, 20)]),
+          hasLength(1));
+    });
+
+    test('what is stored keeps the link the server gave', () {
+      // Only the comparison leaves the site out. Nothing is rewritten on the
+      // phone, so there is no migration to go wrong.
+      final row = on('animesalt.cx', 1, 20);
+      expect(Episode.fromJson(row.toJson()).episodeLink,
+          'https://animesalt.cx/episode/jujutsu-kaisen-1x20/');
+    });
   });
 
   group('isEpisodeWatched', () {

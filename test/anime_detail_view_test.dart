@@ -608,6 +608,22 @@ void main() {
       expect(find.text('Resume S1 · Ep 5'), findsOneWidget);
     });
 
+    testWidgets('Resume still finds an episode watched before the source moved',
+        (t) async {
+      // Stored with the site it came from then; the list no longer names it.
+      final c = await _pump(t);
+      _storage.watched = [
+        Episode(
+            order: 5,
+            episodeLink: 'https://animesky.app/episode/naruto-shippuden-1x5/'),
+      ];
+      c.refreshWatched();
+      await t.pump();
+      expect(find.text('Resume S1 · Ep 5'), findsOneWidget);
+      expect(c.isWatched(c.episodeList[4]), isTrue);
+      expect(c.isWatched(c.episodeList[5]), isFalse);
+    });
+
     testWidgets('List toggles Saved; download opens the Episodes tab',
         (t) async {
       final c = await _pump(t);

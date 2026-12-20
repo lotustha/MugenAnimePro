@@ -176,9 +176,26 @@ WatchOpenIntent? watchOpenIntentOf(Object? args) {
 ///
 /// Ratings and comments were moved off the order number for this same
 /// collision; this is the last reader that had not caught up.
+///
+/// The path WITHOUT the site it came from ([SiteRelativePath]). The Hindi
+/// catalogue sends `episodeLink` as the link it scraped, site included, and
+/// the key used to be that whole string. The source has moved more than once
+/// (animesky.top, animesky.app, animesalt.cx), and on the day it moved nothing
+/// stored on the phone matched any more: the ticks and the dimming went, the
+/// grid closed its padlocks again, the season forgot where it had been left,
+/// and the next play stored a second row for an episode already in the list.
+///
+/// Only for COMPARING. Rows are still written with the link exactly as it
+/// arrived; both sides are reduced to the key here, at read time, so a row
+/// saved under any old site (or by the offline player, from a download made
+/// back then) matches as it is, with nothing to migrate.
+///
+/// A Sub/Dub `episodeLink` is an id, not a link, and comes through untouched.
+/// A link that is nothing but a site has no key rather than an empty one: an
+/// empty key would be shared by every such row.
 String? watchedKeyOf(Episode episode) {
-  final link = episode.episodeLink?.trim();
-  return (link == null || link.isEmpty) ? null : link;
+  final key = episode.episodeLink?.trim().toSiteRelativePath();
+  return (key == null || key.isEmpty || key == '/') ? null : key;
 }
 
 /// The keys of everything stored as watched for one title.
@@ -209,6 +226,9 @@ Episode? resumeTargetIn(List<Episode> list, Set<String> watchedKeys) {
 }
 
 /// Whether two stored records describe the same episode.
+///
+/// By [watchedKeyOf], so the same episode under two sites is one record: the
+/// stored list replaces the old row instead of growing a second one.
 ///
 /// Falls back to the id only when NEITHER side has a path, so a legacy row can
 /// still be replaced without letting season 2 episode 5 delete season 1
