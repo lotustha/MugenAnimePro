@@ -1,3 +1,4 @@
+import 'package:suraj_anime/app/modules/cast/cast_ui.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
@@ -203,11 +204,18 @@ class _HomeScreenViewState extends State<HomeScreenView> {
     return Scaffold(
       extendBody: true,
       body: body,
-      bottomNavigationBar: Obx(() => AppBottomNav(
-            currentIndex: controller.currentIndex.value,
-            onTap: controller.changePage,
-            tabs: controller.tabs,
-          )),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Casting: the mini controller rides above the tabs.
+          const MiniCastBar(),
+          Obx(() => AppBottomNav(
+                currentIndex: controller.currentIndex.value,
+                onTap: controller.changePage,
+                tabs: controller.tabs,
+              )),
+        ],
+      ),
     );
   }
 

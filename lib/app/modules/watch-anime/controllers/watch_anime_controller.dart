@@ -13,6 +13,7 @@ import 'package:suraj_anime/app/data/global_settings_provider.dart';
 import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/data/offline/anikoto_download.dart';
 import 'package:suraj_anime/app/data/offline/download_embed.dart';
+import 'package:suraj_anime/app/data/cast/cast_service.dart';
 import 'package:suraj_anime/app/data/offline/download_gate.dart';
 import 'package:suraj_anime/app/data/offline/download_service.dart';
 import 'package:suraj_anime/app/data/offline/fireplayer_client.dart';
@@ -22,6 +23,8 @@ import 'package:suraj_anime/app/model/episode.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
 import 'package:suraj_anime/app/modules/watch-anime/controllers/up_next_offer.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/native_playback_controller.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/native_player_host_ui.dart'
+    show formatEpisodeLine;
 import 'package:suraj_anime/app/modules/watch-anime/playback/playback_resolver.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/playback_surface.dart';
 import 'package:suraj_anime/app/modules/watch-anime/views/download_picker_sheet.dart';
@@ -251,7 +254,7 @@ Server? nextPlayableServer(List<Server> ordered, Set<String> deadServerIds) {
 
 class WatchAnimeController extends GetxController
     with PlaybackSurfaceDriver, NativePlaybackDriver, WidgetsBindingObserver
-    implements PartyFollowTarget {
+    implements PartyFollowTarget, CastHost {
   // Not final: a member following a VIP host who moves the party to another
   // TITLE gets both reassigned in place by _reloadTitleForFollow, the same
   // way openWatchParty resolves them before navigating here.
@@ -751,6 +754,9 @@ class WatchAnimeController extends GetxController
     // the fullscreen gesture here -- see allowWatchRotation.
     allowWatchRotation();
     WakelockPlus.enable();
+    CastService.to.attachHost(this);
+    // The Cast SDK starts with the first watch page, never at launch.
+    unawaited(CastService.to.start());
   }
 
   /// Hooks a live room controller into this page: playhead feed, room-state
@@ -2399,9 +2405,12 @@ class WatchAnimeController extends GetxController
     if (server.serverId.isEmpty) return;
 
     final fresh = _freshServer(server);
-    final pref = nativeFailedServerIds.contains(fresh.id)
-        ? PlayerPreference.web
-        : _episodePlayerOverride ?? _playerPreference;
+    // Casting needs the direct stream whatever the phone's player setting.
+    final pref = castingHere
+        ? PlayerPreference.native
+        : nativeFailedServerIds.contains(fresh.id)
+            ? PlayerPreference.web
+            : _episodePlayerOverride ?? _playerPreference;
     PlaybackPlan plan;
     try {
       plan = await resolvePlayback(fresh, pref,
@@ -2415,6 +2424,12 @@ class WatchAnimeController extends GetxController
     // The viewer moved on (another server, another episode) while this
     // resolved: the newer request owns the screen.
     if (request != _planRequest || isClosed) return;
+    if (castingHere) {
+      // The TV plays it; the phone's players stay off.
+      await _castPlan(plan, fresh,
+          stillCurrent: () => request == _planRequest && !isClosed);
+      return;
+    }
     if (plan is NativePlan) {
       // The webview is leaving the tree; nothing may script it any more, and
       // its HTML5 fullscreen (which hides the Flutter chrome) goes with it.
@@ -2860,6 +2875,160 @@ class WatchAnimeController extends GetxController
       WakelockPlus.disable();
     }
     SecureScreen.release();
+    CastService.to.detachHost(this);
     super.onClose();
+  }
+
+  // ── Google Cast ───────────────────────────────────────────────────────────
+  //
+  // While a cast session is live, the watch page plays to the TV instead of
+  // the phone: every episode, server or Sub/Dub change still goes through
+  // getEpisodeLink, which hands the resolved stream to [_castPlan] in place of
+  // the phone's player. Next episode, auto-advance and the up-next card are
+  // the page's own.
+
+  CastService get _cast => CastService.to;
+
+  /// Whether the TV, not this phone, plays the episode on screen.
+  bool get castingHere => _cast.connected && identical(_cast.host, this);
+
+  /// Episodes already paid for with the one ad per cast (by link): switching
+  /// server, quality or audio on the same episode costs nothing more.
+  final Set<String> _castPaid = {};
+
+  /// Servers of this episode the TV was already sent to without success, so
+  /// the fallback to the next castable server cannot go round in circles.
+  final Set<String> _castTried = {};
+  String _castTriedFor = '';
+
+  /// The intro/outro auto-skip on the TV fires once per range.
+  final Set<int> _castSkipped = {};
+
+  @override
+  void castSessionStarted() {
+    if (isClosed) return;
+    // The phone's own player stops: from here the TV plays.
+    releaseNativePlayer();
+    final server = currentSelectedServer.value;
+    if (currentPlayingEpisode.value == null || server.serverId.isEmpty) return;
+    loadingVideo.value = true;
+    getEpisodeLink(server).then((_) => loadingVideo.value = false);
+  }
+
+  @override
+  void castSessionEnded(Duration at) {
+    if (isClosed) return;
+    _castSkipped.clear();
+    // Carry on, on the phone, from where the TV was.
+    if (at > Duration.zero) playheadSecondsRx.value = at.inSeconds;
+    final server = currentSelectedServer.value;
+    if (currentPlayingEpisode.value == null || server.serverId.isEmpty) return;
+    loadingVideo.value = true;
+    getEpisodeLink(server).then((_) => loadingVideo.value = false);
+  }
+
+  @override
+  void castEpisodeFinished() {
+    if (isClosed) return;
+    onEpisodeFinished();
+  }
+
+  @override
+  void castProgress(Duration position, Duration duration) {
+    if (isClosed || duration <= Duration.zero) return;
+    updateWatchProgress(position.inMilliseconds / duration.inMilliseconds,
+        positionSeconds: position.inMilliseconds / 1000.0);
+    if (!autoSkip.value) return;
+    final info = currentPlayEpisodeInfo.value;
+    final skip = skipAt(position, info.intro, info.outro);
+    if (skip != null && _castSkipped.add(skip.to)) {
+      unawaited(_cast.seekTo(Duration(seconds: skip.to)));
+      noteAutoSkipped(skip.kind == SkipKind.intro ? 'Intro' : 'Outro');
+    }
+  }
+
+  @override
+  void castLoadFailed(String message) {
+    if (isClosed) return;
+    _castFallback(currentSelectedServer.value, message);
+  }
+
+  /// [server] could not be cast: moves to the next castable server of the
+  /// episode not yet tried, or says so.
+  void _castFallback(Server server, String message) {
+    _castTried.add(server.id);
+    final info = currentPlayEpisodeInfo.value;
+    final next = [
+      ...info.subServers,
+      ...info.dubServers,
+      ...info.rawServers,
+    ].firstWhereOrNull(
+        (s) => serverCastable(s) && !_castTried.contains(s.id));
+    if (next != null) {
+      AppNotice.show(
+        title: 'Trying another server',
+        message: '${server.label} could not be cast. Switching to ${next.label}.',
+        icon: Icons.cast_rounded,
+      );
+      onServerSelected(next);
+      return;
+    }
+    loadingVideo.value = false;
+    AppNotice.show(
+      title: "Can't cast this episode",
+      message: message,
+      icon: Icons.cast_rounded,
+    );
+  }
+
+  /// Sends [plan] (the resolved stream of [server]) to the TV, after the one
+  /// ad per cast episode.
+  Future<void> _castPlan(PlaybackPlan plan, Server server,
+      {required bool Function() stillCurrent}) async {
+    final episode = currentPlayingEpisode.value;
+    final key = episode?.episodeLink ?? '';
+    if (key != _castTriedFor) {
+      _castTriedFor = key;
+      _castTried.clear();
+      _castSkipped.clear();
+    }
+    if (plan is! NativePlan) {
+      _castFallback(
+          server, "This episode's servers can only play on the phone.");
+      return;
+    }
+    if (!_castPaid.contains(key)) {
+      if (!await gateCastWithAdOrVip(ads: _ads)) return;
+      if (!stillCurrent()) return;
+      _castPaid.add(key);
+    }
+    final box = GetStorage();
+    final prefs = NativePlayerPrefs.load(box);
+    final info = currentPlayEpisodeInfo.value;
+    try {
+      await _cast.load(
+        CastMedia(
+          plan: plan,
+          title: mainAnime.title,
+          series: mainAnime.title,
+          episodeLabel: formatEpisodeLine(episode) ?? '',
+          poster: shortAnimeDetail.imageUrl,
+          episodeKey: key,
+          intro: info.intro,
+          outro: info.outro,
+        ),
+        startAt: Duration(seconds: playheadSecondsRx.value),
+        subtitlePref: prefs.subtitle,
+        rate: prefs.speed,
+      );
+    } on CastLoadError catch (e) {
+      if (!stillCurrent()) return;
+      if (e.message.contains('Wi-Fi')) {
+        AppNotice.show(
+            title: "Can't cast", message: e.message, icon: Icons.wifi_off);
+        return;
+      }
+      _castFallback(server, e.message);
+    }
   }
 }

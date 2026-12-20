@@ -4,6 +4,8 @@
 /// names simply went public ([WatchPlayer] was `WatchPlayer`, and so on).
 library;
 
+import 'package:suraj_anime/app/data/cast/cast_service.dart';
+import 'package:suraj_anime/app/modules/cast/cast_ui.dart';
 import 'dart:collection';
 
 import 'package:flutter/material.dart';
@@ -153,6 +155,8 @@ class PlayerChrome extends StatelessWidget {
                 ),
               ),
             ),
+            // Google Cast; invisible until a cast device is on the network.
+            const CastButton(),
             PlayerOverflowMenu(controller: controller),
             // Fullscreen, mirroring Back across the player.
             //
@@ -300,6 +304,10 @@ class WatchPlayer extends StatelessWidget {
         width: width,
         height: height,
         child: Obx(() {
+          // On the TV: the casting card stands where the video was.
+          if (controller.castingHere) {
+            return CastingCard(controller: controller);
+          }
           final src = controller.currentPlayingEpisodeVideoSource.value;
           // The native player when this episode resolved to a direct stream;
           // the web player otherwise, and whenever native gives up.
@@ -394,6 +402,9 @@ class WatchPlayer extends StatelessWidget {
                             controller.previousPlayingEpisode.value == null
                                 ? null
                                 : controller.playPreviousEpisode,
+                        onCast: CastService.to.available
+                            ? () => showCastDevicePicker(context)
+                            : null,
                       ),
                       // The controls come and go with the page's chrome.
                       controlsVisible: controller.chromeVisible,

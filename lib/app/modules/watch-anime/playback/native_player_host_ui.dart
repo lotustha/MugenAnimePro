@@ -24,6 +24,7 @@ class NativePlayerHostUi {
     this.onSelectAudio,
     this.onNextEpisode,
     this.onPreviousEpisode,
+    this.onCast,
   });
 
   /// The anime's title, first line of the top bar.
@@ -66,6 +67,9 @@ class NativePlayerHostUi {
   /// Plays the episode before this one: a `Prev ep` button beside
   /// `Next ep` (Kiro's player had it in the old ⋮ menu). Null hides it.
   final VoidCallback? onPreviousEpisode;
+
+  /// Opens the cast device picker; null while no cast device is around.
+  final VoidCallback? onCast;
 }
 
 /// `E1 · Nora Inu "G"`; just `E5` when the title is empty or only repeats

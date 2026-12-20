@@ -76,6 +76,31 @@ Future<bool> gateDownloadWithAdOrVip({required AdsService ads}) {
   );
 }
 
+/// Casting an episode to a TV: one short video, as a download costs (owner
+/// rule 2026-12-16): VIP casts free, the ad-free window does not cover it.
+/// Same rules and ad path as [gateDownloadWithAdOrVip]; only the words differ.
+Future<bool> gateCastWithAdOrVip({required AdsService ads}) {
+  return runDownloadGate(
+    adsEnabled: () => ads.adsEnabled,
+    confirm: () => ads.showUnlockChoice(
+      title: 'Cast this episode to your TV?',
+      message: ads.vipPurchasable
+          ? 'Watch one short video to cast it. '
+              'Or go VIP to cast with no ads at all.'
+          : 'Watch one short video to cast it.',
+    ),
+    showAd: () => ads.showRewardedAd(optIn: false),
+    adUnavailable: ads.showAdUnavailable,
+    openVip: () async {
+      await Get.toNamed(Routes.VIP_PAGE);
+    },
+    onEarned: ads.grantAdFreeWindow,
+    onSkipped: () => AppNotice.show(
+        title: 'Ad Required',
+        message: 'Please watch the full ad to cast this episode.'),
+  );
+}
+
 /// The gate's rules, with the dialogs and the ad passed in so they are tested
 /// without AdMob or a navigator.
 ///

@@ -38,6 +38,10 @@ const _kMimePlaylist = 'application/vnd.apple.mpegurl';
 const _kPath = 's';
 const _kUpstream = 'u';
 
+/// Query parameter that keeps one video variant of a master playlist (the
+/// TV's quality choice, see [keepOnlyVariant]).
+const _kVariant = 'v';
+
 /// How long the upstream may take to connect, to answer with its headers, and
 /// to send its next piece of a body. A player that gives up sooner closes its
 /// connection, which ends the request here too.
@@ -99,16 +103,104 @@ String rewritePlaylist(
   return lines.join('\n');
 }
 
+/// [text] with only the [index]-th `#EXT-X-STREAM-INF` variant (counted
+/// from 0, in the playlist's order) kept, for a TV that is told to play one
+/// quality. Every other line stays, so the `#EXT-X-MEDIA` audio and subtitle
+/// renditions the kept variant points at are still there. A playlist that is
+/// not a master, or an index out of range, comes back as it was.
+String keepOnlyVariant(String text, int index) {
+  final lines = text.split('\n');
+  final variants = <int>[];
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].trim().startsWith('#EXT-X-STREAM-INF')) variants.add(i);
+  }
+  if (index < 0 || index >= variants.length) return text;
+  final drop = <int>{};
+  for (var v = 0; v < variants.length; v++) {
+    if (v == index) continue;
+    final tag = variants[v];
+    drop.add(tag);
+    // The variant's URI is the next line that is not empty or a comment.
+    for (var j = tag + 1; j < lines.length; j++) {
+      final t = lines[j].trim();
+      if (t.isEmpty) continue;
+      if (!t.startsWith('#')) drop.add(j);
+      break;
+    }
+  }
+  return [
+    for (var i = 0; i < lines.length; i++)
+      if (!drop.contains(i)) lines[i],
+  ].join('\n');
+}
+
+/// The private IPv4 address of the phone's Wi-Fi (or Ethernet) among
+/// [interfaces], given as (interface name, address) pairs: the address a TV
+/// on the same network reaches the phone at. Mobile-data and VPN interfaces
+/// are skipped; null when the phone is on no local network.
+String? lanAddressOf(List<(String name, String address)> interfaces) {
+  bool private(String a) {
+    final p = a.split('.').map(int.tryParse).toList();
+    if (p.length != 4 || p.any((e) => e == null)) return false;
+    final a0 = p[0]!, a1 = p[1]!;
+    return a0 == 10 ||
+        (a0 == 172 && a1 >= 16 && a1 <= 31) ||
+        (a0 == 192 && a1 == 168);
+  }
+
+  int rank(String name) {
+    final n = name.toLowerCase();
+    if (n.startsWith('wlan') || n.startsWith('wifi')) return 0;
+    if (n.startsWith('eth') || n.startsWith('en')) return 1;
+    if (n.startsWith('ap') || n.startsWith('swlan')) return 2;
+    return 3;
+  }
+
+  final candidates = [
+    for (final (name, address) in interfaces)
+      if (private(address) &&
+          !name.toLowerCase().startsWith('rmnet') &&
+          !name.toLowerCase().startsWith('tun') &&
+          !name.toLowerCase().startsWith('ccmni') &&
+          !name.toLowerCase().startsWith('dummy'))
+        (name, address),
+  ]..sort((x, y) => rank(x.$1).compareTo(rank(y.$1)));
+  return candidates.isEmpty ? null : candidates.first.$2;
+}
+
+/// The phone's address on the local network ([lanAddressOf] over the real
+/// interfaces), or null when there is none.
+Future<String?> findLanAddress() async {
+  try {
+    final list = await NetworkInterface.list(
+        type: InternetAddressType.IPv4, includeLoopback: false);
+    return lanAddressOf([
+      for (final i in list)
+        for (final a in i.addresses) (i.name, a.address),
+    ]);
+  } catch (_) {
+    return null;
+  }
+}
+
 class StreamProxy {
-  StreamProxy._(this._server, this._client, this._headers)
+  StreamProxy._(this._server, this._client, this._headers, this._host,
+      {required this.forCast})
       : port = _server.port,
         _token = _newToken();
 
   final HttpServer _server;
   final HttpClient _client;
   final Map<String, String> _headers;
+  final String _host;
   final String _token;
   Future<void>? _closing;
+
+  /// Serves a Cast receiver on the local network rather than the phone's own
+  /// player: answers browser CORS (the receiver is a web page that fetches
+  /// playlists and segments with XHR) and names media types the receiver
+  /// cannot guess (segments disguised as .js/.css/.woff, subtitles).
+  final bool forCast;
 
   /// The loopback port this proxy answers on.
   final int port;
@@ -116,13 +208,24 @@ class StreamProxy {
   /// Binds a proxy on 127.0.0.1 that fetches every upstream URL with
   /// [headers] (the stream's media headers), through [client] or a new
   /// [newPinnedHttpClient]. The client is closed with the proxy.
+  ///
+  /// With [lanAddress] (the phone's Wi-Fi IPv4, [findLanAddress]) it binds
+  /// there instead, for a Cast device on the same network, and serves it as
+  /// [forCast] describes. The random token in every path is then the only
+  /// thing that lets a request through, so the proxy is started per cast
+  /// session and closed with it.
   static Future<StreamProxy> start(Map<String, String> headers,
-      {HttpClient? client}) async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      {HttpClient? client, String? lanAddress}) async {
+    final bindTo = lanAddress == null
+        ? InternetAddress.loopbackIPv4
+        : InternetAddress(lanAddress, type: InternetAddressType.IPv4);
+    final server = await HttpServer.bind(bindTo, 0);
     final proxy = StreamProxy._(
       server,
       (client ?? newPinnedHttpClient())..connectionTimeout = _kConnectTimeout,
       Map.unmodifiable(headers),
+      bindTo.address,
+      forCast: lanAddress != null,
     );
     // Each request runs in a guarded zone. When the player has stopped reading
     // (full buffer), the upstream body sits paused mid-read, and closing the
@@ -145,15 +248,18 @@ class StreamProxy {
     return base64Url.encode(List<int>.generate(24, (_) => random.nextInt(256)));
   }
 
-  /// The local URL that fetches [upstream] through this proxy.
-  Uri urlFor(Uri upstream) => Uri(
+  /// The local URL that fetches [upstream] through this proxy. With
+  /// [variant], a master playlist is served with only that video variant
+  /// ([keepOnlyVariant]).
+  Uri urlFor(Uri upstream, {int? variant}) => Uri(
         scheme: 'http',
-        host: InternetAddress.loopbackIPv4.address,
+        host: _host,
         port: port,
         pathSegments: [_token, _kPath],
         queryParameters: {
           _kUpstream:
               base64Url.encode(utf8.encode('$upstream')).replaceAll('=', ''),
+          if (variant != null) _kVariant: '$variant',
         },
       );
 
@@ -204,6 +310,18 @@ class StreamProxy {
   Future<void> _handle(HttpRequest request) async {
     final response = request.response;
     try {
+      if (forCast) {
+        response.headers
+          ..set('Access-Control-Allow-Origin', '*')
+          ..set('Access-Control-Allow-Headers', '*')
+          ..set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+          ..set('Access-Control-Expose-Headers',
+              'Content-Length, Content-Range, Accept-Ranges');
+        if (request.method.toUpperCase() == 'OPTIONS') {
+          await _refuse(response, HttpStatus.noContent);
+          return;
+        }
+      }
       final upstream = _upstreamOf(request.uri);
       if (upstream == null) {
         await _refuse(response, HttpStatus.notFound);
@@ -230,7 +348,8 @@ class StreamProxy {
         await _refuse(response, HttpStatus.badGateway);
         return;
       }
-      await _relay(method, upstream, answer, response);
+      await _relay(method, upstream, answer, response,
+          variant: int.tryParse(request.uri.queryParameters[_kVariant] ?? ''));
     } catch (_) {
       // A torn-down connection mid-seek is normal; never let it crash the app.
       try {
@@ -257,7 +376,8 @@ class StreamProxy {
   }
 
   Future<void> _relay(String method, Uri upstream, HttpClientResponse answer,
-      HttpResponse response) async {
+      HttpResponse response,
+      {int? variant}) async {
     final body = StreamIterator<List<int>>(answer.timeout(_kIdleTimeout));
     try {
       // The start of the body, read to tell a playlist from media.
@@ -286,7 +406,8 @@ class StreamProxy {
               throw const FormatException('Playlist too large');
             }
           }
-          final text = utf8.decode(bytes.takeBytes(), allowMalformed: true);
+          var text = utf8.decode(bytes.takeBytes(), allowMalformed: true);
+          if (variant != null) text = keepOnlyVariant(text, variant);
           rewritten = utf8.encode(
               rewritePlaylist(text, _answeredFrom(upstream, answer), urlFor));
         } catch (_) {
@@ -306,7 +427,8 @@ class StreamProxy {
       // Media, or an error the host answered with: passed on as it is, and
       // as it arrives.
       response.statusCode = answer.statusCode;
-      final type = answer.headers.value(HttpHeaders.contentTypeHeader);
+      var type = answer.headers.value(HttpHeaders.contentTypeHeader);
+      if (forCast) type = castMediaType(upstream, type, head);
       if (type == null) {
         response.headers.removeAll(HttpHeaders.contentTypeHeader);
       } else {
@@ -348,6 +470,28 @@ class StreamProxy {
     while (await body.moveNext()) {
       yield body.current;
     }
+  }
+
+  /// The type a Cast receiver is told for a body from [upstream] that the
+  /// host called [type] and that starts with [head]. The receiver goes by
+  /// the type: MPEG-TS served as text/javascript (the hosts disguise their
+  /// segments) or subtitles as text/plain would not play.
+  static String? castMediaType(
+      Uri upstream, String? type, List<List<int>> head) {
+    final path = upstream.path.toLowerCase();
+    if (path.endsWith('.vtt')) return 'text/vtt; charset=utf-8';
+    if (path.endsWith('.srt')) return 'text/plain; charset=utf-8';
+    final first = head.isNotEmpty && head.first.isNotEmpty
+        ? head.first.first
+        : (head.length > 1 && head[1].isNotEmpty ? head[1].first : null);
+    if (first == 0x47) return 'video/mp2t';
+    // A ranged answer was not sniffed: go by the disguise itself.
+    if (head.isEmpty &&
+        RegExp(r'\.(js|css|woff2?|ico|txt|html?|jpe?g|png|webp|gif)$')
+            .hasMatch(path)) {
+      return 'video/mp2t';
+    }
+    return type;
   }
 
   static bool _isPlaylistType(ContentType? type) =>

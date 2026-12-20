@@ -765,6 +765,16 @@ class _NativePlayerControlsState extends State<NativePlayerControls> {
             labelRank: 3,
             onTap: ui.onNextEpisode!,
           ),
+        // Google Cast, only while a cast device is on the network.
+        if (ui.onCast != null)
+          PlayerControlItem(
+            key: 'cast',
+            icon: Icons.cast_rounded,
+            name: 'Cast to TV',
+            text: 'Cast',
+            labelRank: 6,
+            onTap: ui.onCast!,
+          ),
       ];
 
   Widget _countdownPill(int seconds, VoidCallback onNext) {
