@@ -336,6 +336,152 @@ void main() {
     });
   });
 
+  group('the chips at phone width', () {
+    // A Kiro chip centres itself in the width it is given, which in a Wrap
+    // is the whole line: the phone showed one chip per row.
+    const phone = Size(411, 891);
+
+    Map<double, int> rows(WidgetTester tester) {
+      final out = <double, int>{};
+      for (final l in kBuiltInLanguages) {
+        final chip = find.byKey(LanguageChips.chipKey(l.code));
+        expect(chip, findsOneWidget, reason: l.name);
+        final dy = tester.getTopLeft(chip).dy;
+        out[dy] = (out[dy] ?? 0) + 1;
+      }
+      return out;
+    }
+
+    void expectSharedRows(WidgetTester tester) {
+      final r = rows(tester);
+      expect(r.values.any((n) => n >= 2), isTrue,
+          reason: 'at least two chips share a row: $r');
+      expect(r.length, lessThanOrEqualTo(5),
+          reason: '9 chips take a few rows, not one each: $r');
+      for (final l in kBuiltInLanguages) {
+        final w = tester.getSize(find.byKey(LanguageChips.chipKey(l.code)));
+        expect(w.width, lessThan(phone.width - 40),
+            reason: '${l.name} hugs its label');
+      }
+    }
+
+    testWidgets('the sheet puts several chips on a row', (tester) async {
+      await setSize(tester, phone);
+      late BuildContext home;
+      await tester.pumpWidget(frame(Builder(builder: (context) {
+        home = context;
+        return const Scaffold(body: SizedBox.expand());
+      })));
+      final pref = memoryLanguage({});
+      unawaited(askPreferredLanguage(home, language: pref));
+      await tester.pumpAndSettle();
+      expect(find.byType(PreferredLanguageSheet), findsOneWidget);
+      expectSharedRows(tester);
+      // A chip still selects by a tap on its label.
+      await tester.tap(find.text('Tamil'));
+      await tester.pump();
+      await tester.tap(find.byKey(PreferredLanguageSheet.continueKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(PreferredLanguageSheet), findsNothing);
+    });
+
+    testWidgets('the page puts several chips on a row', (tester) async {
+      await setSize(tester, phone);
+      await tester.pumpWidget(frame(PreferredLanguageView(
+          language: memoryLanguage({}), onDone: () {})));
+      await tester.pumpAndSettle();
+      expectSharedRows(tester);
+    });
+  });
+
+  group('the one-time sheet behind long launch messages', () {
+    Future<BuildContext> pumpHome(WidgetTester tester) async {
+      await setSize(tester, const Size(360, 800));
+      late BuildContext home;
+      await tester.pumpWidget(frame(Builder(builder: (context) {
+        home = context;
+        return const Scaffold(body: SizedBox.expand());
+      })));
+      return home;
+    }
+
+    testWidgets('messages read for 30 seconds still get the question after',
+        (tester) async {
+      final home = await pumpHome(tester);
+      final pref = memoryLanguage({})..markAccountRead();
+      final messages = Completer<void>();
+      final asking = maybeAskLanguageOnce(home,
+          language: pref, launchMessages: messages.future);
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.byType(PreferredLanguageSheet), findsNothing);
+      messages.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(PreferredLanguageSheet), findsOneWidget);
+      await tester.tap(find.byKey(PreferredLanguageSheet.skipKey));
+      await tester.pumpAndSettle();
+      await asking;
+      expect(pref.answered, isTrue);
+    });
+
+    testWidgets('a dialog still on top: waits and asks once it closes',
+        (tester) async {
+      final home = await pumpHome(tester);
+      final pref = memoryLanguage({})..markAccountRead();
+      unawaited(showDialog<void>(
+          context: home,
+          builder: (_) => const AlertDialog(content: Text('step 2'))));
+      await tester.pumpAndSettle();
+      final asking = maybeAskLanguageOnce(home,
+          language: pref, launchMessages: Future<void>.value());
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.byType(PreferredLanguageSheet), findsNothing,
+          reason: 'never stacked over the dialog');
+      expect(pref.answered, isFalse, reason: 'not given up either');
+      Navigator.of(tester.element(find.text('step 2'))).pop();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.byType(PreferredLanguageSheet), findsOneWidget);
+      await tester.tap(find.text('Hindi'));
+      await tester.pump();
+      await tester.tap(find.byKey(PreferredLanguageSheet.continueKey));
+      await tester.pumpAndSettle();
+      await asking;
+      expect(pref.code, 'hi');
+    });
+
+    testWidgets('a screen left on top past the cap: not asked this launch',
+        (tester) async {
+      final home = await pumpHome(tester);
+      final pref = memoryLanguage({})..markAccountRead();
+      unawaited(showDialog<void>(
+          context: home,
+          builder: (_) => const AlertDialog(content: Text('stuck'))));
+      await tester.pumpAndSettle();
+      final asking = maybeAskLanguageOnce(home,
+          language: pref,
+          launchMessages: Future<void>.value(),
+          homeWait: const Duration(seconds: 5));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await asking;
+      expect(find.byType(PreferredLanguageSheet), findsNothing);
+      expect(pref.answered, isFalse, reason: 'asked again next launch');
+    });
+
+    test('the long caps are for a hang, not for reading', () {
+      expect(kLanguageLaunchMessagesWait, greaterThanOrEqualTo(
+          const Duration(minutes: 3)));
+      expect(kLanguageHomeWait, greaterThanOrEqualTo(
+          const Duration(minutes: 1)));
+    });
+  });
+
   group('the Settings row', () {
     testWidgets('shows the choice and changes it with the same chips',
         (tester) async {

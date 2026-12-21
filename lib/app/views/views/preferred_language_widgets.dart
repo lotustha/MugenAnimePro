@@ -120,11 +120,15 @@ class LanguageChips extends StatelessWidget {
       spacing: KiroTokens.gutterSm,
       children: [
         for (final l in languages)
-          KiroPill(
-            key: chipKey(l.code),
-            label: l.name,
-            selected: l.code == selected,
-            onTap: () => onSelected(l.code),
+          // IntrinsicWidth: a KiroPill centres itself in the width it is
+          // given, which in a Wrap is the whole line (one chip per row).
+          IntrinsicWidth(
+            child: KiroPill(
+              key: chipKey(l.code),
+              label: l.name,
+              selected: l.code == selected,
+              onTap: () => onSelected(l.code),
+            ),
           ),
       ],
     );
@@ -162,25 +166,38 @@ Future<LanguagePick?> askPreferredLanguage(
 /// asks anyway (a phone that cannot reach the server).
 const Duration kLanguageAccountWait = Duration(seconds: 6);
 
-/// How long the one-time question waits for the launch messages (the
-/// message center's fetch and its dialogs) before it asks anyway.
-const Duration kLanguageLaunchMessagesWait = Duration(seconds: 10);
+/// The longest the one-time question waits for the launch messages (the
+/// message center's fetch and every dialog it opens). The question waits
+/// for them to close however long they are read; this cap is only for a
+/// fetch that never completes.
+const Duration kLanguageLaunchMessagesWait = Duration(minutes: 3);
+
+/// The longest the one-time question waits for Home to be on top again
+/// (a dialog or a screen opened over it) before it leaves the question to
+/// the next launch.
+const Duration kLanguageHomeWait = Duration(minutes: 3);
+
+/// How often the question looks whether Home is on top again.
+const Duration kLanguageHomePoll = Duration(milliseconds: 500);
 
 /// Asks the language question once, for viewers who were signed in before
 /// it existed. Home calls it right after the 18+ question's turn, so the two
 /// sheets never stack.
 ///
 /// It first waits (bounded) for the account sync: an account that already
-/// has an answer, from another phone, is taken and nothing is asked. It also
-/// waits (bounded) for [launchMessages], the message center's run: its
-/// dialog arrives after a network fetch and would otherwise open over the
-/// sheet. Like the 18+ question it gives up for this launch if something
-/// else is on top of Home. Dismissing the sheet counts as Skip.
+/// has an answer, from another phone, is taken and nothing is asked. It then
+/// waits for [launchMessages], the message center's run, until its dialogs
+/// are closed, however long they are read ([launchMessagesWait] only caps a
+/// fetch that never ends). If a dialog or a screen is still over Home, it
+/// waits for Home to be on top again (up to [homeWait]) instead of opening
+/// over it; past that it leaves the question to the next launch.
+/// Dismissing the sheet counts as Skip.
 Future<void> maybeAskLanguageOnce(BuildContext context,
     {PreferredLanguage? language,
     Duration accountWait = kLanguageAccountWait,
     Future<void>? launchMessages,
-    Duration launchMessagesWait = kLanguageLaunchMessagesWait}) async {
+    Duration launchMessagesWait = kLanguageLaunchMessagesWait,
+    Duration homeWait = kLanguageHomeWait}) async {
   // Listened to at once: a failed run is only a reason not to wait.
   final messagesDone =
       launchMessages?.then<void>((_) {}, onError: (Object _) {});
@@ -196,18 +213,32 @@ Future<void> maybeAskLanguageOnce(BuildContext context,
     try {
       await messagesDone.timeout(launchMessagesWait);
     } catch (_) {
-      // A fetch that hangs: ask anyway (a dialog still up is caught by the
-      // check below).
+      // A fetch that hangs: ask anyway (a dialog still up is waited for
+      // below).
     }
   }
+  if (!context.mounted) return;
+  if (!await _waitForHomeOnTop(context, homeWait)) return;
   if (pref.answered || !context.mounted) return;
-  if (ModalRoute.of(context)?.isCurrent == false) return;
 
   final pick = await askPreferredLanguage(context, language: pref);
   final answer = pick ?? const LanguagePick.skip();
   applyLanguagePick(answer, language: pref);
   final name = pref.nameOf(answer.code);
   if (name != null) showLanguageNotice(name, hindiHidden: !pref.showHindi);
+}
+
+/// Waits until [context]'s route is the current one (nothing over Home), up
+/// to [limit]. False when Home went away or stayed covered.
+Future<bool> _waitForHomeOnTop(BuildContext context, Duration limit) async {
+  var waited = Duration.zero;
+  while (true) {
+    if (!context.mounted) return false;
+    if (ModalRoute.of(context)?.isCurrent != false) return true;
+    if (waited >= limit) return false;
+    await Future<void>.delayed(kLanguageHomePoll);
+    waited += kLanguageHomePoll;
+  }
 }
 
 /// The sheet: a badge, the question and what it means, every language as a
