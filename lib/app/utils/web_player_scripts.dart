@@ -1,5 +1,5 @@
 /// JavaScript the watch page runs in a direct (not wrapped) embed's page: the
-/// handover start and Hindi-first audio. Wrapped embeds (abyss, megaplay and
+/// handover start and the app's audio order. Wrapped embeds (abyss, megaplay and
 /// anikoto's vidtube / vidwish / vidstream players: `needsIframeWrapper`)
 /// keep their player in a cross-origin iframe these cannot reach.
 ///
@@ -87,44 +87,65 @@ String webHandoverJs(int seconds) {
 ''';
 }
 
-/// Puts a multi-audio stream on its Hindi track (or on [sessionPick], the
-/// language the viewer picked themselves earlier in this app session) as
-/// soon as the page lists its tracks -- the same rule as the built-in
-/// player ([pickStartAudio]). A track the viewer then picks in the page is
-/// left alone for the rest of the page, and reported to the app through the
-/// `onAudioPicked` handler (language, name) so the built-in player and the
-/// next episode keep it.
-String webAudioPreferenceJs({AudioPick? sessionPick}) {
-  final pref = sessionPick == null
-      ? 'null'
-      : jsonEncode({'language': sessionPick.language, 'label': sessionPick.label});
+/// Puts a multi-audio stream on the track the app's audio order asks for
+/// ([audioWantOrder]: the [preferredLanguage], then [sessionPick], the
+/// language the viewer last changed to by hand, then English; Hindi first
+/// when no language was chosen) as soon as the page lists its tracks -- the
+/// same rule as the built-in player ([pickStartAudio]). A track the viewer
+/// then picks in the page is left alone for the rest of the page, and
+/// reported to the app through the `onAudioPicked` handler (language, name)
+/// so the built-in player and the next episode keep it.
+String webAudioPreferenceJs({
+  AudioPick? sessionPick,
+  String? preferredLanguage,
+  bool hindiFirst = true,
+}) {
+  final order = audioWantOrder(
+    preferredLanguage: preferredLanguage,
+    handPick: sessionPick,
+    hindiFirst: hindiFirst,
+  );
+  final wants = _asciiJson([for (final w in order) w.toJson()]);
   return '''
-(function(pref){
+(function(wants){
   var w = window;
   if (w.__kiroAudio) return;
   w.__kiroAudio = { viewerPicked: false, ours: -1, oursAt: 0, settled: false };
   var a = w.__kiroAudio;
-  var three = { hin: 'hi', jpn: 'ja', eng: 'en', tam: 'ta', tel: 'te' };
+  var three = { hin: 'hi', jpn: 'ja', eng: 'en', tam: 'ta', tel: 'te',
+    mal: 'ml', ben: 'bn', kan: 'kn', mar: 'mr' };
   function code(t){
     var l = String((t && (t.language || t.lang || t.srclang)) || '').trim().toLowerCase().split(/[-_]/)[0];
     if (!l || l === 'und') return null;
     return three[l] || l;
   }
   function name(t){ return String((t && (t.name || t.label)) || ''); }
-  function isHindi(t){
+  function inLanguage(t, want){
+    if (code(t) === want.language) return true;
     var n = name(t).toLowerCase();
-    return code(t) === 'hi' || n.indexOf('hindi') >= 0
-      || n.indexOf('\\u0939\\u093f\\u0928\\u094d\\u0926\\u0940') >= 0
-      || n.indexOf('\\u0939\\u093f\\u0902\\u0926\\u0940') >= 0;
+    if (!n) return false;
+    for (var k = 0; k < want.words.length; k++) if (n.indexOf(want.words[k]) >= 0) return true;
+    return false;
+  }
+  function find(tracks, want){
+    var i, p = want.pick;
+    if (p) {
+      for (i = 0; i < tracks.length; i++) {
+        if (code(tracks[i]) === p.language && name(tracks[i]) === p.label) return i;
+      }
+      for (i = 0; i < tracks.length; i++) {
+        if (p.language ? code(tracks[i]) === p.language : name(tracks[i]) === p.label) return i;
+      }
+      return -1;
+    }
+    for (i = 0; i < tracks.length; i++) if (inLanguage(tracks[i], want)) return i;
+    return -1;
   }
   function wanted(tracks){
-    var i;
-    if (pref) {
-      for (i = 0; i < tracks.length; i++) {
-        if (pref.language ? code(tracks[i]) === pref.language : name(tracks[i]) === pref.label) return i;
-      }
+    for (var j = 0; j < wants.length; j++) {
+      var i = find(tracks, wants[j]);
+      if (i >= 0) return i;
     }
-    for (i = 0; i < tracks.length; i++) if (isHindi(tracks[i])) return i;
     return -1;
   }
   function report(t){
@@ -194,6 +215,20 @@ String webAudioPreferenceJs({AudioPick? sessionPick}) {
     if (v && applyVideo(v)) { clearInterval(t); return; }
     if (tries > 80) clearInterval(t);
   }, 250);
-})($pref);
+})($wants);
 ''';
+}
+
+/// [value] as JSON with every non-ASCII character escaped, so the script
+/// reads the same whatever encoding the page is in.
+String _asciiJson(Object? value) {
+  final out = StringBuffer();
+  for (final unit in jsonEncode(value).codeUnits) {
+    if (unit < 0x80) {
+      out.writeCharCode(unit);
+    } else {
+      out.write('\\u${unit.toRadixString(16).padLeft(4, '0')}');
+    }
+  }
+  return out.toString();
 }

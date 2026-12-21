@@ -21,6 +21,8 @@ import 'package:suraj_anime/app/data/sources/catalogue.dart';
 import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
 import 'package:suraj_anime/app/model/download_item.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart'
+    show preferredAudioLanguage, sessionAudioPick;
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -717,7 +719,9 @@ class DownloadService extends GetxService {
     final audioRendition = manifest.audioLang.isEmpty
         ? null
         : master.audios.firstWhereOrNull((a) => a.lang == manifest.audioLang) ??
-            pickDefaultAudio(master.audios);
+            pickDefaultAudio(master.audios,
+                preferredLanguage: preferredAudioLanguage,
+                handPick: sessionAudioPick);
 
     final videoMedia =
         HlsMedia.parse(await _text(variant.uri, headers), variant.uri);

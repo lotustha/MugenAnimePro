@@ -130,4 +130,155 @@ void main() {
       expect(sessionAudioPick, isNull);
     });
   });
+
+  group('with a preferred language', () {
+    test('the preferred language comes first, ahead of Hindi', () {
+      expect(pickStartAudio([_hi, _ja, _ta], preferredLanguage: 'ta'),
+          same(_ta));
+      expect(pickStartAudio([_hi, _ja], preferredLanguage: 'ja'), same(_ja));
+      expect(pickStartAudio([_ja, _hi], preferredLanguage: 'hi'), same(_hi));
+    });
+
+    test("this episode's pick still beats the preferred language", () {
+      expect(
+          pickStartAudio([_hi, _ja, _ta],
+              preferredLanguage: 'ta',
+              episodePick: const AudioPick(language: 'ja', label: 'Japanese')),
+          same(_ja));
+    });
+
+    test('the preferred language beats the last hand pick', () {
+      expect(
+          pickStartAudio([_hi, _ja, _ta],
+              preferredLanguage: 'ta',
+              sessionPick: const AudioPick(language: 'ja', label: 'Japanese')),
+          same(_ta));
+    });
+
+    test('not in the stream: the last hand pick, then English', () {
+      expect(
+          pickStartAudio([_hi, _ja, _en],
+              preferredLanguage: 'ml',
+              sessionPick: const AudioPick(language: 'ja', label: 'Japanese')),
+          same(_ja));
+      expect(pickStartAudio([_hi, _ja, _en], preferredLanguage: 'ml'),
+          same(_en));
+    });
+
+    test('no English either: the stream keeps its own, even with Hindi', () {
+      expect(pickStartAudio([_ja, _hi], preferredLanguage: 'ml'), isNull);
+    });
+
+    test('found by label when the stream gives no code', () {
+      const tamilByLabel = AudioChoice(id: 't', label: 'Tamil Dub');
+      const teluguScript = AudioChoice(id: 'u', label: 'తెలుగు');
+      const englishByLabel = AudioChoice(id: 'e', label: 'English (US)');
+      expect(pickStartAudio([_hi, tamilByLabel], preferredLanguage: 'ta'),
+          same(tamilByLabel));
+      expect(pickStartAudio([_hi, teluguScript], preferredLanguage: 'te'),
+          same(teluguScript));
+      expect(pickStartAudio([_hi, englishByLabel], preferredLanguage: 'bn'),
+          same(englishByLabel));
+    });
+
+    test('three-letter and regional codes count', () {
+      const mal = AudioChoice(id: 'm', label: 'Track 3', language: 'ml');
+      expect(pickStartAudio([_hi, mal], preferredLanguage: 'mal'), same(mal));
+      expect(pickStartAudio([_hi, _ta], preferredLanguage: 'ta-IN'),
+          same(_ta));
+    });
+
+    test('the saved language is not used once a language is chosen', () {
+      expect(
+          pickStartAudio([_hi, _ja], preferredLanguage: 'ml',
+              savedLanguage: 'ja'),
+          isNull);
+    });
+  });
+
+  group('audioWantOrder', () {
+    const ja = AudioPick(language: 'ja', label: 'Japanese');
+    const en = AudioPick(language: 'en', label: 'English');
+
+    test('with a preferred language: episode, preferred, hand pick, English',
+        () {
+      expect(
+          audioWantOrder(
+              episodePick: en, preferredLanguage: 'ta', handPick: ja),
+          const [
+            AudioWant.pick(en),
+            AudioWant.language('ta'),
+            AudioWant.pick(ja),
+            AudioWant.language('en'),
+          ]);
+    });
+
+    test('English preferred is asked once', () {
+      expect(audioWantOrder(preferredLanguage: 'en'),
+          const [AudioWant.language('en')]);
+    });
+
+    test("none chosen: today's order, Hindi first", () {
+      expect(audioWantOrder(handPick: ja, savedLanguage: 'eng'), const [
+        AudioWant.pick(ja),
+        AudioWant.language('hi'),
+        AudioWant.language('en'),
+      ]);
+      expect(audioWantOrder(), const [AudioWant.language('hi')]);
+      expect(audioWantOrder(hindiFirst: false), isEmpty);
+    });
+  });
+
+  group('audioIsLanguage', () {
+    test('by code or by name, for all nine languages', () {
+      expect(audioIsLanguage('bn', label: 'Bangla'), isTrue);
+      expect(audioIsLanguage('kn', language: 'kan'), isTrue);
+      expect(audioIsLanguage('mr', label: 'मराठी'), isTrue);
+      expect(audioIsLanguage('ja', label: '日本語'), isTrue);
+      expect(audioIsLanguage('hi', label: 'हिंदी'), isTrue);
+      expect(audioIsLanguage('ta', language: 'te', label: 'Telugu'), isFalse);
+      expect(audioIsLanguage('xx', label: 'Anything'), isFalse);
+    });
+  });
+
+  group('the hand pick across launches', () {
+    tearDown(resetSessionAudioPick);
+
+    test('is saved when storage is bound, and read back on the next launch',
+        () {
+      final box = <String, Object?>{};
+      bindAudioPreferences(read: (k) => box[k], write: (k, v) => box[k] = v);
+      noteViewerAudioPick(const AudioPick(language: 'ta', label: 'Tamil'));
+      expect(box[kAudioHandPickKey], {'language': 'ta', 'label': 'Tamil'});
+
+      // A new launch: memory empty, the same storage.
+      resetSessionAudioPick();
+      expect(sessionAudioPick, isNull);
+      bindAudioPreferences(read: (k) => box[k], write: (k, v) => box[k] = v);
+      expect(sessionAudioPick, const AudioPick(language: 'ta', label: 'Tamil'));
+    });
+
+    test('nothing saved, or something unreadable: no pick', () {
+      bindAudioPreferences(read: (_) => null, write: (_, __) {});
+      expect(sessionAudioPick, isNull);
+      resetSessionAudioPick();
+      bindAudioPreferences(read: (_) => 'Tamil', write: (_, __) {});
+      expect(sessionAudioPick, isNull);
+      resetSessionAudioPick();
+      bindAudioPreferences(read: (_) => {'language': 'ta'}, write: (_, __) {});
+      expect(sessionAudioPick, isNull);
+    });
+
+    test('the preferred language is read fresh, and null until bound', () {
+      expect(preferredAudioLanguage, isNull);
+      String? chosen;
+      bindAudioPreferences(
+          read: (_) => null, write: (_, __) {}, preferredLanguage: () => chosen);
+      expect(preferredAudioLanguage, isNull);
+      chosen = 'TA';
+      expect(preferredAudioLanguage, 'ta');
+      chosen = 'tel';
+      expect(preferredAudioLanguage, 'te');
+    });
+  });
 }

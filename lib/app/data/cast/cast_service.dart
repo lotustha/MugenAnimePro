@@ -633,6 +633,8 @@ class CastService extends GetxService {
                 id: a.name, label: a.name, language: audioLanguageCode(a.lang)),
         ],
         sessionPick: sessionAudioPick,
+        preferredLanguage: preferredAudioLanguage,
+        hindiFirst: hindiAudioFirst,
       );
       audio.value = audios.isEmpty ? null : (start?.id ?? audios.first);
     } catch (e) {
@@ -714,8 +716,9 @@ class CastService extends GetxService {
   String? _audioPickedFor;
 
   /// The TV starts on the stream's default audio (often Japanese on a
-  /// multi-audio Hindi stream); the phone's player asks for Hindi, or the
-  /// viewer's own pick, first. Do the same once the TV lists the tracks.
+  /// multi-audio Hindi stream); the phone's player asks for the track by the
+  /// app's audio order ([pickStartAudio]). Do the same once the TV lists the
+  /// tracks.
   void _pickStartAudio(CastStatus s) {
     final tracks = s.audioTracks;
     if (_audioPickedFor == _loadedUrl || tracks.length < 2) return;
@@ -729,6 +732,8 @@ class CastService extends GetxService {
               language: audioLanguageCode(t.lang)),
       ],
       sessionPick: sessionAudioPick,
+      preferredLanguage: preferredAudioLanguage,
+      hindiFirst: hindiAudioFirst,
     );
     final id = int.tryParse(want?.id ?? '');
     if (id == null || s.active.contains(id)) return;

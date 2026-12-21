@@ -8,11 +8,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart'
+    show bindAudioPreferences;
 import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 import 'package:suraj_anime/app/utils/default_server_config.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:suraj_anime/app/utils/orientation_policy.dart';
+import 'package:suraj_anime/app/utils/preferred_language.dart';
 import 'package:suraj_anime/app/utils/startup_config.dart';
 import 'package:suraj_anime/app/data/api_transport.dart';
 import 'package:suraj_anime/app/data/firebase_storage.dart';
@@ -187,6 +190,14 @@ Future<void> ensureInitialized() async {
   // Loads the 18+ flag before the first request: the backend interceptor
   // reads only an already-loaded flag (see AdultModeInterceptor.live).
   AdultMode.load();
+  // Every player's audio order: the preferred language, and the last track
+  // changed to by hand, kept across launches.
+  final box = GetStorage();
+  bindAudioPreferences(
+    read: box.read,
+    write: box.write,
+    preferredLanguage: () => PreferredLanguage.instance.code,
+  );
   await GetStorage.init(MangaLocal.boxName);
   await GetStorage.init(MangaDownloads.boxName);
   Get.put(FirestoreService());

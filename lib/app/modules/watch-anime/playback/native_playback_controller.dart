@@ -830,9 +830,10 @@ class NativePlaybackController implements PlaybackSurface {
     _rememberAudioLanguage(wanted);
   }
 
-  /// Which of [tracks] to play: the one picked in this episode, else the
-  /// viewer's pick from earlier in the session, else Hindi, else their saved
-  /// language ([pickStartAudio]). Null leaves the stream's own.
+  /// Which of [tracks] to play, by the app's one audio order
+  /// ([audioWantOrder]): this episode's pick, the preferred language, the
+  /// last hand pick, English; with no preferred language, Hindi first as
+  /// before. Null leaves the stream's own.
   PlayerAudioTrack? _wantedAudio(List<PlayerAudioTrack> tracks) {
     final picked = _pickedAudio;
     return pickStartAudio(
@@ -841,6 +842,7 @@ class NativePlaybackController implements PlaybackSurface {
           ? null
           : AudioPick(language: picked.language, label: picked.label),
       sessionPick: sessionAudioPick,
+      preferredLanguage: preferredAudioLanguage,
       savedLanguage: prefs.audioLanguage,
       hindiFirst: hindiAudioFirst,
     );

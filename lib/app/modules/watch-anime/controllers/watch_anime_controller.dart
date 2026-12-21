@@ -22,6 +22,8 @@ import 'package:suraj_anime/app/model/download_item.dart';
 import 'package:suraj_anime/app/model/episode.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
 import 'package:suraj_anime/app/modules/watch-anime/controllers/up_next_offer.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart'
+    show preferredAudioLanguage;
 import 'package:suraj_anime/app/modules/watch-anime/playback/native_playback_controller.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/native_player_host_ui.dart'
     show formatEpisodeLine;
@@ -2469,14 +2471,16 @@ class WatchAnimeController extends GetxController
       }
     }
 
-    // The viewer's choice for as long as it is offered, the first sub server
-    // otherwise. See [chooseServer].
+    // The viewer's choice for as long as it is offered, else the server in
+    // their preferred language, else the first sub server. See
+    // [chooseServer].
     final server = chooseServer(
           info,
           saved,
           stopgap: stopgap,
           savedIsFiled: savedIsFiled,
           hindiCatalogue: hindiTitle,
+          preferredLanguage: preferredAudioLanguage,
         ) ??
         _noServer;
 

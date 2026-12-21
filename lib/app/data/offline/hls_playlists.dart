@@ -10,6 +10,10 @@
 /// disguised extensions (.js/.css/.woff) that are really MPEG-TS.
 library;
 
+import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
+    show audioLanguageCode;
+
 /// Thrown when a playlist uses a feature the offline pipeline cannot store
 /// faithfully (encryption keys, for now). Surfaced to the user as "this
 /// episode can't be downloaded" before any bytes are fetched.
@@ -89,13 +93,28 @@ String? _uriLineAfter(List<String> lines, int tagIndex) {
   return null;
 }
 
-/// Hindi first — it's the flagship dub — else whatever the master lists first.
-HlsAudio? pickDefaultAudio(List<HlsAudio> audios) {
+/// The audio a download starts on: the app's one audio order
+/// ([pickStartAudio]) -- the preferred language, the last hand pick
+/// ([handPick]), English; Hindi first when no language was chosen -- else
+/// whatever the master lists first.
+HlsAudio? pickDefaultAudio(
+  List<HlsAudio> audios, {
+  String? preferredLanguage,
+  AudioPick? handPick,
+}) {
   if (audios.isEmpty) return null;
-  for (final a in audios) {
-    if (a.lang == 'hin' || a.name.toLowerCase() == 'hindi') return a;
-  }
-  return audios.first;
+  final choices = [
+    for (var i = 0; i < audios.length; i++)
+      AudioChoice(
+          id: '$i',
+          label: audios[i].name,
+          language: audioLanguageCode(audios[i].lang)),
+  ];
+  final want = pickStartAudio(choices,
+      sessionPick: handPick,
+      preferredLanguage: preferredLanguage,
+      hindiFirst: hindiAudioFirst);
+  return want == null ? audios.first : audios[int.parse(want.id)];
 }
 
 class HlsMedia {

@@ -69,6 +69,40 @@ void main() {
       expect(log, isNot(contains('jw.setCurrentAudioTrack')));
     }, skip: nodeMissing);
 
+    test('a preferred language is chosen over Hindi', () async {
+      final out = await run(
+          webAudioPreferenceJs(preferredLanguage: 'ja'), 'jw-audio');
+      expect(out['audio'], 0);
+      final log = (out['log'] as List).map((e) => (e as List).first).toList();
+      expect(log, isNot(contains('jw.setCurrentAudioTrack')));
+    }, skip: nodeMissing);
+
+    test('a preferred language the stream lacks: the hand pick, not Hindi',
+        () async {
+      final kept = await run(
+          webAudioPreferenceJs(
+              preferredLanguage: 'ta',
+              sessionPick: const AudioPick(language: 'hi', label: 'Hindi')),
+          'jw-audio');
+      expect(kept['audio'], 1);
+      // Nothing of it, and no English: the stream stays on its own default,
+      // Hindi is not forced.
+      final own = await run(
+          webAudioPreferenceJs(preferredLanguage: 'ta'), 'jw-audio');
+      expect(own['audio'], 0);
+    }, skip: nodeMissing);
+
+    test('Hindi preferred finds it by its three-letter code', () async {
+      final out = await run(
+          webAudioPreferenceJs(preferredLanguage: 'hi'), 'jw-audio');
+      expect(out['audio'], 1);
+    }, skip: nodeMissing);
+
+    test('the script carries only ASCII', () {
+      final js = webAudioPreferenceJs();
+      expect(js.codeUnits.every((u) => u < 0x80), isTrue);
+    });
+
     test('a track the viewer picks in the page is kept, and reported',
         () async {
       final out = await run(webAudioPreferenceJs(), 'jw-audio-viewer');

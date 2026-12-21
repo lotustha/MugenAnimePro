@@ -259,8 +259,9 @@ class OfflinePlayerController extends GetxController
   }
 
   /// A download with more than one audio track (a multi-audio HLS kept
-  /// whole) starts on Hindi, unless the viewer picked another language in
-  /// this app session -- the online players' rule ([pickStartAudio]). Most
+  /// whole) starts by the online players' order ([pickStartAudio]): the
+  /// preferred language, the last hand pick, English; Hindi first when no
+  /// language was chosen. Most
   /// downloads carry the one track picked at download time: nothing to do.
   /// Never fails the playback.
   Future<void> _preferHindiAudio(VideoPlayerController c) async {
@@ -278,7 +279,9 @@ class OfflinePlayerController extends GetxController
           ),
       ];
       final want = pickStartAudio(choices,
-          sessionPick: sessionAudioPick, hindiFirst: hindiAudioFirst);
+          sessionPick: sessionAudioPick,
+          preferredLanguage: preferredAudioLanguage,
+          hindiFirst: hindiAudioFirst);
       if (want == null) return;
       final playing = tracks.where((t) => t.isSelected).firstOrNull?.id;
       if (want.id == playing) return;

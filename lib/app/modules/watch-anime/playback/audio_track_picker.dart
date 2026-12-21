@@ -1,17 +1,23 @@
-/// Which audio track a stream starts on: Hindi first.
+/// Which audio track a stream starts on.
 ///
-/// Kiro's Hindi catalogue is Hindi-dub, and a multi-audio master (animesalt's
-/// "[Multi-Audio]" streams on Dub Server 1, any HLS with several audio
-/// renditions) often lists Japanese first and marks it the default. So the
-/// player asks for the Hindi track itself -- on every start, quality switch,
-/// server switch and resume -- unless the viewer has picked another language
-/// themselves in this episode or this app session. Pure Dart: the native
-/// player, the offline player and the web player's script all decide the same
-/// way, and it is unit-tested on its own (test/audio_track_picker_test.dart).
+/// One order for every player ([audioWantOrder]): the track picked in this
+/// episode, then the viewer's preferred language (the language question,
+/// lib/app/utils/preferred_language.dart), then the last language they
+/// changed to by hand (kept across restarts), then English, then the
+/// stream's own default.
 ///
-/// Sub and Dub streams go by the same rule: Hindi when the stream has it,
-/// else the stream's own default (Japanese on Sub, English on Dub) -- this
-/// returns null and leaves it -- unless the viewer picked or saved another.
+/// An install with no preferred language (never asked, or Skip) keeps the
+/// older rule, Hindi first: the episode's pick, the hand pick, the first
+/// Hindi track, a language saved by the built-in player, then the stream's
+/// own default. Kiro's Hindi catalogue is Hindi-dub, and a multi-audio
+/// master often lists Japanese first and marks it the default, so the player
+/// asks for the track itself on every start, quality switch, server switch
+/// and resume.
+///
+/// Pure Dart: the built-in player, the offline player, casting, the download
+/// sheet and the web player's script ([webAudioPreferenceJs]) all decide
+/// the same way, and it is unit-tested on its own
+/// (test/audio_track_picker_test.dart).
 library;
 
 import 'package:flutter/foundation.dart';
@@ -35,6 +41,19 @@ class AudioPick {
   /// See [audioLanguageCode]; null when the track did not say.
   final String? language;
   final String label;
+
+  Map<String, String?> toJson() => {'language': language, 'label': label};
+
+  /// A pick saved by [toJson], or null for anything unreadable.
+  static AudioPick? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final label = raw['label'];
+    final language = raw['language'];
+    if (label is! String) return null;
+    return AudioPick(
+        language: language is String ? audioLanguageCode(language) : null,
+        label: label);
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -65,58 +84,185 @@ class AudioChoice {
   }
 }
 
-/// The language the viewer picked by hand in this app session, kept in memory
-/// only: a new launch starts on Hindi again. Every player reads it, so a pick
-/// survives a server switch, a switch between the web and built-in player, a
-/// resume and the next episode -- until the app is closed.
+/// The language the viewer last changed to by hand, in any player. Every
+/// player reads it, so a pick survives a server switch, a switch between the
+/// web and built-in player, a resume, the next episode and, once
+/// [bindAudioPreferences] has run (the app does it at startup), a restart.
 AudioPick? get sessionAudioPick => _sessionAudioPick;
 AudioPick? _sessionAudioPick;
 
-/// Records [pick] as the viewer's own choice for the rest of the session.
-void noteViewerAudioPick(AudioPick pick) => _sessionAudioPick = pick;
+/// Records [pick] as the viewer's own choice, and keeps it for the next
+/// launch when storage is bound.
+void noteViewerAudioPick(AudioPick pick) {
+  _sessionAudioPick = pick;
+  _writePick?.call(kAudioHandPickKey, pick.toJson());
+}
 
-/// Forgets the session's pick (tests; a new launch does this by itself).
+/// GetStorage key of the last hand-made audio pick (`{language, label}`).
+const String kAudioHandPickKey = 'audioHandPick';
+
+void Function(String key, Object? value)? _writePick;
+String? Function()? _preferredSource;
+
+/// Connects the audio order to storage: loads the hand pick saved by an
+/// earlier launch, saves every new one, and reads the preferred language
+/// through [preferredLanguage] each time a stream starts. Until this runs
+/// (tests), picks live in memory and no language is preferred.
+void bindAudioPreferences({
+  required Object? Function(String key) read,
+  required void Function(String key, Object? value) write,
+  String? Function()? preferredLanguage,
+}) {
+  _writePick = write;
+  _preferredSource = preferredLanguage;
+  _sessionAudioPick ??= AudioPick.fromJson(read(kAudioHandPickKey));
+}
+
+/// The viewer's preferred language as a track code (`hi`, `ta`), or null
+/// when none was chosen. Read fresh, so a change in Settings counts at once.
+String? get preferredAudioLanguage {
+  try {
+    return audioLanguageCode(_preferredSource?.call());
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Forgets the hand pick and unbinds storage (tests).
 @visibleForTesting
-void resetSessionAudioPick() => _sessionAudioPick = null;
+void resetSessionAudioPick() {
+  _sessionAudioPick = null;
+  _writePick = null;
+  _preferredSource = null;
+}
 
 /// Whether the player asks for a Hindi track by itself. Always on in the app;
 /// tests of the older saved-language behaviour turn it off. Not for app code
 /// to change.
 bool hindiAudioFirst = true;
 
-/// The track a stream should start on, or null to leave it on its own
-/// default. In order:
+/// Whether a track is in [code]: its language code says so, or (any code)
+/// its label names the language in English or its own script.
+bool audioIsLanguage(String code, {String? language, String? label}) {
+  final want = audioLanguageCode(code);
+  if (want == null) return false;
+  if (want == 'hi') return isHindiAudio(language: language, label: label);
+  if (audioLanguageCode(language) == want) return true;
+  final l = (label ?? '').toLowerCase();
+  if (l.isEmpty) return false;
+  return audioLanguageLabelWords(want).any(l.contains);
+}
+
+/// One step of the audio order: a pick to find again ([pick]), or any track
+/// in a language ([language]).
+@immutable
+class AudioWant {
+  const AudioWant.pick(AudioPick this.pick) : language = null;
+  const AudioWant.language(String this.language) : pick = null;
+
+  final AudioPick? pick;
+  final String? language;
+
+  /// For the web player's script.
+  Map<String, Object?> toJson() => pick != null
+      ? {'pick': pick!.toJson()}
+      : {'language': language, 'words': audioLanguageLabelWords(language)};
+
+  @override
+  bool operator ==(Object other) =>
+      other is AudioWant && other.pick == pick && other.language == language;
+
+  @override
+  int get hashCode => Object.hash(pick, language);
+
+  @override
+  String toString() =>
+      pick != null ? 'AudioWant.pick($pick)' : 'AudioWant.language($language)';
+}
+
+/// The audio order, the one rule every player follows. In order:
 ///
 /// 1. [episodePick] -- what was picked (or picked for the viewer) in this
-///    episode, found again on a reloaded stream by language, else by label;
-/// 2. [sessionPick] -- the viewer's own pick earlier in this app session;
-/// 3. the first Hindi track ([isHindiAudio]);
-/// 4. [savedLanguage] -- a language saved by an earlier session, for streams
-///    with no Hindi track at all.
+///    episode;
+/// 2. [preferredLanguage] -- the language the viewer chose to watch in;
+/// 3. [handPick] -- the language they last changed to by hand;
+/// 4. English;
+/// 5. (nothing left: the stream keeps its own default).
+///
+/// With no [preferredLanguage] (never asked, or Skip) it is today's rule:
+/// the episode's pick, the hand pick, Hindi (when [hindiFirst]), then
+/// [savedLanguage], a language saved by the built-in player.
+List<AudioWant> audioWantOrder({
+  AudioPick? episodePick,
+  String? preferredLanguage,
+  AudioPick? handPick,
+  String? savedLanguage,
+  bool hindiFirst = true,
+}) {
+  final out = <AudioWant>[];
+  void add(AudioWant w) {
+    if (!out.contains(w)) out.add(w);
+  }
+
+  if (episodePick != null) add(AudioWant.pick(episodePick));
+  final preferred = audioLanguageCode(preferredLanguage);
+  if (preferred != null) {
+    add(AudioWant.language(preferred));
+    if (handPick != null) add(AudioWant.pick(handPick));
+    add(const AudioWant.language('en'));
+    return out;
+  }
+  if (handPick != null) add(AudioWant.pick(handPick));
+  if (hindiFirst) add(const AudioWant.language('hi'));
+  final saved = audioLanguageCode(savedLanguage);
+  if (saved != null) add(AudioWant.language(saved));
+  return out;
+}
+
+/// The first of [tracks] that [want] asks for, or null.
+T? _firstFor<T extends AudioChoice>(List<T> tracks, AudioWant want) {
+  final pick = want.pick;
+  if (pick != null) {
+    // The same track (language and label) first, so a stream with two Hindi
+    // tracks keeps the one picked; then anything in its language.
+    for (final t in tracks) {
+      if (t.language == pick.language && t.label == pick.label) return t;
+    }
+    for (final t in tracks) {
+      if (t.matches(pick)) return t;
+    }
+    return null;
+  }
+  for (final t in tracks) {
+    if (audioIsLanguage(want.language!, language: t.language, label: t.label)) {
+      return t;
+    }
+  }
+  return null;
+}
+
+/// The track a stream should start on, or null to leave it on its own
+/// default: the first track [audioWantOrder] asks for. [sessionPick] is the
+/// hand pick ([sessionAudioPick]).
 T? pickStartAudio<T extends AudioChoice>(
   List<T> tracks, {
   AudioPick? episodePick,
   AudioPick? sessionPick,
+  String? preferredLanguage,
   String? savedLanguage,
   bool hindiFirst = true,
 }) {
   if (tracks.isEmpty) return null;
-  for (final pick in [episodePick, sessionPick]) {
-    if (pick == null) continue;
-    // The same track (language and label) first, so a stream with two Hindi
-    // tracks keeps the one picked; then anything in its language.
-    final exact = tracks
-        .where((t) => t.language == pick.language && t.label == pick.label);
-    if (exact.isNotEmpty) return exact.first;
-    final same = tracks.where((t) => t.matches(pick));
-    if (same.isNotEmpty) return same.first;
+  final order = audioWantOrder(
+    episodePick: episodePick,
+    preferredLanguage: preferredLanguage,
+    handPick: sessionPick,
+    savedLanguage: savedLanguage,
+    hindiFirst: hindiFirst,
+  );
+  for (final want in order) {
+    final t = _firstFor(tracks, want);
+    if (t != null) return t;
   }
-  if (hindiFirst) {
-    final hindi = tracks.where((t) => t.isHindi);
-    if (hindi.isNotEmpty) return hindi.first;
-  }
-  final saved = audioLanguageCode(savedLanguage);
-  if (saved == null) return null;
-  final inSaved = tracks.where((t) => t.language == saved);
-  return inSaved.isEmpty ? null : inSaved.first;
+  return null;
 }

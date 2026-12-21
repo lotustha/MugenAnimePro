@@ -128,12 +128,62 @@ void main() {
       expect(c.audioTrack.value, '2_0');
     });
 
-    test('a new app session starts on Hindi again', () async {
+    test('a new app session with nothing saved starts on Hindi again',
+        () async {
       noteViewerAudioPick(const AudioPick(language: 'ja', label: 'Japanese'));
-      resetSessionAudioPick(); // what a relaunch amounts to
+      resetSessionAudioPick(); // a relaunch, storage not bound
       final c = await startNativePlayer(platform);
 
       expect(c.audioTrack.value, '2_0');
+    });
+
+    test('a new app session keeps the hand pick the last one saved',
+        () async {
+      final box = <String, Object?>{};
+      bindAudioPreferences(read: (k) => box[k], write: (k, v) => box[k] = v);
+      final c = await startNativePlayer(platform);
+      await c.selectAudioTrack('1_0');
+
+      resetSessionAudioPick(); // the relaunch
+      bindAudioPreferences(read: (k) => box[k], write: (k, v) => box[k] = v);
+      final next = await startNativePlayer(platform);
+
+      expect(next.audioTrack.value, '1_0');
+      expect(platform.audioSelections.where((s) => s.$1 == 1), isEmpty);
+    });
+  });
+
+  group('preferred language', () {
+    setUp(() => hindiAudioFirst = true);
+
+    test('the preferred language is played instead of Hindi', () async {
+      bindAudioPreferences(
+          read: (_) => null,
+          write: (_, __) {},
+          preferredLanguage: () => 'ja');
+      platform.audioTracks = const [
+        VideoAudioTrack(
+            id: '1_0', label: 'Japanese', language: 'ja', isSelected: false),
+        VideoAudioTrack(
+            id: '2_0', label: 'Hindi', language: 'hi', isSelected: true),
+      ];
+      final c = await startNativePlayer(platform);
+
+      expect(platform.audioSelections, [(0, '1_0')]);
+      expect(c.audioTrack.value, '1_0');
+    });
+
+    test('not in the stream: English, else the stream keeps its own',
+        () async {
+      bindAudioPreferences(
+          read: (_) => null,
+          write: (_, __) {},
+          preferredLanguage: () => 'ta');
+      final c = await startNativePlayer(platform);
+
+      // Japanese and Hindi only: no Tamil, no English, Hindi not forced.
+      expect(platform.audioSelections, isEmpty);
+      expect(c.audioTrack.value, '1_0');
     });
   });
 

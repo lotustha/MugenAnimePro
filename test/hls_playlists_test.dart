@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart';
 import 'package:suraj_anime/app/data/offline/hls_playlists.dart';
 
 // Shapes taken from a live as-cdn26.top master/media playlist (2026-08-28).
@@ -95,6 +96,31 @@ void main() {
 
     test('returns null for none', () {
       expect(pickDefaultAudio(const []), isNull);
+    });
+
+    test('the preferred language first, then English, then the first', () {
+      final three = HlsMaster.parse(
+          _master.replaceFirst(
+              '#EXT-X-STREAM-INF',
+              '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",LANGUAGE="tam",'
+                  'NAME="Tamil",URI="/hls/TAMAUDIO"\n#EXT-X-STREAM-INF'),
+          _base);
+      expect(pickDefaultAudio(three.audios, preferredLanguage: 'ta')?.name,
+          'Tamil');
+      expect(pickDefaultAudio(three.audios, preferredLanguage: 'ja')?.name,
+          'Japanese');
+      // Not in the master and no English: the first rendition.
+      expect(pickDefaultAudio(three.audios, preferredLanguage: 'ml')?.name,
+          'Japanese');
+    });
+
+    test('the last hand pick, when no language was chosen', () {
+      final m = HlsMaster.parse(_master, _base);
+      expect(
+          pickDefaultAudio(m.audios,
+                  handPick: const AudioPick(language: 'ja', label: 'Japanese'))
+              ?.name,
+          'Japanese');
     });
   });
 

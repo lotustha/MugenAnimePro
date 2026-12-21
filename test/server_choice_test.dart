@@ -100,6 +100,123 @@ void main() {
   // The Hindi catalogue. Its ids are positions, renumbered with the labels
   // whenever a host is dropped or re-ranked, and the source lists a different
   // set of languages per episode: a position says nothing about what plays.
+  group('the preferred language picks the server', () {
+    final subDub = _info(
+      sub: [_s('sub', 'HD-1'), _s('sub', 'HD-2')],
+      dub: [_s('dub', 'HD-1'), _s('dub', 'HD-2')],
+    );
+
+    test('Sub/Dub: Japanese opens Sub, English opens Dub', () {
+      expect(chooseServer(subDub, null, preferredLanguage: 'ja')?.id,
+          'sub-HD-1');
+      expect(chooseServer(subDub, null, preferredLanguage: 'en')?.id,
+          'dub-HD-1');
+    });
+
+    test('Sub/Dub: any other language falls back to English Dub', () {
+      for (final code in ['hi', 'ta', 'te', 'ml', 'bn', 'kn', 'mr']) {
+        expect(chooseServer(subDub, null, preferredLanguage: code)?.id,
+            'dub-HD-1',
+            reason: code);
+      }
+    });
+
+    test('Sub/Dub: the other side when the wanted one is missing', () {
+      final subOnly = _info(sub: [_s('sub', 'HD-1')]);
+      final dubOnly = _info(dub: [_s('dub', 'HD-1')]);
+      expect(chooseServer(subOnly, null, preferredLanguage: 'en')?.id,
+          'sub-HD-1');
+      expect(chooseServer(dubOnly, null, preferredLanguage: 'ja')?.id,
+          'dub-HD-1');
+    });
+
+    test('Sub/Dub: a server saved by hand for the title still wins', () {
+      expect(
+          chooseServer(subDub, _s('sub', 'HD-2'), preferredLanguage: 'en')?.id,
+          'sub-HD-2');
+      // A saved server no longer offered falls to the language, not to Sub.
+      expect(
+          chooseServer(subDub, _s('sub', 'HD-9'), preferredLanguage: 'en')?.id,
+          'dub-HD-1');
+    });
+
+    test('no language chosen: the first sub server, as before', () {
+      expect(chooseServer(subDub, null)?.id, 'sub-HD-1');
+      expect(serverForLanguage(subDub, null, hindiCatalogue: false), isNull);
+    });
+
+    test('Hindi title: the server listed in that language', () {
+      final info =
+          _hindi([_h(1, 'Hindi'), _h(2, 'English'), _h(3, 'Tamil')]);
+      expect(
+          chooseServer(info, null,
+                  hindiCatalogue: true, preferredLanguage: 'ta')
+              ?.label,
+          'Server 3 Tamil');
+      expect(
+          chooseServer(info, null,
+                  hindiCatalogue: true, preferredLanguage: 'en')
+              ?.label,
+          'Server 2 English');
+    });
+
+    test('Hindi title: the multi-audio server counts when it carries it', () {
+      final info = _hindi([_h(1, '', _fire), _h(2, 'Malayalam')]);
+      for (final code in ['hi', 'en', 'ja', 'ta', 'te']) {
+        expect(
+            chooseServer(info, null,
+                    hindiCatalogue: true, preferredLanguage: code)
+                ?.label,
+            'Server 1',
+            reason: code);
+      }
+      expect(
+          chooseServer(info, null,
+                  hindiCatalogue: true, preferredLanguage: 'ml')
+              ?.label,
+          'Server 2 Malayalam');
+    });
+
+    test('Hindi title: nothing in that language keeps the default', () {
+      final info = _hindi([_h(1, 'Hindi'), _h(2, 'English')]);
+      expect(
+          chooseServer(info, null,
+                  hindiCatalogue: true, preferredLanguage: 'bn')
+              ?.label,
+          'Server 1 Hindi');
+    });
+
+    test('Hindi title: a server saved by hand still wins', () {
+      final info =
+          _hindi([_h(1, 'Hindi'), _h(2, 'English'), _h(3, 'Tamil')]);
+      expect(
+          chooseServer(info, _h(2, 'English'),
+                  hindiCatalogue: true, preferredLanguage: 'ta')
+              ?.label,
+          'Server 2 English');
+    });
+
+    test('Hindi title: the stopgap pick still opens a no-Hindi episode', () {
+      final noHindi = _hindi([
+        _h(1, 'Japanese (Sub)', _megaSub),
+        _h(2, 'English (Dub)', _megaDub),
+      ]);
+      expect(
+          chooseServer(noHindi, null,
+                  stopgap: _h(1, 'Japanese (Sub)', _megaSub),
+                  hindiCatalogue: true,
+                  preferredLanguage: 'en')
+              ?.label,
+          'Server 1 Japanese (Sub)');
+      // With no stopgap the language picks among them.
+      expect(
+          chooseServer(noHindi, null,
+                  hindiCatalogue: true, preferredLanguage: 'en')
+              ?.label,
+          'Server 2 English (Dub)');
+    });
+  });
+
   group('chooseServer, Hindi catalogue', () {
     test('a saved language is found again when its position moved', () {
       // The reported bug: "Server 5 English" was saved, and on the next

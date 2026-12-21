@@ -1,5 +1,7 @@
 import 'package:suraj_anime/app/data/offline/fireplayer_client.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
+    show audioLanguageCode, audioLanguageName;
 import 'package:suraj_anime/app/utils/embed_rules.dart';
 
 /// Which server an episode should play on.
@@ -9,7 +11,8 @@ import 'package:suraj_anime/app/utils/embed_rules.dart';
 /// and a choice stored by a build whose ids were shaped differently.
 ///
 /// The rule:
-///   * nobody has chosen -> the first **sub** server;
+///   * nobody has chosen -> the server in the viewer's preferred language
+///     ([serverForLanguage]), else the first **sub** server;
 ///   * the viewer has chosen -> their server, for as long as it is offered.
 ///     On the Hindi catalogue "their server" is the language they picked, not
 ///     the position it sat at ([chooseServer]);
@@ -86,13 +89,24 @@ bool hasPlayableServer(EpisodeInfo info) {
 /// None of this is for the Sub/Dub catalogue, where every server is megaplay
 /// and a pick is a pick: with [hindiCatalogue] false, [stopgap] and
 /// [savedIsFiled] are not looked at.
+///
+/// [preferredLanguage] is the language the viewer chose to watch in (a code,
+/// `ta`). Where no pick of theirs applies, it picks the server
+/// ([serverForLanguage]) before [defaultServer] does. Null (never asked, or
+/// Skip) is today's rule.
 Server? chooseServer(
   EpisodeInfo info,
   Server? saved, {
   Server? stopgap,
   bool savedIsFiled = true,
   bool hindiCatalogue = false,
+  String? preferredLanguage,
 }) {
+  Server? fallback() =>
+      serverForLanguage(info, preferredLanguage,
+          hindiCatalogue: hindiCatalogue) ??
+      defaultServer(info);
+
   var pick = saved;
   if (hindiCatalogue) {
     var gap = stopgap;
@@ -107,8 +121,49 @@ Server? chooseServer(
       if (again != null) return again;
     }
   }
-  if (pick == null) return defaultServer(info);
-  return _offeredFor(info, pick) ?? defaultServer(info);
+  if (pick == null) return fallback();
+  return _offeredFor(info, pick) ?? fallback();
+}
+
+/// The languages the multi-audio server (the bare "Server 1" on a Hindi
+/// title) usually carries, as track codes. On such a server the player then
+/// picks the track ([pickStartAudio]).
+const kMultiAudioServerLanguages = <String>{'hi', 'en', 'ja', 'ta', 'te'};
+
+/// The server of [info] for a viewer who watches in [language] (a code), or
+/// null when the language picks none and the default should.
+///
+/// Sub/Dub ([hindiCatalogue] false), where the language is the group:
+/// Japanese opens the first sub server, any other language the first dub
+/// server (English is the dub, and the nearest thing to every other
+/// language). The other group when that one is empty.
+///
+/// Hindi catalogue, where a server names its language ("Server 3 Tamil"):
+/// the first server listed in [language], counting the multi-audio server
+/// (a label with no language) as one when [language] is among
+/// [kMultiAudioServerLanguages]. Null when none is.
+Server? serverForLanguage(
+  EpisodeInfo info,
+  String? language, {
+  required bool hindiCatalogue,
+}) {
+  final code = audioLanguageCode(language);
+  if (code == null) return null;
+  if (!hindiCatalogue) {
+    final first = code == 'ja' ? info.subServers : info.dubServers;
+    final other = code == 'ja' ? info.dubServers : info.subServers;
+    if (first.isNotEmpty) return first.first;
+    if (other.isNotEmpty) return other.first;
+    return null;
+  }
+  final word = audioLanguageName(code)?.toLowerCase();
+  final multi = kMultiAudioServerLanguages.contains(code);
+  for (final s in [...info.subServers, ...info.dubServers, ...info.rawServers]) {
+    final named = serverLanguage(s);
+    if (word != null && named == word) return s;
+    if (multi && _barePosition.hasMatch(s.label)) return s;
+  }
+  return null;
 }
 
 /// The server of [info] that [saved] means, by the steps [chooseServer]

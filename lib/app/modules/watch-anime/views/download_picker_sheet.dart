@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:suraj_anime/app/data/offline/hls_playlists.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart'
+    show preferredAudioLanguage, sessionAudioPick;
 
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/kiro/kiro_page_parts.dart';
@@ -48,7 +50,8 @@ class _DownloadPickerSheetState extends State<DownloadPickerSheet> {
     // where 1080p is wasted storage, but the floor quality reads badly.
     final variants = widget.master.variants;
     _variant = variants[variants.length ~/ 2];
-    _audio = pickDefaultAudio(widget.master.audios);
+    _audio = pickDefaultAudio(widget.master.audios,
+        preferredLanguage: preferredAudioLanguage, handPick: sessionAudioPick);
   }
 
   String? _sizeHint(HlsVariant v) {

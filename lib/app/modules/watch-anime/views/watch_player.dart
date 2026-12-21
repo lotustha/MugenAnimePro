@@ -719,9 +719,13 @@ class PlayerWebView extends StatelessWidget {
           await quietWebViewCall(
               () => wvc.evaluateJavascript(source: webHandoverJs(handover)));
         }
-        // Hindi first on a multi-audio stream, as in the built-in player.
+        // The app's audio order on a multi-audio stream, as in the built-in
+        // player: the preferred language, the last hand pick, English.
         await quietWebViewCall(() => wvc.evaluateJavascript(
-            source: webAudioPreferenceJs(sessionPick: sessionAudioPick)));
+            source: webAudioPreferenceJs(
+                sessionPick: sessionAudioPick,
+                preferredLanguage: preferredAudioLanguage,
+                hindiFirst: hindiAudioFirst)));
         // Same reach as the probe above: only a direct embed's own buttons.
         await quietWebViewCall(() => wvc.evaluateJavascript(
             source: autoSkipProbeJs(enabled: controller.autoSkip.value)));
