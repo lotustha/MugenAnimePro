@@ -76,6 +76,7 @@ class LocalStorageService extends GetxService {
     increaseInAppOpeningCount();
     loadMyAnimeList();
     loadMyWatchedHistoryList();
+    forgetSignedOutAccountOnLaunch();
 
     // Not a bare loadMyDataFromServer(): firebase_auth restores the session
     // asynchronously, so currentUser can still be null when this service is
@@ -84,21 +85,75 @@ class LocalStorageService extends GetxService {
     // subscriber saw ads until the next launch. authStateChanges() emits the
     // current state immediately and again whenever it changes.
     _authSub = firebaseAuth.authStateChanges().listen((user) {
-      if (user == null) {
-        // Only a real sign-OUT clears the entitlement, which belongs to the
-        // account and not the device. The stream can also emit null *before*
-        // firebase_auth has finished restoring a session, and treating that as
-        // a sign-out would throw away the very cache this exists to protect.
-        if (_sawSignedInUser) {
-          Get.find<GlobalSettingsProvider>().clearEntitlement();
-          // Whoever signs in next is read before anything is sent to them.
-          PreferredLanguage.instance.resetAccountRead();
-        }
-        return;
-      }
-      _sawSignedInUser = true;
-      _syncUserWithRetries();
+      if (onAuthUser(user?.uid)) _syncUserWithRetries();
     });
+  }
+
+  /// What the session does when firebase_auth reports [uid] (null: signed
+  /// out). Returns whether the account should be read.
+  @visibleForTesting
+  bool onAuthUser(String? uid) {
+    if (uid == null) {
+      // Only a real sign-OUT clears the entitlement, which belongs to the
+      // account and not the device. The stream can also emit null *before*
+      // firebase_auth has finished restoring a session, and treating that as
+      // a sign-out would throw away the very cache this exists to protect.
+      if (_sawSignedInUser) {
+        _sawSignedInUser = false;
+        if (Get.isRegistered<GlobalSettingsProvider>()) {
+          Get.find<GlobalSettingsProvider>().clearEntitlement();
+        }
+        // Whoever signs in next is read before anything is sent to them,
+        // and starts from their own account: the lists, alerts and
+        // language on this phone were the last person's, and merged or
+        // pushed into the next account they would become theirs.
+        PreferredLanguage.instance
+          ..resetAccountRead()
+          ..forget();
+        forgetAccountData();
+      }
+      return false;
+    }
+    _sawSignedInUser = true;
+    return true;
+  }
+
+  /// A launch that starts signed out after a sign-out (`isLogin` false):
+  /// builds before this one kept the last account's lists, alerts and an
+  /// unsent-change flag on the phone, and the next account to sign in would
+  /// have been given them.
+  @visibleForTesting
+  void forgetSignedOutAccountOnLaunch() {
+    if (_storage.read('isLogin') == false) forgetAccountData();
+  }
+
+  /// Drops the account's favourites, history and alert titles from the
+  /// phone (unsubscribing the title topics), with anything still waiting to
+  /// be sent to it. The account keeps its own copy on the server.
+  @visibleForTesting
+  void forgetAccountData() {
+    _syncBurst.cancel();
+    for (final title in notificationSubscriptionList()) {
+      unSubscribeToTopic(title);
+    }
+    if (myAnimeList.isNotEmpty) myAnimeList.clear();
+    if (myWatchedHistoryList.isNotEmpty) myWatchedHistoryList.clear();
+    for (final key in [
+      'myAnimeList',
+      'myWatchedHistoryList',
+      'notificationSubscriptionList',
+      _syncPendingKey,
+      _removalsKey,
+    ]) {
+      if (_storage.hasData(key)) _storage.remove(key);
+    }
+    if (Get.isRegistered<GlobalSettingsProvider>()) {
+      final settings = Get.find<GlobalSettingsProvider>();
+      if (settings.globalShortAnimeDetail.value != null ||
+          settings.globalMainAnime.value != null) {
+        settings.clearContinueWatching();
+      }
+    }
   }
 
   @override
@@ -263,42 +318,60 @@ class LocalStorageService extends GetxService {
     // The preferred language: a phone with no answer takes the account's
     // (so a new phone is not asked again); a phone whose answer the
     // account lacks sends it up.
+    var push = false;
     try {
-      if (language.adoptFromServer(data)) saveOrUpdateSettingsInServer();
+      push = language.adoptFromServer(data);
     } catch (e) {
       debugPrint('[language] account values not read: $e');
     }
 
     // Lists changed before this read, or while the last push could not get
-    // through (no network, offline mode), are newer than the server's copy:
-    // merged in front of it instead of being replaced by it, and sent up.
+    // through (no network, offline mode, the app killed first), are newer
+    // than the server's copy: merged in front of it instead of being
+    // replaced by it, and sent up. What was removed or cleared here stays
+    // removed ([PendingRemovals]).
     List<dynamic> favourites = [for (final a in serverFavourites) a.toJson()];
     List<dynamic> history = [for (final a in serverHistory) a.toJson()];
     final pending = _syncPending;
+    final removals = _removals;
     if (pending) {
-      favourites = mergeListsLocalFirst(
-          [for (final a in myAnimeList) a.toJson()], favourites);
-      history = mergeListsLocalFirst(
-          [for (final a in myWatchedHistoryList) a.toJson()], history);
+      favourites = mergeKeepingRemovals(
+          [for (final a in myAnimeList) a.toJson()], favourites,
+          removed: removals.favourites, cleared: removals.favouritesCleared);
+      history = mergeKeepingRemovals(
+          [for (final a in myWatchedHistoryList) a.toJson()], history,
+          removed: removals.history, cleared: removals.historyCleared);
     }
+    final changesBefore = _changeSeq;
     try {
+      // One push at the end, for everything below.
+      _quiet = true;
       _adoptFromServer(myAnimeList, 'myAnimeList', favourites);
       _adoptFromServer(myWatchedHistoryList, 'myWatchedHistoryList', history);
-      if (pending) saveOrUpdateSettingsInServer();
-      setNotificationSubscriptionList(serverSubscriptions);
+      setNotificationSubscriptionList(
+          serverSubscriptions.where((t) => !removals.alerts.contains(t)));
       // What the upload that used to follow every sync was still good for,
       // now that the lists are not sent straight back: a favourite with no
-      // alert gets one (which uploads by itself), and the two things this
-      // phone can know that the row does not, its alerts and the account's
-      // email, are sent when they differ.
+      // alert gets one, and the two things this phone can know that the row
+      // does not, its alerts and the account's email, are sent when they
+      // differ.
       setFirstTimeFavoriteNotification();
       final rowEmail = data['email']?.toString() ?? '';
-      if (!sameJson(notificationSubscriptionList(), serverSubscriptions) ||
+      if (pending ||
+          _changeSeq != changesBefore ||
+          !sameJson(notificationSubscriptionList(), serverSubscriptions) ||
           rowEmail != (firebaseAuth.currentUser?.email ?? '')) {
-        saveOrUpdateSettingsInServer();
+        push = true;
       }
     } catch (e) {
       print("⚠️ Failed to apply user data from server: $e");
+    } finally {
+      _quiet = false;
+    }
+    if (push) {
+      _markSyncPending();
+      // The row was just read: no second read before this push.
+      _syncBurst(() => pushSettingsToServer());
     }
     return true;
   }
@@ -357,13 +430,82 @@ class LocalStorageService extends GetxService {
   final Coalescer _syncBurst = Coalescer(const Duration(milliseconds: 400));
 
   void saveOrUpdateSettingsInServer() {
-    // Before the account is read the change stays on the phone, marked to
-    // be merged and sent by [loadMyDataFromServer].
-    if (!_accountReadForCurrentUser) {
-      _markSyncPending();
+    // Marked before anything is sent, and cleared only once a push carrying
+    // this change lands: a process killed inside the burst or during the
+    // POST otherwise left the next launch to replace the change with the
+    // server's older copy. Before the account is read the change stays on
+    // the phone, to be merged and sent by [loadMyDataFromServer].
+    _markSyncPending();
+    if (_quiet || !_accountReadForCurrentUser) return;
+    _syncBurst(() => _readMergeAndPush());
+  }
+
+  /// Set while [loadMyDataFromServer] or [_readMergeAndPush] apply the
+  /// account's lists: the changes they make are marked, and they push once.
+  bool _quiet = false;
+
+  /// One burst's push, after reading the account again: the POST replaces
+  /// the account's lists, and another phone may have added to them since
+  /// this phone's last read. What the account has and this phone lacks is
+  /// merged in behind the phone's lists, except what was removed or
+  /// cleared here ([PendingRemovals]). A reply that is not a readable row
+  /// (or no reply) sends nothing; the change stays marked.
+  Future<void> _readMergeAndPush() async {
+    final uid = firebaseAuth.currentUser?.uid;
+    final client = dio;
+    if (uid == null || client == null || !_accountReadForCurrentUser) return;
+    // Removals as they were when the read left, too: a push landing while
+    // it is on its way clears them, and the reply may predate that push.
+    final removedBefore = _removals;
+    final Object? body;
+    try {
+      body = (await client.get("/user?uid=$uid")).data;
+    } catch (e) {
+      debugPrint('⚠️ /user read before a push failed; it waits: $e');
       return;
     }
-    _syncBurst(() => pushSettingsToServer());
+    if (firebaseAuth.currentUser?.uid != uid) return;
+    switch (classifyAccountRead(body)) {
+      case AccountReadOutcome.failed:
+        return;
+      case AccountReadOutcome.missing:
+        break; // the push recreates the row
+      case AccountReadOutcome.found:
+        final lists = parseAccountLists(accountRowOf(body)!);
+        if (lists == null) return; // an unreadable row is never overwritten
+        try {
+          _mergeAccountLists(lists, removedBefore.union(_removals));
+        } catch (e, s) {
+          recordNonFatal(e, s,
+              what: 'Merging the account lists before a push; nothing sent');
+          return;
+        }
+    }
+    await pushSettingsToServer();
+  }
+
+  void _mergeAccountLists(AccountLists lists, PendingRemovals removals) {
+    List<dynamic> entries(List<Map<dynamic, dynamic>> raw) => [
+          for (final e in raw)
+            SmallAnimeDetail.fromJson(Map<String, dynamic>.from(e)).toJson()
+        ];
+    final favourites = mergeKeepingRemovals(
+        [for (final a in myAnimeList) a.toJson()], entries(lists.favourites),
+        removed: removals.favourites, cleared: removals.favouritesCleared);
+    final history = mergeKeepingRemovals(
+        [for (final a in myWatchedHistoryList) a.toJson()],
+        entries(lists.history),
+        removed: removals.history,
+        cleared: removals.historyCleared);
+    _quiet = true;
+    try {
+      _adoptFromServer(myAnimeList, 'myAnimeList', favourites);
+      _adoptFromServer(myWatchedHistoryList, 'myWatchedHistoryList', history);
+      setNotificationSubscriptionList(
+          lists.subscriptions.where((t) => !removals.alerts.contains(t)));
+    } finally {
+      _quiet = false;
+    }
   }
 
   /// Whether the signed-in account was read (or confirmed to have no row)
@@ -391,6 +533,9 @@ class LocalStorageService extends GetxService {
       ...PreferredLanguage.instance.syncFields(),
     };
     final languageChange = PreferredLanguage.instance.pendingChange;
+    // The change this push carries; one made while it is on its way keeps
+    // the flag (and its removals) for the next push.
+    final carried = _changeSeq;
     final client = dio;
     if (client == null) {
       _markSyncPending(); // server config not available yet
@@ -401,7 +546,7 @@ class LocalStorageService extends GetxService {
       if (result.data != null) {
         setFirstTimeFavoriteNotification();
       }
-      _clearSyncPending();
+      if (_changeSeq == carried) _clearSyncPending();
       // The account now holds this language change.
       PreferredLanguage.instance.markSynced(languageChange);
       return result;
@@ -424,12 +569,26 @@ class LocalStorageService extends GetxService {
   static const _syncPendingKey = 'userSyncPending';
 
   bool get _syncPending {
+    final uid = firebaseAuth.currentUser?.uid;
+    if (uid == null) return false;
     final marked = _storage.read(_syncPendingKey);
-    return marked == true ||
-        (marked != null && marked == firebaseAuth.currentUser?.uid);
+    if (marked == true) {
+      // An older build's flag carries no uid. It is the account signed in
+      // now: a sign-out since forgets the flag ([forgetAccountData]), here
+      // or at launch ([forgetSignedOutAccountOnLaunch]). Stamped, so a
+      // later account is not given it.
+      _storage.write(_syncPendingKey, uid);
+      return true;
+    }
+    return marked == uid;
   }
 
+  /// Bumped by every change; a push clears the flag only if no change was
+  /// made while it was on its way.
+  int _changeSeq = 0;
+
   void _markSyncPending() {
+    _changeSeq++;
     final uid = firebaseAuth.currentUser?.uid;
     if (uid == null) return;
     if (_storage.read(_syncPendingKey) != uid) {
@@ -439,6 +598,29 @@ class LocalStorageService extends GetxService {
 
   void _clearSyncPending() {
     if (_storage.hasData(_syncPendingKey)) _storage.remove(_syncPendingKey);
+    if (_storage.hasData(_removalsKey)) _storage.remove(_removalsKey);
+  }
+
+  /// What was removed or cleared on this phone and has not reached the
+  /// account yet, so a merge with the account's copy does not put it back.
+  static const _removalsKey = 'userSyncRemoved';
+
+  PendingRemovals get _removals {
+    final uid = firebaseAuth.currentUser?.uid;
+    final raw = _storage.read(_removalsKey);
+    if (uid == null || raw is! Map || raw['uid'] != uid) {
+      return PendingRemovals.none;
+    }
+    return PendingRemovals.fromJson(raw);
+  }
+
+  void _updateRemovals(PendingRemovals Function(PendingRemovals) change) {
+    final uid = firebaseAuth.currentUser?.uid;
+    if (uid == null) return;
+    final before = _removals;
+    final after = change(before);
+    if (sameJson(after.toJson(), before.toJson())) return;
+    _storage.write(_removalsKey, {'uid': uid, ...after.toJson()});
   }
 
   /// Sends lists that could not be sent earlier. Called when the network
@@ -502,6 +684,7 @@ class LocalStorageService extends GetxService {
   void updateMyWatchedHistoryList(SmallAnimeDetail anime) {
     myWatchedHistoryList.removeWhere((item) => item.title == anime.title);
     myWatchedHistoryList.insert(0, anime);
+    _updateRemovals((r) => r.restore(history: [anime.title]));
     _saveMyWatchedHistoryList();
   }
 
@@ -518,6 +701,7 @@ class LocalStorageService extends GetxService {
     }
     if (removed.isEmpty) return removed;
     myWatchedHistoryList.removeWhere((item) => drop.contains(item.title));
+    _updateRemovals((r) => r.remove(history: drop));
     _saveMyWatchedHistoryList();
     return removed;
   }
@@ -530,6 +714,8 @@ class LocalStorageService extends GetxService {
       myWatchedHistoryList.insert(
           e.key.clamp(0, myWatchedHistoryList.length), e.value);
     }
+    _updateRemovals(
+        (r) => r.restore(history: [for (final e in removed) e.value.title]));
     _saveMyWatchedHistoryList();
   }
 
@@ -538,6 +724,7 @@ class LocalStorageService extends GetxService {
   /// Home after "Clear history".
   void clearMyWatchHistory() {
     myWatchedHistoryList.value = <SmallAnimeDetail>[];
+    _updateRemovals((r) => r.clear(history: true));
     if (Get.isRegistered<GlobalSettingsProvider>()) {
       Get.find<GlobalSettingsProvider>().clearContinueWatching();
     }
@@ -568,6 +755,7 @@ class LocalStorageService extends GetxService {
         notificationSubscriptionList();
     bool isNotification = isNotificationSubscribed(animeTitle);
     if (!isNotification) {
+      _updateRemovals((r) => r.restore(alerts: [animeTitle]));
       notificationSubscriptionAnimeTitleList.add(animeTitle);
       animeTitle = sanitizedTopic(animeTitle);
       subscribeToTopic(animeTitle);
@@ -579,6 +767,7 @@ class LocalStorageService extends GetxService {
     List<String> notificationSubscriptionAnimeTitleList =
         notificationSubscriptionList();
     notificationSubscriptionAnimeTitleList.remove(animeTitle);
+    _updateRemovals((r) => r.remove(alerts: [animeTitle]));
     animeTitle = sanitizedTopic(animeTitle);
     unSubscribeToTopic(animeTitle);
     _saveNotificationSubscriptionList(notificationSubscriptionAnimeTitleList);
@@ -629,6 +818,7 @@ class LocalStorageService extends GetxService {
   void addAnimeToList(SmallAnimeDetail anime) {
     if (!isAnimeInMyList(anime)) {
       addNotificationSubscriptionList(anime.title);
+      _updateRemovals((r) => r.restore(favourites: [anime.title]));
       myAnimeList.insert(0, anime);
       _saveMyAnimeList();
     }
@@ -653,6 +843,7 @@ class LocalStorageService extends GetxService {
   void removeAnimeFromList(SmallAnimeDetail anime) {
     removeNotificationSubscriptionList(anime.title);
     myAnimeList.removeWhere((myAnime) => myAnime.title == anime.title);
+    _updateRemovals((r) => r.remove(favourites: [anime.title]));
     _saveMyAnimeList();
   }
 
@@ -800,19 +991,25 @@ class LocalStorageService extends GetxService {
     _storage.write(key, nextJson);
   }
 
+  /// Replaces the favourites: the account's copy is replaced too, not
+  /// merged with ([PendingRemovals.favouritesCleared]).
   void setMyAnimeList(List<dynamic> data) {
     myAnimeList.value =
         data.map((animeJson) => SmallAnimeDetail.fromJson(animeJson)).toList();
+    _updateRemovals((r) => r.clear(favourites: true));
     _saveMyAnimeList();
   }
 
+  /// Replaces the history: the account's copy is replaced too, not merged
+  /// with ([PendingRemovals.historyCleared]).
   void setMyWatchedAnimeHistoryList(List<dynamic> data) {
     myWatchedHistoryList.value =
         data.map((animeJson) => SmallAnimeDetail.fromJson(animeJson)).toList();
+    _updateRemovals((r) => r.clear(history: true));
     _saveMyWatchedHistoryList();
   }
 
-  void setNotificationSubscriptionList(data) {
+  void setNotificationSubscriptionList(Iterable<dynamic> data) {
     for (var title in data) {
       addNotificationSubscriptionList(title);
     }
@@ -890,4 +1087,113 @@ List<dynamic> mergeListsLocalFirst(List<dynamic> local, List<dynamic> server) {
     for (final e in server)
       if (titleOf(e) == null || !seen.contains(titleOf(e))) e,
   ];
+}
+
+/// [local] first, then the [server] entries it lacks, leaving out the titles
+/// [removed] on this phone, or every server entry when the list was
+/// [cleared] here. Pure, so "a delete made before the account was read
+/// stays deleted" is unit-tested.
+List<dynamic> mergeKeepingRemovals(List<dynamic> local, List<dynamic> server,
+    {Set<String> removed = const {}, bool cleared = false}) {
+  if (cleared) return [...local];
+  String? titleOf(dynamic e) => e is Map ? e['title']?.toString() : null;
+  return mergeListsLocalFirst(local, [
+    for (final e in server)
+      if (!removed.contains(titleOf(e))) e,
+  ]);
+}
+
+/// Titles removed from each list on this phone, and whole lists cleared,
+/// since the account last received the lists. Stored per uid until a push
+/// lands; a title added back is taken off.
+@immutable
+class PendingRemovals {
+  const PendingRemovals({
+    this.favourites = const {},
+    this.history = const {},
+    this.alerts = const {},
+    this.favouritesCleared = false,
+    this.historyCleared = false,
+  });
+
+  static const none = PendingRemovals();
+
+  final Set<String> favourites;
+  final Set<String> history;
+  final Set<String> alerts;
+  final bool favouritesCleared;
+  final bool historyCleared;
+
+  factory PendingRemovals.fromJson(Map<dynamic, dynamic> json) {
+    Set<String> titles(Object? raw) =>
+        raw is List ? {for (final t in raw) t.toString()} : const {};
+    return PendingRemovals(
+      favourites: titles(json['favourites']),
+      history: titles(json['history']),
+      alerts: titles(json['alerts']),
+      favouritesCleared: json['favouritesCleared'] == true,
+      historyCleared: json['historyCleared'] == true,
+    );
+  }
+
+  Map<String, Object> toJson() => {
+        'favourites': [...favourites]..sort(),
+        'history': [...history]..sort(),
+        'alerts': [...alerts]..sort(),
+        'favouritesCleared': favouritesCleared,
+        'historyCleared': historyCleared,
+      };
+
+  PendingRemovals _with(
+          {Set<String>? favourites,
+          Set<String>? history,
+          Set<String>? alerts,
+          bool? favouritesCleared,
+          bool? historyCleared}) =>
+      PendingRemovals(
+        favourites: favourites ?? this.favourites,
+        history: history ?? this.history,
+        alerts: alerts ?? this.alerts,
+        favouritesCleared: favouritesCleared ?? this.favouritesCleared,
+        historyCleared: historyCleared ?? this.historyCleared,
+      );
+
+  PendingRemovals remove(
+          {Iterable<String> favourites = const [],
+          Iterable<String> history = const [],
+          Iterable<String> alerts = const []}) =>
+      _with(
+        favourites: {...this.favourites, ...favourites},
+        history: {...this.history, ...history},
+        alerts: {...this.alerts, ...alerts},
+      );
+
+  PendingRemovals restore(
+          {Iterable<String> favourites = const [],
+          Iterable<String> history = const [],
+          Iterable<String> alerts = const []}) =>
+      _with(
+        favourites: this.favourites.difference(favourites.toSet()),
+        history: this.history.difference(history.toSet()),
+        alerts: this.alerts.difference(alerts.toSet()),
+      );
+
+  /// Both sets of removals: what either says was removed stays removed.
+  PendingRemovals union(PendingRemovals other) => PendingRemovals(
+        favourites: {...favourites, ...other.favourites},
+        history: {...history, ...other.history},
+        alerts: {...alerts, ...other.alerts},
+        favouritesCleared: favouritesCleared || other.favouritesCleared,
+        historyCleared: historyCleared || other.historyCleared,
+      );
+
+  /// The whole list was replaced here: none of the account's entries are
+  /// merged back, and single removals in it say nothing more.
+  PendingRemovals clear({bool favourites = false, bool history = false}) =>
+      _with(
+        favourites: favourites ? const {} : null,
+        history: history ? const {} : null,
+        favouritesCleared: favourites ? true : null,
+        historyCleared: history ? true : null,
+      );
 }

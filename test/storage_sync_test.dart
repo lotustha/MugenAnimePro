@@ -1234,4 +1234,307 @@ void main() {
           isEmpty);
     });
   });
+
+  group('deletes, sign-outs and kills keep the account right', () {
+    final serverFavs = [_a('Naruto'), _a('Bleach')];
+    final serverHistory = [_a('Bleach'), _a('One Piece')];
+
+    void serverHas({List<SmallAnimeDetail>? favourites}) => api.row =
+        serverRow(
+            favourites: favourites ?? serverFavs,
+            history: serverHistory,
+            topics: [for (final a in favourites ?? serverFavs) a.title]);
+
+    Future<void> seedPhone() async {
+      await box.write('myAnimeList', _json(serverFavs));
+      await box.write('myWatchedHistoryList', _json(serverHistory));
+      await box.write('notificationSubscriptionList', ['Naruto', 'Bleach']);
+    }
+
+    List<String?> titles(Object? list) =>
+        [for (final e in list as List) (e as Map)['title'] as String?];
+
+    test(
+        'Clear history and Clear favourites before the read stay cleared '
+        'when the read lands', () async {
+      await seedPhone();
+      serverHas();
+      api.getsFail = true; // offline at launch
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isFalse);
+      // ProfileController.clearHistory / clearFavourites
+      s.myWatchedHistoryList.clear();
+      s.setMyWatchedAnimeHistoryList(const []);
+      expect(await s.pushSettingsToServer(), isNull);
+      s.myAnimeList.clear();
+      s.setMyAnimeList(const []);
+      expect(await s.pushSettingsToServer(), isNull);
+
+      api.getsFail = false;
+      s.flushPendingSync(); // the network is back
+      await _afterSyncBurst();
+      await _afterSyncBurst();
+
+      expect(s.myWatchedHistoryList, isEmpty);
+      expect(s.myAnimeList, isEmpty);
+      expect(api.posts, isNotEmpty);
+      expect(api.posts.last['watchAnimeHistory'], isEmpty);
+      expect(api.posts.last['favoriteAnimeList'], isEmpty);
+      expect(box.hasData('userSyncRemoved'), isFalse,
+          reason: 'the account has the clear now');
+    });
+
+    test(
+        'an un-favourite before the read stays removed, and its alert '
+        'topic is not taken back', () async {
+      await seedPhone();
+      serverHas();
+      api.getsFail = true;
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isFalse);
+      s.removeAnimeFromList(_a('Naruto'));
+      notifications.subscribed.clear();
+
+      api.getsFail = false;
+      s.flushPendingSync();
+      await _afterSyncBurst();
+      await _afterSyncBurst();
+
+      expect(s.myAnimeList.map((a) => a.title), ['Bleach']);
+      expect(s.notificationSubscriptionList(), ['Bleach']);
+      expect(notifications.subscribed, isNot(contains('naruto_hindi')));
+      expect(titles(api.posts.last['favoriteAnimeList']), ['Bleach']);
+      expect(api.posts.last['notificationSubscriptionList'], ['Bleach']);
+    });
+
+    test('a title removed and added back before the read is kept', () async {
+      await seedPhone();
+      serverHas();
+      api.getsFail = true;
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isFalse);
+      s.removeAnimeFromList(_a('Naruto'));
+      s.addAnimeToList(_a('Naruto'));
+
+      api.getsFail = false;
+      s.flushPendingSync();
+      await _afterSyncBurst();
+      await _afterSyncBurst();
+
+      expect(titles(api.posts.last['favoriteAnimeList']), ['Naruto', 'Bleach']);
+    });
+
+    test(
+        'a sign-out forgets the lists, alerts and language, so the next '
+        'account is given none of them', () async {
+      await seedPhone();
+      final s = service();
+      expect(s.onAuthUser('uid-1'), isTrue);
+      PreferredLanguage.instance.setShowHindi(false);
+      await box.write('userSyncPending', 'uid-1');
+
+      expect(s.onAuthUser(null), isFalse);
+
+      expect(s.myAnimeList, isEmpty);
+      expect(s.myWatchedHistoryList, isEmpty);
+      expect(s.notificationSubscriptionList(), isEmpty);
+      for (final k in [
+        'myAnimeList',
+        'myWatchedHistoryList',
+        'notificationSubscriptionList',
+        'userSyncPending',
+      ]) {
+        expect(box.hasData(k), isFalse, reason: k);
+      }
+      expect(notifications.unsubscribed,
+          containsAll(['naruto_hindi', 'bleach_hindi']));
+      expect(PreferredLanguage.instance.showHindi, isTrue);
+      expect(box.hasData(kShowHindiKey), isFalse);
+
+      // B signs in; B has no row yet.
+      _signedInUid = 'uid-2';
+      api.row = null;
+      expect(s.onAuthUser('uid-2'), isTrue);
+      expect(await s.loadMyDataFromServer(), isTrue);
+      expect(api.posts.single['uid'], 'uid-2');
+      expect(api.posts.single['favoriteAnimeList'], isEmpty);
+      expect(api.posts.single['watchAnimeHistory'], isEmpty);
+      expect(api.posts.single['notificationSubscriptionList'], isEmpty);
+      expect(api.posts.single.containsKey('showHindi'), isFalse);
+    });
+
+    test(
+        'a B change before B\'s read after A signed out merges none of A\'s '
+        'lists into B', () async {
+      await seedPhone();
+      final s = service();
+      s.onAuthUser('uid-1');
+      s.onAuthUser(null);
+      _signedInUid = 'uid-2';
+      s.onAuthUser('uid-2');
+      api.row = serverRow(
+          favourites: [_a('Vinland Saga')], history: const [], topics: []);
+      final release = Completer<void>();
+      api.holdGets = release.future;
+      final read = s.loadMyDataFromServer();
+      s.addAnimeToList(_a('Monster'));
+      release.complete();
+      expect(await read, isTrue);
+      await _afterSyncBurst();
+
+      expect(titles(api.posts.last['favoriteAnimeList']),
+          ['Monster', 'Vinland Saga']);
+      expect(api.posts.last['watchAnimeHistory'], isEmpty);
+      expect(api.posts.last['notificationSubscriptionList'],
+          unorderedEquals(['Monster', 'Vinland Saga']));
+    });
+
+    test('a launch that starts signed out drops the last account\'s data',
+        () async {
+      await seedPhone();
+      await box.write('userSyncPending', true); // an older build's flag
+      await box.write('isLogin', false);
+      final s = service();
+      s.forgetSignedOutAccountOnLaunch();
+      expect(s.myAnimeList, isEmpty);
+      expect(box.hasData('myAnimeList'), isFalse);
+      expect(box.hasData('userSyncPending'), isFalse);
+    });
+
+    test('a signed-in launch keeps everything', () async {
+      await seedPhone();
+      await box.write('isLogin', true);
+      final s = service();
+      s.forgetSignedOutAccountOnLaunch();
+      expect(s.myAnimeList, hasLength(2));
+    });
+
+    test(
+        'an older build\'s pending flag belongs to the account signed in at '
+        'the update, and a sign-out drops it', () async {
+      await box.write('myAnimeList', _json([_a('Monster')]));
+      await box.write('userSyncPending', true);
+      serverHas();
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      expect(titles(api.posts.last['favoriteAnimeList']),
+          ['Monster', 'Naruto', 'Bleach']);
+
+      await box.write('userSyncPending', true);
+      s.onAuthUser('uid-1');
+      s.onAuthUser(null);
+      expect(box.hasData('userSyncPending'), isFalse);
+    });
+
+    test(
+        'a change is marked before it is sent: killed inside the burst, the '
+        'next launch merges it instead of losing it', () async {
+      serverHas();
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      api.posts.clear();
+
+      s.addAnimeToList(_a('Monster'));
+      expect(box.read('userSyncPending'), 'uid-1',
+          reason: 'written with the change, not when a push fails');
+      // The process dies: the burst's read never comes back.
+      api.holdGets = Completer<void>().future;
+      await _afterSyncBurst();
+      expect(api.posts, isEmpty);
+
+      // The next launch.
+      api.holdGets = null;
+      PreferredLanguage.debugInstance = null;
+      final next = service();
+      expect(await next.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      expect(titles(api.posts.last['favoriteAnimeList']),
+          ['Monster', 'Naruto', 'Bleach']);
+      expect(next.myAnimeList.first.title, 'Monster');
+    });
+
+    test('a push that lands with no newer change clears the flag', () async {
+      serverHas();
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      s.addAnimeToList(_a('Monster'));
+      await _afterSyncBurst();
+      await _afterSyncBurst();
+      expect(api.posts, isNotEmpty);
+      expect(box.hasData('userSyncPending'), isFalse);
+    });
+
+    test(
+        'a favourite added on another phone since this one\'s read is kept '
+        'by this phone\'s next push', () async {
+      serverHas();
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      // Phone 1 favourites Dororo.
+      serverHas(favourites: [_a('Dororo'), ...serverFavs]);
+
+      s.addAnimeToList(_a('Monster')); // phone 2
+      await _afterSyncBurst();
+      await _afterSyncBurst();
+
+      expect(titles(api.posts.last['favoriteAnimeList']),
+          ['Monster', 'Naruto', 'Bleach', 'Dororo']);
+      expect(s.myAnimeList.map((a) => a.title),
+          ['Monster', 'Naruto', 'Bleach', 'Dororo']);
+    });
+
+    test('a removal here is not undone by the read before the push',
+        () async {
+      serverHas();
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      s.removeAnimeFromList(_a('Naruto'));
+      await _afterSyncBurst();
+      await _afterSyncBurst();
+      expect(titles(api.posts.last['favoriteAnimeList']), ['Bleach']);
+      expect(api.posts.last['notificationSubscriptionList'], ['Bleach']);
+    });
+
+    test('an unreadable row before a push is not overwritten', () async {
+      serverHas();
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      api.posts.clear();
+      api.row = serverRow(favourites: serverFavs, history: serverHistory)
+        ..['favoriteAnimeList'] = '[{"title":"Naruto"';
+      s.addAnimeToList(_a('Monster'));
+      await _afterSyncBurst();
+      await _afterSyncBurst();
+      expect(api.posts, isEmpty);
+      expect(box.read('userSyncPending'), 'uid-1');
+    });
+  });
+
+  group('mergeKeepingRemovals', () {
+    Map<String, String> e(String t) => {'title': t};
+    test('leaves out what was removed here', () {
+      expect(
+          mergeKeepingRemovals([e('A')], [e('B'), e('C')], removed: {'B'}),
+          [e('A'), e('C')]);
+    });
+    test('a cleared list takes nothing from the account', () {
+      expect(mergeKeepingRemovals([e('A')], [e('B')], cleared: true), [e('A')]);
+    });
+    test('a removal record round-trips and adds back', () {
+      final r = PendingRemovals.none
+          .remove(favourites: ['A', 'B'], alerts: ['A'])
+          .restore(favourites: ['B'])
+          .clear(history: true);
+      final back = PendingRemovals.fromJson(r.toJson());
+      expect(back.favourites, {'A'});
+      expect(back.alerts, {'A'});
+      expect(back.historyCleared, isTrue);
+      expect(back.favouritesCleared, isFalse);
+    });
+  });
 }

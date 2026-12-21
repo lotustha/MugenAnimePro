@@ -493,4 +493,83 @@ void main() {
       expect(routeAfterSignIn(languageAnswered: true), Routes.HOME_SCREEN);
     });
   });
+
+  group('an answer given before the account was read', () {
+    test(
+        'a Skip on the sign-in page gives way to the answer the account '
+        'already holds', () {
+      final box = <String, Object?>{};
+      final pref = memoryLanguage(box)
+        ..bindAccount('uid-b')
+        ..skip(); // the read is still on its way
+      expect(pref.provisional, isTrue);
+      expect(
+          pref.adoptFromServer({'preferredLanguage': 'en', 'showHindi': false}),
+          isFalse,
+          reason: 'the account\'s answer is not overwritten');
+      expect(pref.code, 'en');
+      expect(pref.showHindi, isFalse);
+      expect(pref.answered, isTrue);
+      expect(pref.provisional, isFalse);
+      expect(pref.pendingChange, isNull);
+    });
+
+    test('a pick with the account empty is sent up as before', () {
+      final pref = memoryLanguage({})
+        ..bindAccount('uid-b')
+        ..choose('ta');
+      expect(pref.adoptFromServer({'showAds': 1}), isTrue);
+      expect(pref.code, 'ta');
+      expect(pref.provisional, isFalse);
+    });
+
+    test('the same answer as the account changes nothing', () {
+      final pref = memoryLanguage({})..choose('en');
+      expect(
+          pref.adoptFromServer({'preferredLanguage': 'en', 'showHindi': false}),
+          isFalse);
+      expect(pref.pendingChange, isNull);
+    });
+
+    test('a Hindi switch flipped after a provisional Skip is the viewer\'s',
+        () {
+      final pref = memoryLanguage({})
+        ..skip()
+        ..setShowHindi(false);
+      expect(pref.provisional, isFalse);
+      expect(
+          pref.adoptFromServer({'preferredLanguage': 'hi', 'showHindi': true}),
+          isTrue);
+      expect(pref.showHindi, isFalse);
+    });
+
+    test('a change after the read is the viewer\'s own', () {
+      final pref = memoryLanguage({})..adoptFromServer({'showAds': 1});
+      pref.choose('en');
+      expect(pref.provisional, isFalse);
+    });
+
+    test(
+        'a phone that already had an answer is not provisional: its change '
+        'still wins', () {
+      final box = <String, Object?>{};
+      final first = memoryLanguage(box)..choose('ta');
+      first.markSynced(first.pendingChange);
+      // The next launch, before the read.
+      final pref = memoryLanguage(box)..setShowHindi(false);
+      expect(pref.provisional, isFalse);
+      expect(
+          pref.adoptFromServer({'preferredLanguage': 'ta', 'showHindi': true}),
+          isTrue);
+      expect(pref.showHindi, isFalse);
+    });
+
+    test('forget drops the provisional mark', () {
+      final box = <String, Object?>{};
+      memoryLanguage(box)
+        ..skip()
+        ..forget();
+      expect(box.containsKey(kPreferredLanguageProvisionalKey), isFalse);
+    });
+  });
 }

@@ -66,6 +66,13 @@ const String kPreferredLanguageOwnerKey = 'preferredLanguageOwner';
 /// phone since, wins.
 const String kPreferredLanguageChangedKey = 'preferredLanguageChanged';
 
+/// GetStorage key set when the question was answered (a pick or Skip) on a
+/// phone that had no answer, before the account was read in that launch
+/// (the sign-in page on a slow read). Such an answer is provisional: when the read
+/// lands and the account already holds an answer, the account's is taken
+/// instead of being overwritten by it ([decideLanguageAdoption]).
+const String kPreferredLanguageProvisionalKey = 'preferredLanguageProvisional';
+
 /// GetStorage key of the last good `/languages` list.
 const String kLanguageListCacheKey = 'languageListCache';
 
@@ -166,6 +173,10 @@ class LanguageAdoption {
 ///   have changed it) and is adopted when it differs. An account with no
 ///   answer at all is given the phone's.
 /// * Neither side answered: nothing happens.
+/// * An answer given before the account was read on a phone that had none
+///   ([localProvisional]) gives way to an answer the account already holds:
+///   another phone's choice is not replaced by a Skip tapped while this
+///   one was still reading the account.
 LanguageAdoption decideLanguageAdoption({
   required bool localAnswered,
   required String? localCode,
@@ -173,10 +184,16 @@ LanguageAdoption decideLanguageAdoption({
   required Object? serverCode,
   required Object? serverShowHindi,
   bool localPending = false,
+  bool localProvisional = false,
 }) {
   final code = readLanguageCode(serverCode);
   final show = readShowHindi(serverShowHindi);
   final accountEmpty = code == null && show == null;
+  if (localProvisional && !accountEmpty) {
+    final same = localCode == code && (show == null || localShowHindi == show);
+    if (same && localAnswered) return const LanguageAdoption();
+    return LanguageAdoption(code: code, showHindi: show, adopt: true);
+  }
   if (!localAnswered) {
     // Only the Hindi switch changed here (the question is unanswered), and
     // the account has not confirmed it: the account's language is taken,
@@ -278,6 +295,22 @@ class PreferredLanguage {
   void _markChanged() => _write(
       kPreferredLanguageChangedKey, DateTime.now().microsecondsSinceEpoch);
 
+  /// Whether the answer on the phone is provisional
+  /// ([kPreferredLanguageProvisionalKey]).
+  bool get provisional => _read(kPreferredLanguageProvisionalKey) == true;
+
+  /// Called before a change is written: [wasAnswered] is whether the phone
+  /// had an answer before it. A change on a phone with no answer, made
+  /// before the account was read, is provisional; any other change is the
+  /// viewer's own and is not.
+  void _noteProvisional({required bool wasAnswered}) {
+    if (!wasAnswered && !_accountRead.isCompleted) {
+      if (!provisional) _write(kPreferredLanguageProvisionalKey, true);
+    } else if (provisional) {
+      _remove(kPreferredLanguageProvisionalKey);
+    }
+  }
+
   /// A push carrying the change stamped [stamp] reached the account. A
   /// change made while it was on its way keeps its own stamp and stays
   /// pending.
@@ -285,6 +318,7 @@ class PreferredLanguage {
     if (stamp == null) return;
     if (_read(kPreferredLanguageChangedKey) == stamp) {
       _remove(kPreferredLanguageChangedKey);
+      _remove(kPreferredLanguageProvisionalKey);
     }
   }
 
@@ -329,6 +363,7 @@ class PreferredLanguage {
       kPreferredLanguageAnsweredKey,
       kPreferredLanguageChangedKey,
       kPreferredLanguageOwnerKey,
+      kPreferredLanguageProvisionalKey,
     ]) {
       _remove(k);
     }
@@ -356,6 +391,7 @@ class PreferredLanguage {
   void choose(String code) {
     final c = readLanguageCode(code);
     if (c == null) return;
+    _noteProvisional(wasAnswered: answered);
     _write(kPreferredLanguageKey, c);
     _write(kShowHindiKey, showHindiFor(c));
     _write(kPreferredLanguageAnsweredKey, true);
@@ -368,6 +404,7 @@ class PreferredLanguage {
   /// today. The switch is written as on so the account remembers the
   /// answer too, and a new phone does not ask again.
   void skip() {
+    _noteProvisional(wasAnswered: answered);
     if (storedShowHindi == null) _write(kShowHindiKey, true);
     _write(kPreferredLanguageAnsweredKey, true);
     _markChanged();
@@ -379,6 +416,10 @@ class PreferredLanguage {
   /// offer). The language and the question are left as they are.
   void setShowHindi(bool on) {
     if (storedShowHindi == on) return;
+    // The switch itself is never provisional: a flip the account has not
+    // confirmed is kept ([decideLanguageAdoption]). Flipped after a
+    // provisional answer, it makes that answer the viewer's own.
+    if (provisional) _remove(kPreferredLanguageProvisionalKey);
     _write(kShowHindiKey, on);
     _markChanged();
     _stampOwner();
@@ -426,7 +467,10 @@ class PreferredLanguage {
       serverCode: data['preferredLanguage'],
       serverShowHindi: data['showHindi'],
       localPending: pendingChange != null,
+      localProvisional: provisional,
     );
+    // The account has been read: nothing on the phone is provisional now.
+    if (provisional) _remove(kPreferredLanguageProvisionalKey);
     if (!decision.push && pendingChange != null) {
       _remove(kPreferredLanguageChangedKey);
     }
