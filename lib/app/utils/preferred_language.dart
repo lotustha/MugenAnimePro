@@ -68,9 +68,9 @@ const String kPreferredLanguageChangedKey = 'preferredLanguageChanged';
 
 /// GetStorage key set when the question was answered (a pick or Skip) on a
 /// phone that had no answer, before the account was read in that launch
-/// (the sign-in page on a slow read). Such an answer is provisional: when the read
-/// lands and the account already holds an answer, the account's is taken
-/// instead of being overwritten by it ([decideLanguageAdoption]).
+/// (the sign-in page on a slow read). Such an answer is provisional: when
+/// the read lands and the account already holds an answer, the account's is
+/// taken instead of being overwritten by it ([decideLanguageAdoption]).
 const String kPreferredLanguageProvisionalKey = 'preferredLanguageProvisional';
 
 /// GetStorage key of the last good `/languages` list.
@@ -299,12 +299,12 @@ class PreferredLanguage {
   /// ([kPreferredLanguageProvisionalKey]).
   bool get provisional => _read(kPreferredLanguageProvisionalKey) == true;
 
-  /// Called before a change is written: [wasAnswered] is whether the phone
-  /// had an answer before it. A change on a phone with no answer, made
-  /// before the account was read, is provisional; any other change is the
-  /// viewer's own and is not.
+  /// Called before an answer is written: [wasAnswered] is whether the
+  /// phone had an answer before it. An answer on a phone with no answer (or
+  /// only a provisional one), given before the account was read, is
+  /// provisional; any other is the viewer's own and is not.
   void _noteProvisional({required bool wasAnswered}) {
-    if (!wasAnswered && !_accountRead.isCompleted) {
+    if (!_accountRead.isCompleted && (!wasAnswered || provisional)) {
       if (!provisional) _write(kPreferredLanguageProvisionalKey, true);
     } else if (provisional) {
       _remove(kPreferredLanguageProvisionalKey);
@@ -318,7 +318,7 @@ class PreferredLanguage {
     if (stamp == null) return;
     if (_read(kPreferredLanguageChangedKey) == stamp) {
       _remove(kPreferredLanguageChangedKey);
-      _remove(kPreferredLanguageProvisionalKey);
+      if (provisional) _remove(kPreferredLanguageProvisionalKey);
     }
   }
 

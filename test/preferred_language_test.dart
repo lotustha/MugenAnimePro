@@ -564,6 +564,17 @@ void main() {
       expect(pref.showHindi, isFalse);
     });
 
+    test('a second pick on the sign-in page is still provisional', () {
+      final pref = memoryLanguage({})
+        ..skip()
+        ..choose('ta');
+      expect(pref.provisional, isTrue);
+      expect(
+          pref.adoptFromServer({'preferredLanguage': 'en', 'showHindi': false}),
+          isFalse);
+      expect(pref.code, 'en');
+    });
+
     test('forget drops the provisional mark', () {
       final box = <String, Object?>{};
       memoryLanguage(box)
