@@ -98,7 +98,8 @@ void showLanguageNotice(String name, {bool hindiHidden = false}) {
   );
 }
 
-/// Every language as a chip, all visible at once (a wrap, never a scroll).
+/// Every language as a chip, all visible at once (a wrap, never a scroll),
+/// several to a line and every line centred.
 /// One tap selects; the selected chip takes the inverse fill.
 class LanguageChips extends StatelessWidget {
   const LanguageChips({
@@ -116,8 +117,22 @@ class LanguageChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The wrap takes the whole width it is given, so each line of chips,
+    // the shorter last one too, is centred in it (a start-aligned column
+    // would otherwise shrink it to its widest line and keep it left).
+    return LayoutBuilder(
+      builder: (context, constraints) => SizedBox(
+        width: constraints.hasBoundedWidth ? constraints.maxWidth : null,
+        child: _wrap(),
+      ),
+    );
+  }
+
+  Widget _wrap() {
     return Wrap(
       spacing: KiroTokens.gutterSm,
+      alignment: WrapAlignment.center,
+      runAlignment: WrapAlignment.center,
       children: [
         for (final l in languages)
           // IntrinsicWidth: a KiroPill centres itself in the width it is

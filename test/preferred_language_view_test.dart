@@ -352,6 +352,31 @@ void main() {
       return out;
     }
 
+    // Every line of chips, the shorter last one too, is centred: the gap
+    // on its left matches the gap on its right.
+    void expectCentredRows(WidgetTester tester) {
+      final area = tester.getRect(find.byType(LanguageChips));
+      final lines = <double, List<Rect>>{};
+      for (final l in kBuiltInLanguages) {
+        final r = tester.getRect(find.byKey(LanguageChips.chipKey(l.code)));
+        lines.putIfAbsent(r.top, () => []).add(r);
+      }
+      for (final line in lines.values) {
+        final left = line.map((r) => r.left).reduce((a, b) => a < b ? a : b);
+        final right =
+            line.map((r) => r.right).reduce((a, b) => a > b ? a : b);
+        final leftGap = left - area.left;
+        final rightGap = area.right - right;
+        expect((leftGap - rightGap).abs(), lessThanOrEqualTo(1.0),
+            reason: 'line at ${line.first.top}: left gap $leftGap, '
+                'right gap $rightGap');
+      }
+      // The chips span the content width, so centred in it is centred on
+      // the screen (both sides have the same gutter).
+      expect((area.center.dx - phone.width / 2).abs(), lessThanOrEqualTo(1.0),
+          reason: 'chip area $area');
+    }
+
     void expectSharedRows(WidgetTester tester) {
       final r = rows(tester);
       expect(r.values.any((n) => n >= 2), isTrue,
@@ -363,6 +388,7 @@ void main() {
         expect(w.width, lessThan(phone.width - 40),
             reason: '${l.name} hugs its label');
       }
+      expectCentredRows(tester);
     }
 
     testWidgets('the sheet puts several chips on a row', (tester) async {
