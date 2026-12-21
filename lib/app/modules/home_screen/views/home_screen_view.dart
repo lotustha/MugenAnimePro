@@ -23,6 +23,8 @@ import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 import 'package:suraj_anime/app/utils/responsive.dart';
 import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
+import 'package:suraj_anime/app/utils/preferred_language.dart';
+import 'package:suraj_anime/app/views/views/preferred_language_widgets.dart';
 import 'package:suraj_anime/app/views/views/profile_avatar.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 import 'package:suraj_anime/theme/theme.dart';
@@ -95,11 +97,19 @@ class _HomeScreenViewState extends State<HomeScreenView> {
     });
     // Viewers from before the 18+ question get it once, a moment after home
     // appears. A timer, not a delayed future, so leaving home cancels it.
-    if (!AdultMode.instance.asked) {
-      _askAdultMode = Timer(kAdultModeAskDelay, () {
-        if (mounted) maybeAskAdultModeOnce(context);
-      });
+    // The language question (viewers signed in before it existed) takes
+    // its turn after the 18+ one has closed, so the two never stack.
+    if (!AdultMode.instance.asked || !PreferredLanguage.instance.answered) {
+      _askAdultMode = Timer(kAdultModeAskDelay, _askOnce);
     }
+  }
+
+  /// The one-time questions, one after the other.
+  Future<void> _askOnce() async {
+    if (!mounted) return;
+    if (!AdultMode.instance.asked) await maybeAskAdultModeOnce(context);
+    if (!mounted) return;
+    await maybeAskLanguageOnce(context);
   }
 
   /// The pending one-time 18+ question; see [maybeAskAdultModeOnce].

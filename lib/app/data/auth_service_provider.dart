@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,7 +9,17 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:suraj_anime/app/data/rating_service.dart';
 import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/preferred_language.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
+
+/// Where a fresh sign-in goes: the one-time language step while the
+/// question is unanswered on the phone and on the account, else Home.
+String routeAfterSignIn({required bool languageAnswered}) =>
+    languageAnswered ? Routes.HOME_SCREEN : Routes.PREFERRED_LANGUAGE;
+
+/// How long a sign-in waits for the account row, so an account that already
+/// answered the language question (on another phone) is not asked again.
+const Duration kSignInLanguageWait = Duration(seconds: 3);
 
 class AuthServiceProvider extends GetxService {
   Rx<User?> firebaseUser = Rx<User?>(null);
@@ -30,11 +42,21 @@ class AuthServiceProvider extends GetxService {
   }
 
   /// Handle successful sign-in
-  void _handleSignIn(User user) {
+  Future<void> _handleSignIn(User user) async {
     firebaseUser.value = user;
     storage.write('isLogin', true);
-    localStorageService.loadMyDataFromServer();
-    Get.offAllNamed(Routes.HOME_SCREEN);
+    final language = PreferredLanguage.instance;
+    unawaited(language.refreshLanguages(localStorageService.dio));
+    final pull = localStorageService.loadMyDataFromServer();
+    // Only a phone with no answer waits, and only briefly: the account may
+    // hold one. Past the wait the step is shown, and it leaves by itself
+    // if the account's answer lands after all.
+    if (!language.answered) {
+      try {
+        await pull.timeout(kSignInLanguageWait);
+      } catch (_) {}
+    }
+    Get.offAllNamed(routeAfterSignIn(languageAnswered: language.answered));
   }
 
   /// Handle sign-out
@@ -76,7 +98,7 @@ class AuthServiceProvider extends GetxService {
 
       final authResult = await firebaseAuth.signInWithCredential(credential);
       if (authResult.user != null) {
-        _handleSignIn(authResult.user!);
+        await _handleSignIn(authResult.user!);
       }
       return authResult.user;
     } on FirebaseAuthException catch (e) {
@@ -105,7 +127,7 @@ class AuthServiceProvider extends GetxService {
         password: password,
       );
       if (authResult.user != null) {
-        _handleSignIn(authResult.user!);
+        await _handleSignIn(authResult.user!);
       }
       return authResult.user;
     } on FirebaseAuthException catch (e) {
@@ -158,7 +180,7 @@ class AuthServiceProvider extends GetxService {
         email: email,
         password: password,
       );
-      _handleSignIn(value.user!);
+      await _handleSignIn(value.user!);
     } on FirebaseAuthException catch (e) {
       String errorMessage = _getFirebaseAuthErrorMessage(e.code);
       AppNotice.show(

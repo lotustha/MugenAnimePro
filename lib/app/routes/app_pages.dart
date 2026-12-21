@@ -25,6 +25,7 @@ import '../modules/notification/bindings/notification_binding.dart';
 import '../modules/notification/views/notification_view.dart';
 import '../modules/onboarding/bindings/onboarding_binding.dart';
 import '../modules/onboarding/views/onboarding_view.dart';
+import '../modules/preferred_language/views/preferred_language_view.dart';
 import '../modules/splash/bindings/splash_binding.dart';
 import '../modules/splash/views/splash_view.dart';
 import '../modules/manga_detail/bindings/manga_detail_binding.dart';
@@ -89,6 +90,10 @@ class AppPages {
       name: _Paths.ONBOARDING,
       page: () => const OnboardingView(),
       binding: OnboardingBinding(),
+    ),
+    GetPage(
+      name: _Paths.PREFERRED_LANGUAGE,
+      page: () => const PreferredLanguageView(),
     ),
     GetPage(
       name: _Paths.SETTINGS,

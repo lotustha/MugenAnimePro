@@ -19,6 +19,7 @@ import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/model/server_config.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/utils/account_deletion.dart';
+import 'package:suraj_anime/app/utils/preferred_language.dart';
 
 import '../model/episode_info.dart';
 
@@ -207,6 +208,17 @@ class LocalStorageService extends GetxService {
         globalSettingsProvider.saveEntitlement(
             proUntil: data['proUntil']?.toString());
 
+        // The preferred language: a phone with no answer takes the
+        // account's (so a new phone is not asked again); a phone whose
+        // answer the account lacks sends it up.
+        try {
+          if (data is Map && PreferredLanguage.instance.adoptFromServer(data)) {
+            saveOrUpdateSettingsInServer();
+          }
+        } catch (e) {
+          debugPrint('[language] account values not read: $e');
+        }
+
         // Fields may be null/absent on partial rows — never jsonDecode(null),
         // or the whole load (favorites, history, subscriptions) would abort.
         try {
@@ -259,6 +271,8 @@ class LocalStorageService extends GetxService {
             if (newResponseJson['success'] == true ||
                 newResponseJson['status'] == 'success') {
               print('New Entry in Database created');
+              // A new row has no language: the account has nothing to give.
+              PreferredLanguage.instance.markAccountRead();
               // A brand-new row has no entitlement — that IS the answer, so
               // don't keep retrying.
               return true;
@@ -310,6 +324,8 @@ class LocalStorageService extends GetxService {
       "favoriteAnimeList": myAnimeList.map((e) => e.toJson()).toList(),
       "watchAnimeHistory": myWatchedHistoryList.map((e) => e.toJson()).toList(),
       "notificationSubscriptionList": notificationSubscriptionList(),
+      // preferredLanguage / showHindi, once the viewer has answered.
+      ...PreferredLanguage.instance.syncFields(),
     };
     final client = dio;
     if (client == null) {

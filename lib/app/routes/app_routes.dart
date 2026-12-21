@@ -11,6 +11,7 @@ abstract class Routes {
   static const LOGIN = _Paths.LOGIN;
   static const CREATE_ACCOUNT = _Paths.CREATE_ACCOUNT;
   static const ONBOARDING = _Paths.ONBOARDING;
+  static const PREFERRED_LANGUAGE = _Paths.PREFERRED_LANGUAGE;
   static const SETTINGS = _Paths.SETTINGS;
   static const HOME_SCREEN = _Paths.HOME_SCREEN;
   static const VIDEO_PAGE = _Paths.VIDEO_PAGE;
@@ -53,6 +54,7 @@ abstract class _Paths {
   static const LOGIN = '/login';
   static const CREATE_ACCOUNT = '/create-account';
   static const ONBOARDING = '/onboarding';
+  static const PREFERRED_LANGUAGE = '/preferred-language';
   static const SETTINGS = '/settings';
   static const HOME_SCREEN = '/home-screen';
   static const VIDEO_PAGE = '/video-page';

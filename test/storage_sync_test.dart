@@ -10,6 +10,7 @@ import 'package:suraj_anime/app/data/global_settings_provider.dart';
 import 'package:suraj_anime/app/data/notification_service_provider.dart';
 import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
+import 'package:suraj_anime/app/utils/preferred_language.dart';
 
 import 'support/storage_probe.dart';
 
@@ -659,6 +660,65 @@ void main() {
       expect(api.posts.single['favoriteAnimeList'], _json(favourites));
       expect(api.posts.single['watchAnimeHistory'], _json(history));
       expect(s.myAnimeList, hasLength(2), reason: 'nothing local is dropped');
+    });
+  });
+
+  group('the preferred language on the account', () {
+    test('an install with no answer sends neither key (old data as today)',
+        () async {
+      final s = service();
+      s.saveOrUpdateSettingsInServer();
+      await _afterSyncBurst();
+      expect(api.posts, hasLength(1));
+      expect(api.posts.single.containsKey('preferredLanguage'), isFalse);
+      expect(api.posts.single.containsKey('showHindi'), isFalse);
+    });
+
+    test('once chosen, both keys ride on every sync', () async {
+      PreferredLanguage.instance.choose('ta');
+      final s = service();
+      s.saveOrUpdateSettingsInServer();
+      await _afterSyncBurst();
+      expect(api.posts.single['preferredLanguage'], 'ta');
+      expect(api.posts.single['showHindi'], false);
+      expect(api.posts.single['favoriteAnimeList'], isEmpty);
+    });
+
+    test('a new phone takes the account\'s answer and is not asked again',
+        () async {
+      api.row = serverRow(favourites: const [], history: const [])
+        ..['preferredLanguage'] = 'en'
+        ..['showHindi'] = false;
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      final pref = PreferredLanguage.instance;
+      expect(pref.answered, isTrue);
+      expect(pref.code, 'en');
+      expect(pref.showHindi, isFalse);
+      expect(box.read(kPreferredLanguageKey), 'en');
+    });
+
+    test('an answer the account lacks is sent up after the pull', () async {
+      PreferredLanguage.instance.choose('hi');
+      api.row = serverRow(favourites: const [], history: const []);
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      expect(api.posts, hasLength(1));
+      expect(api.posts.single['preferredLanguage'], 'hi');
+      expect(api.posts.single['showHindi'], true);
+    });
+
+    test('an old row (no language keys) changes nothing on the phone',
+        () async {
+      api.row = serverRow(favourites: const [], history: const []);
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      expect(PreferredLanguage.instance.answered, isFalse);
+      expect(box.hasData(kPreferredLanguageKey), isFalse);
+      expect(box.hasData(kShowHindiKey), isFalse);
+      expect(api.posts, isEmpty);
     });
   });
 
