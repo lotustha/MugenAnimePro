@@ -6,6 +6,10 @@ import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:suraj_anime/app/data/adblock/ad_failure.dart';
+import 'package:suraj_anime/app/data/offline/download_service.dart'
+    show routeHoldsPlaybackWakelock;
+import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart';
+import 'package:suraj_anime/app/utils/wakelock_policy.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 class AdmobAdsController extends GetxController {
@@ -263,6 +267,19 @@ class AdmobAdsController extends GetxController {
     return true;
   }
 
+  /// Gives up the wakelock taken for the ad, unless a player page is open:
+  /// on top, as the watch page is under its unlock ad, or under another page
+  /// (a watch page's controller is registered for as long as its page is).
+  /// A player page asks for the lock once, when it opens; switching it off
+  /// here left the episode that followed free to dim and sleep.
+  @visibleForTesting
+  void releaseAdWakelock() {
+    final playerOpen = routeHoldsPlaybackWakelock(Get.currentRoute) ||
+        Get.isRegistered<WatchAnimeController>();
+    if (!shouldReleaseWakelockAfterAd(playerOpen: playerOpen)) return;
+    WakelockPlus.disable();
+  }
+
   /// Returns:
   ///   `true`  — user earned the reward
   ///   `false` — user dismissed the ad or it failed mid-show
@@ -298,12 +315,12 @@ class AdmobAdsController extends GetxController {
       onAdShowedFullScreenContent: (_) => _event('rewarded', 'shown'),
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
-        WakelockPlus.disable();
+        releaseAdWakelock();
         if (!completer.isCompleted) completer.complete(false);
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
         ad.dispose();
-        WakelockPlus.disable();
+        releaseAdWakelock();
         _event('rewarded', 'show_failed', error);
         debugPrint('AdMob rewarded failed to show: $error');
         if (!completer.isCompleted) completer.complete(false);
@@ -322,7 +339,7 @@ class AdmobAdsController extends GetxController {
       // that nothing will ever complete — the episode-unlock flow would hang.
       debugPrint('AdMob rewarded show threw: $error');
       ad.dispose();
-      WakelockPlus.disable();
+      releaseAdWakelock();
       if (!completer.isCompleted) completer.complete(false);
     }
 

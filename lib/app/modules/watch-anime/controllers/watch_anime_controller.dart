@@ -1783,9 +1783,14 @@ class WatchAnimeController extends GetxController
     // assuming it happened, or the dialog races the transition and opens behind
     // a fullscreen layer that is still up.
     final deadline = DateTime.now().add(const Duration(milliseconds: 1200));
-    while (isFullscreen.value && DateTime.now().isBefore(deadline)) {
+    while (isFullscreen.value &&
+        !isClosed &&
+        DateTime.now().isBefore(deadline)) {
       await Future.delayed(const Duration(milliseconds: 50));
     }
+    // The page closed while this waited: its close rested the app, and
+    // nothing here is this page's to ask for any more.
+    if (isClosed) return;
 
     if (isFullscreen.value) {
       // The embed refused to leave. Nothing more can be done about its video
@@ -1805,7 +1810,13 @@ class WatchAnimeController extends GetxController
   /// This page is still open, and turning the phone is how its video is made
   /// big (see allowWatchRotation). Resting here held a phone upright from the
   /// first fullscreen exit until the page was reopened.
+  ///
+  /// Nothing once the page has closed: its close rested the app, and asking
+  /// for free rotation after it left home, lists and detail free to turn on a
+  /// phone. Both callers can arrive late, the webview as it is torn down and
+  /// the fallback at the end of its wait.
   void onEmbedFullscreenExit() {
+    if (isClosed) return;
     setFullscreen(false);
     // Auto-advance hands the layout to app fullscreen before leaving the
     // page's (fullscreenHandoffForSwitch); that layout is sideways and
@@ -2440,9 +2451,34 @@ class WatchAnimeController extends GetxController
     // `final`, so it promotes inside the closure below.
     final saved = read();
 
+    // A Hindi title keeps a second pick: the server tapped on an episode
+    // that had no Hindi to offer, used only on another such episode. Never
+    // read for a Sub/Dub title, where a pick is a pick.
+    final hindiTitle = _source.id == CatalogueId.hindi;
+    Server? stopgap;
+    // False for a pick an earlier build wrote, which kept one for both.
+    var savedIsFiled = true;
+    if (hindiTitle) {
+      try {
+        savedIsFiled = _storage.selectedServerIsFiled(shortAnimeDetail);
+        stopgap = _storage.getStopgapServer(shortAnimeDetail);
+      } catch (e, st) {
+        recordNonFatal(e, st,
+            what: 'Reading the saved no-Hindi server for '
+                '${shortAnimeDetail.title}');
+      }
+    }
+
     // The viewer's choice for as long as it is offered, the first sub server
     // otherwise. See [chooseServer].
-    final server = chooseServer(info, saved) ?? _noServer;
+    final server = chooseServer(
+          info,
+          saved,
+          stopgap: stopgap,
+          savedIsFiled: savedIsFiled,
+          hindiCatalogue: hindiTitle,
+        ) ??
+        _noServer;
 
     currentSelectedServer.value = server;
     currentPlayEpisodeInfo.value = info;
@@ -2534,7 +2570,18 @@ class WatchAnimeController extends GetxController
     // over it ten seconds later.
     _upNext.waitForTap();
     currentSelectedServer.value = server;
-    _storage.setSelectedServer(shortAnimeDetail, server);
+    // Filed by where it was made. A tap on a Hindi title's episode with no
+    // Hindi to offer ("Server 2 English (Dub)" on a megaplay-only episode) is
+    // what the viewer wants where there is none; saved as their pick for the
+    // title it opened the Hindi episodes that followed in English.
+    if (isStopgapPick(
+      currentPlayEpisodeInfo.value,
+      hindiCatalogue: _source.id == CatalogueId.hindi,
+    )) {
+      _storage.setStopgapServer(shortAnimeDetail, server);
+    } else {
+      _storage.setSelectedServer(shortAnimeDetail, server);
+    }
     // Switching server is also the user's manual escape from a bad source.
     _autoReloads = 0;
     _deadServerIds.clear();

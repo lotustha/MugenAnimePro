@@ -204,6 +204,31 @@ void main() {
       expect(orientations, isEmpty,
           reason: 'sideways and immersive are on purpose there');
     });
+
+    testWidgets('a page that has already closed asks for nothing',
+        (tester) async {
+      usePhone(tester);
+      final c = WatchAnimeController();
+      c.isFullscreen.value = true;
+      // The page is popped with the embed still in its own fullscreen. Its
+      // close rests the app; the embed's exit, or the 1.2 s fallback for one
+      // that never confirmed, arrives after.
+      c.onDelete();
+      await tester.pump();
+      expect(c.isClosed, isTrue);
+      expect(orientations.last, _upright);
+      final asked = orientations.length;
+      final modes = uiModes.length;
+
+      c.onEmbedFullscreenExit();
+      await tester.pump();
+
+      expect(orientations.length, asked,
+          reason: 'free rotation here would leave home, lists and detail '
+              'free to turn on a phone');
+      expect(orientations.last, _upright);
+      expect(uiModes.length, modes);
+    });
   });
 
   group('coming back from Downloads', () {

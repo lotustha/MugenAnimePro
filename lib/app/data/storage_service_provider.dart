@@ -717,6 +717,8 @@ class LocalStorageService extends GetxService {
     }
   }
 
+  /// The server last tapped for this title. On a Hindi title, the one tapped
+  /// on an episode that had Hindi on offer (chooseServer, server_choice.dart).
   Server? getSelectedServer(SmallAnimeDetail shortAnimeDetail) {
     String? selectedServer =
         _storage.read("${shortAnimeDetail.title}SelectedServerLabel");
@@ -730,6 +732,30 @@ class LocalStorageService extends GetxService {
 
   void setSelectedServer(SmallAnimeDetail shortAnimeDetail, Server server) {
     _storage.write("${shortAnimeDetail.title}SelectedServerLabel",
+        jsonEncode(server.toJson()));
+    // Marks the pick as written by a build that keeps taps on episodes with
+    // no Hindi apart ([setStopgapServer]). Earlier builds wrote every tap to
+    // the key above, those taps included, and never wrote this one.
+    _storage.write("${shortAnimeDetail.title}SelectedServerFiled", true);
+  }
+
+  /// Whether [getSelectedServer]'s pick was written by a build that keeps
+  /// taps on episodes with no Hindi apart ([setStopgapServer]).
+  bool selectedServerIsFiled(SmallAnimeDetail shortAnimeDetail) =>
+      _storage.read("${shortAnimeDetail.title}SelectedServerFiled") == true;
+
+  /// The server last tapped for this Hindi title on an episode with no Hindi.
+  /// Its own key, so that tap neither replaces the pick above nor is taken
+  /// for it on an episode that has Hindi.
+  Server? getStopgapServer(SmallAnimeDetail shortAnimeDetail) {
+    final saved =
+        _storage.read("${shortAnimeDetail.title}SelectedServerNoHindi");
+    if (saved is! String) return null;
+    return Server.fromJson(jsonDecode(saved));
+  }
+
+  void setStopgapServer(SmallAnimeDetail shortAnimeDetail, Server server) {
+    _storage.write("${shortAnimeDetail.title}SelectedServerNoHindi",
         jsonEncode(server.toJson()));
   }
 

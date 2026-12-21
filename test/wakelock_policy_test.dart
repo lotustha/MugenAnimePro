@@ -17,4 +17,16 @@ void main() {
       );
     });
   });
+
+  // A rewarded ad takes the wakelock for itself and gives it up when it
+  // closes. The unlock ad is shown over the watch page.
+  group('shouldReleaseWakelockAfterAd', () {
+    test('releases when no player page is open', () {
+      expect(shouldReleaseWakelockAfterAd(playerOpen: false), isTrue);
+    });
+
+    test('leaves it on for a player page that is open', () {
+      expect(shouldReleaseWakelockAfterAd(playerOpen: true), isFalse);
+    });
+  });
 }

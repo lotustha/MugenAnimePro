@@ -209,6 +209,223 @@ void main() {
     });
   });
 
+  // A tap on an episode that has no Hindi to offer says what the viewer
+  // wants where there is none. Found again by its language like any other
+  // pick, it opened the Hindi episodes that followed in English.
+  group('chooseServer, a pick made where there is no Hindi', () {
+    // What the source puts on an episode it has no Hindi video for.
+    final megaplayOnly = _hindi([
+      _h(1, 'Japanese (Sub)', _megaSub),
+      _h(2, 'English (Dub)', _megaDub),
+    ]);
+    final normal = _hindi([
+      _h(1, '', _fire),
+      _h(2, 'Hindi'),
+      _h(3, 'English'),
+      _h(4, 'Tamil'),
+    ]);
+    // Megaplay listed beside Hindi.
+    final mixed = _hindi([
+      _h(1, 'Hindi'),
+      _h(2, 'Japanese (Sub)', _megaSub),
+      _h(3, 'English (Dub)', _megaDub),
+    ]);
+    final tappedDub = _h(2, 'English (Dub)', _megaDub);
+
+    test('which taps are stopgaps', () {
+      expect(isStopgapPick(megaplayOnly, hindiCatalogue: true), isTrue);
+      // Hindi is on offer, or may be (the bare multi-audio "Server 1").
+      expect(isStopgapPick(normal, hindiCatalogue: true), isFalse);
+      expect(isStopgapPick(mixed, hindiCatalogue: true), isFalse);
+      expect(isStopgapPick(_info(), hindiCatalogue: true), isFalse);
+    });
+
+    test('a megaplay-only episode followed by a normal one opens the '
+        'default, not English', () {
+      // The tap on the megaplay-only episode was filed as a stopgap, so
+      // nothing sits under the ordinary key.
+      expect(
+          chooseServer(normal, null, stopgap: tappedDub, hindiCatalogue: true)
+              ?.label,
+          'Server 1');
+      expect(
+          chooseServer(mixed, null, stopgap: tappedDub, hindiCatalogue: true)
+              ?.label,
+          'Server 1 Hindi');
+    });
+
+    test('megaplay beside Hindi is an ordinary pick', () {
+      // Tapped with Hindi on offer: that is a choice of language, and it
+      // follows the viewer like any other.
+      final picked = _h(3, 'English (Dub)', _megaDub);
+
+      expect(chooseServer(normal, picked, hindiCatalogue: true)?.label,
+          'Server 3 English');
+      expect(chooseServer(mixed, picked, hindiCatalogue: true)?.label,
+          'Server 3 English (Dub)');
+      expect(chooseServer(megaplayOnly, picked, hindiCatalogue: true)?.label,
+          'Server 2 English (Dub)');
+    });
+
+    test('the next megaplay-only episode reuses the stopgap', () {
+      // Saved at position 1; the dub is at 2 here.
+      final saved = _h(1, 'English (Dub)', _megaDub);
+
+      expect(
+          chooseServer(megaplayOnly, null,
+                  stopgap: saved, hindiCatalogue: true)
+              ?.label,
+          'Server 2 English (Dub)');
+    });
+
+    test('both picks are kept, each for its own kind of episode', () {
+      final tamil = _h(4, 'Tamil');
+
+      Server? open(EpisodeInfo info) => chooseServer(info, tamil,
+          stopgap: tappedDub, hindiCatalogue: true);
+
+      expect(open(normal)?.label, 'Server 4 Tamil');
+      expect(open(megaplayOnly)?.label, 'Server 2 English (Dub)');
+      // Back on an episode with Hindi on offer: Tamil again, not English.
+      expect(open(normal)?.label, 'Server 4 Tamil');
+    });
+
+    test('a stopgap whose language this episode lacks gives way', () {
+      final subOnly = _hindi([
+        _h(1, 'Korean'),
+        _h(2, 'Japanese (Sub)', _megaSub),
+      ]);
+
+      // To the ordinary pick when its language is here...
+      expect(
+          chooseServer(subOnly, _h(3, 'Japanese (Sub)', _megaSub),
+                  stopgap: tappedDub, hindiCatalogue: true)
+              ?.label,
+          'Server 2 Japanese (Sub)');
+      // ...and to the default when it is not.
+      final other = _hindi([
+        _h(1, 'Japanese (Sub)', _megaSub),
+        _h(2, 'Korean', _megaDub),
+      ]);
+      expect(
+          chooseServer(other, _h(4, 'Tamil'),
+                  stopgap: tappedDub, hindiCatalogue: true)
+              ?.label,
+          'Server 1 Japanese (Sub)');
+    });
+
+    test('an old build\u2019s megaplay pick, never marked, is a stopgap', () {
+      // Released builds kept one pick for everything and wrote no marker.
+      // A megaplay one is what was tapped where there was nothing else.
+      Server? open(EpisodeInfo info) => chooseServer(info, tappedDub,
+          savedIsFiled: false, hindiCatalogue: true);
+
+      expect(open(normal)?.label, 'Server 1');
+      expect(open(mixed)?.label, 'Server 1 Hindi');
+      expect(open(megaplayOnly)?.label, 'Server 2 English (Dub)');
+    });
+
+    test('an old build\u2019s pick on another host is still that pick', () {
+      expect(
+          chooseServer(normal, _h(5, 'English'),
+                  savedIsFiled: false, hindiCatalogue: true)
+              ?.label,
+          'Server 3 English');
+      expect(
+          chooseServer(normal, _h(1, '', _fire),
+                  savedIsFiled: false, hindiCatalogue: true)
+              ?.label,
+          'Server 1');
+    });
+
+    test('a stopgap saved by this build comes before an old megaplay pick',
+        () {
+      final oldSub = _h(1, 'Japanese (Sub)', _megaSub);
+
+      Server? open(EpisodeInfo info) => chooseServer(info, oldSub,
+          stopgap: tappedDub, savedIsFiled: false, hindiCatalogue: true);
+
+      expect(open(megaplayOnly)?.label, 'Server 2 English (Dub)');
+      expect(open(normal)?.label, 'Server 1');
+    });
+  });
+
+  // Every Sub/Dub (anikoto) episode is megaplay, sub and dub. None of the
+  // above is for them.
+  group('chooseServer, Sub/Dub is as it was', () {
+    Server sd(String type, String label) => Server(
+        id: '$type-$label',
+        serverId: type == 'sub' ? _megaSub : _megaDub,
+        label: label,
+        type: type);
+    final info = _info(
+      sub: [sd('sub', 'HD-1'), sd('sub', 'HD-2')],
+      dub: [sd('dub', 'HD-1'), sd('dub', 'HD-2')],
+    );
+
+    test('no tap there is a stopgap', () {
+      expect(isStopgapPick(info, hindiCatalogue: false), isFalse);
+      // Nor by its labels alone, whatever the caller says the catalogue is.
+      expect(isStopgapPick(info, hindiCatalogue: true), isFalse);
+      // Not even an episode that reads as megaplay-only Hindi.
+      final megaplayOnly = _hindi([
+        _h(1, 'Japanese (Sub)', _megaSub),
+        _h(2, 'English (Dub)', _megaDub),
+      ]);
+      expect(isStopgapPick(megaplayOnly, hindiCatalogue: false), isFalse);
+    });
+
+    test('a megaplay pick with no marker is honoured as before', () {
+      // Every pick on phones today: megaplay, and written before the marker.
+      expect(
+          chooseServer(info, sd('dub', 'HD-2'), savedIsFiled: false)?.id,
+          'dub-HD-2');
+      expect(
+          chooseServer(info, sd('dub', 'HD-2'),
+                  savedIsFiled: false, hindiCatalogue: false)
+              ?.id,
+          'dub-HD-2');
+      expect(chooseServer(info, sd('dub', 'HD-2'))?.id, 'dub-HD-2');
+    });
+
+    test('a pick that is gone still falls back to the first sub', () {
+      expect(chooseServer(info, sd('dub', 'HD-9'), savedIsFiled: false)?.id,
+          'sub-HD-1');
+    });
+
+    test('a stopgap key is not read for it', () {
+      expect(
+          chooseServer(info, sd('dub', 'HD-2'),
+                  stopgap: sd('sub', 'HD-1'), savedIsFiled: false)
+              ?.id,
+          'dub-HD-2');
+      expect(chooseServer(info, null, stopgap: sd('dub', 'HD-2'))?.id,
+          'sub-HD-1');
+    });
+
+    test('a title in both catalogues: its Sub/Dub pick opens a Hindi '
+        'episode on the default, as before', () {
+      final hindiEpisode = _hindi([_h(1, '', _fire), _h(2, 'Hindi')]);
+      final megaplayOnly = _hindi([
+        _h(1, 'Japanese (Sub)', _megaSub),
+        _h(2, 'English (Dub)', _megaDub),
+      ]);
+
+      for (final filed in [true, false]) {
+        expect(
+            chooseServer(hindiEpisode, sd('dub', 'HD-2'),
+                    savedIsFiled: filed, hindiCatalogue: true)
+                ?.label,
+            'Server 1');
+        expect(
+            chooseServer(megaplayOnly, sd('dub', 'HD-2'),
+                    savedIsFiled: filed, hindiCatalogue: true)
+                ?.label,
+            'Server 1 Japanese (Sub)');
+      }
+    });
+  });
+
   group('serverLanguage', () {
     test('the language a label names, whatever its position', () {
       expect(serverLanguage(_h(2, 'Hindi')), 'hindi');

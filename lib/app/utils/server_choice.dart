@@ -13,7 +13,9 @@ import 'package:suraj_anime/app/utils/embed_rules.dart';
 ///   * the viewer has chosen -> their server, for as long as it is offered.
 ///     On the Hindi catalogue "their server" is the language they picked, not
 ///     the position it sat at ([chooseServer]);
-///   * their server is gone -> back to the default.
+///   * their server is gone -> back to the default;
+///   * a server tapped on a Hindi title's episode that has no Hindi is kept
+///     apart, and used only on another such episode ([isStopgapPick]).
 
 /// The server to play when the viewer has expressed no preference.
 ///
@@ -65,9 +67,53 @@ bool hasPlayableServer(EpisodeInfo info) {
 /// [saved] is whatever was stored, by this build or an older one. Only its
 /// label is needed; its id, type and embed URL sharpen the choice when they
 /// are there.
-Server? chooseServer(EpisodeInfo info, Server? saved) {
-  if (saved == null) return defaultServer(info);
+///
+/// On the Hindi catalogue ([hindiCatalogue]) two picks are remembered.
+/// [saved] is the last tap on an episode that had Hindi on offer. [stopgap]
+/// is the last tap on an episode with none ([isStopgapPick]) and is used only
+/// on another such episode, ahead of [saved], when its language is there.
+///
+/// They are apart because, found again by its language, a stopgap opened
+/// every later episode in it: "Server 2 English (Dub)" tapped under "No Hindi
+/// audio for this episode right now" put a Hindi viewer in English on the
+/// Hindi episodes that followed, without a word.
+///
+/// [savedIsFiled] is false for a [saved] written by a build that kept one
+/// pick for everything and wrote no marker beside it. A megaplay one is then
+/// read as a stopgap: on a Hindi title that is what gets tapped where there
+/// is nothing else.
+///
+/// None of this is for the Sub/Dub catalogue, where every server is megaplay
+/// and a pick is a pick: with [hindiCatalogue] false, [stopgap] and
+/// [savedIsFiled] are not looked at.
+Server? chooseServer(
+  EpisodeInfo info,
+  Server? saved, {
+  Server? stopgap,
+  bool savedIsFiled = true,
+  bool hindiCatalogue = false,
+}) {
+  var pick = saved;
+  if (hindiCatalogue) {
+    var gap = stopgap;
+    if (pick != null &&
+        !savedIsFiled &&
+        _hostKindOf(pick) == _HostKind.megaplay) {
+      gap ??= pick;
+      pick = null;
+    }
+    if (gap != null && isStopgapPick(info, hindiCatalogue: true)) {
+      final again = _offeredFor(info, gap);
+      if (again != null) return again;
+    }
+  }
+  if (pick == null) return defaultServer(info);
+  return _offeredFor(info, pick) ?? defaultServer(info);
+}
 
+/// The server of [info] that [saved] means, by the steps [chooseServer]
+/// lists; null when it is not offered.
+Server? _offeredFor(EpisodeInfo info, Server saved) {
   final offered = [...info.subServers, ...info.dubServers, ...info.rawServers];
 
   if (!_barePosition.hasMatch(saved.id)) {
@@ -84,7 +130,7 @@ Server? chooseServer(EpisodeInfo info, Server? saved) {
     if (s.type == saved.type && s.label == saved.label) return s;
   }
 
-  return _sameAudioServer(saved, offered) ?? defaultServer(info);
+  return _sameAudioServer(saved, offered);
 }
 
 // ── The Hindi catalogue: a language, not a position ─────────────────────────
@@ -240,6 +286,15 @@ String? noHindiAudioLineFor(EpisodeInfo info, {required bool hindiCatalogue}) {
   }
   return noHindiAudioLine;
 }
+
+/// Whether a tap on one of [info]'s server chips is a stopgap: a Hindi
+/// title's episode with no Hindi to offer ([noHindiAudioLineFor]), so the tap
+/// says what the viewer wants where there is none, not what they want
+/// instead of it. Kept apart from the ordinary pick ([chooseServer]).
+///
+/// Never on the Sub/Dub catalogue.
+bool isStopgapPick(EpisodeInfo info, {required bool hindiCatalogue}) =>
+    noHindiAudioLineFor(info, hindiCatalogue: hindiCatalogue) != null;
 
 // ── Audio: Sub or Dub ───────────────────────────────────────────────────────
 //

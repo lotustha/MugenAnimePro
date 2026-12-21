@@ -197,22 +197,28 @@ class OfflinePlayerController extends GetxController
       await c.initialize().timeout(offlineOpenTimeout);
       // Swapped away while it was opening: [_swapTo] has disposed it.
       if (attempt != _openAttempt || isClosed) return;
+      // Asked again after every wait below. An open overtaken there went on
+      // to mark the page ready and playing, with its own length and place,
+      // over the episode that had replaced it.
       await _preferHindiAudio(c);
+      if (_overtaken(attempt, c)) return;
       c.addListener(_onTick);
       duration.value = c.value.duration;
       position.value = Duration.zero;
       // Resume where the viewer left off, unless that's the very start or the
       // very end.
-      final saved = _downloads.watchPosition(downloadKey);
+      final saved = _downloads.watchPosition(key);
       if (saved != null && saved.duration > 0) {
         final pos = saved.position;
         if (pos > 5000 && pos < saved.duration - 5000) {
           await c.seekTo(Duration(milliseconds: pos));
+          if (_overtaken(attempt, c)) return;
           position.value = Duration(milliseconds: pos);
         }
       }
       ready.value = true;
       await c.play();
+      if (_overtaken(attempt, c)) return;
       playing.value = true;
       _scheduleHide();
     } catch (e, s) {
@@ -226,6 +232,19 @@ class OfflinePlayerController extends GetxController
       _dropPlayer();
       error.value = offlinePlayFailureMessage(failure);
     }
+  }
+
+  /// Whether the open counted as [attempt] is no longer the one on screen:
+  /// the viewer moved to another episode, or the page closed. Its player [c]
+  /// is then let go of here, whether or not whoever overtook it already did
+  /// (disposing twice is harmless), so a stale one can never be left playing
+  /// under the episode that replaced it.
+  bool _overtaken(int attempt, VideoPlayerController c) {
+    if (attempt == _openAttempt && !isClosed) return false;
+    c.removeListener(_onTick);
+    if (identical(player, c)) player = null;
+    unawaited(c.dispose().catchError((Object _) {}));
+    return true;
   }
 
   /// Lets go of a player that did not open. One that timed out is still
