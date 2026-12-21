@@ -1,8 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
 import 'package:pull_to_refresh/pull_to_refresh.dart';
 import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
+import 'package:suraj_anime/app/data/sources/home_filter.dart';
+import 'package:suraj_anime/app/utils/preferred_language.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/AnimeDetail/bindings/anime_detail_binding.dart';
 import 'package:suraj_anime/app/modules/view-more/controllers/view_more_controller.dart';
@@ -214,6 +220,42 @@ void main() {
     await t.tap(find.widgetWithText(KiroPill, 'All'));
     await _frames(t, 5);
     expect(find.byType(PosterCard), findsNWidgets(12));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('with Hindi off there are no language chips, only Sub/Dub',
+      (t) async {
+    final dir = Directory.systemTemp.createTempSync('gs_vm').path;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => dir,
+    );
+    await t.runAsync(() => GetStorage.init('view_more_hindi_off'));
+    final box = GetStorage('view_more_hindi_off');
+    final store = <String, Object?>{kShowHindiKey: false};
+    Get.put<HomeFilter>(HomeFilter(
+      box: box,
+      language: PreferredLanguage(
+          read: (k) => store[k],
+          write: (k, v) => store[k] = v,
+          remove: store.remove),
+    ));
+    final ani =
+        _Source(CatalogueId.anikoto, {1: _page('a', CatalogueId.anikoto, 6)});
+    final hin =
+        _Source(CatalogueId.hindi, {1: _page('h', CatalogueId.hindi, 6)});
+    final c = ViewMoreController(
+      args: const ViewMoreArgs(title: 'Recently Updated', apis: {
+        CatalogueId.anikoto: 'ani-recent',
+        CatalogueId.hindi: 'hin-recent',
+      }),
+      sourceById: (id) => id == CatalogueId.anikoto ? ani : hin,
+    );
+    await _open(t, c);
+    expect(find.byType(KiroPill), findsNothing);
+    expect(find.text('a0'), findsOneWidget);
+    expect(find.text('h0'), findsNothing);
     expect(t.takeException(), isNull);
   });
 

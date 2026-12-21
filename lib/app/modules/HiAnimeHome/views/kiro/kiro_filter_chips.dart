@@ -29,8 +29,10 @@ void _openCategories() {
 /// the genre picker. Categories lists Hindi genres, so it is shown while
 /// the filter includes Hindi (All and Hindi), as before the redesign.
 ///
-/// With the Hindi switch off the chips stay: All and Sub/Dub both show
-/// Sub/Dub, and Hindi offers to turn Hindi back on instead of selecting.
+/// With the Hindi switch off Home does not draw this row at all (Home is
+/// Sub/Dub only; see HiAnimeHomeView), nor do Search and View all. Drawn
+/// anyway, All and Sub/Dub both show Sub/Dub, and Hindi offers to turn Hindi
+/// back on instead of selecting.
 class KiroFilterChips extends StatelessWidget {
   const KiroFilterChips({super.key});
 

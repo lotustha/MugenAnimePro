@@ -61,25 +61,31 @@ class _ViewMoreViewState extends State<ViewMoreView> {
         body: Column(
           children: [
             if (controller.isMixed)
-              SizedBox(
-                height: 44,
-                child: Obx(() => ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: EdgeInsets.symmetric(horizontal: gutter),
-                      children: [
-                        for (final f in LanguageFilter.values) ...[
-                          KiroPill(
-                            label: f.label,
-                            selected: f == controller.shownChipValue,
-                            onTap: () => tapLanguageChip(context, f,
-                                hindiOn: controller.hindiOn,
-                                select: controller.setChip),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
+              Obx(() {
+                // Read first: the chip is what this Obx always follows.
+                final shown = controller.shownChipValue;
+                // Not drawn while Hindi is off: the list is Sub/Dub only.
+                if (!controller.hindiOn) return const SizedBox.shrink();
+                return SizedBox(
+                  height: 44,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.symmetric(horizontal: gutter),
+                    children: [
+                      for (final f in LanguageFilter.values) ...[
+                        KiroPill(
+                          label: f.label,
+                          selected: f == shown,
+                          onTap: () => tapLanguageChip(context, f,
+                              hindiOn: controller.hindiOn,
+                              select: controller.setChip),
+                        ),
+                        const SizedBox(width: 8),
                       ],
-                    )),
-              ),
+                    ],
+                  ),
+                );
+              }),
             Expanded(
               // The Obx is above the refresher, not inside it, so that the grid
               // itself is the refresher's child: that is what makes it lazy

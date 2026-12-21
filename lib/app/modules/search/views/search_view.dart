@@ -234,8 +234,10 @@ class _SearchViewPageState extends State<SearchViewPage> {
   }
 
   /// `All | Sub/Dub | Hindi`, local to this page: it starts from the Home
-  /// filter but never writes it back.
+  /// filter but never writes it back. Not drawn while Hindi is off, when
+  /// results are Sub/Dub only.
   Widget _buildChipRow(BuildContext context, SearchViewController controller) {
+    if (!controller.hindiOn) return const SizedBox.shrink();
     return SizedBox(
       height: 44,
       child: ListView(
@@ -266,7 +268,9 @@ class _SearchViewPageState extends State<SearchViewPage> {
       return KiroEmptyState(
         icon: Icons.search_off_rounded,
         title: 'No matches for "${controller.searchController.text}"',
-        body: 'Try another spelling or switch to All.',
+        body: controller.hindiOn
+            ? 'Try another spelling or switch to All.'
+            : 'Try another spelling.',
       );
     }
 

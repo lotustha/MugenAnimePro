@@ -40,11 +40,14 @@ void main() {
     await box.erase();
     Get.reset();
     offerHindiOnOverride = null;
+    // The audio question has its own group below; elsewhere it is waved off.
+    askAudioOverride = (_) async => null;
   });
 
   tearDown(() {
     Get.reset();
     offerHindiOnOverride = null;
+    askAudioOverride = null;
   });
 
   Widget frame(Widget body) => MaterialApp(home: Scaffold(body: body));
@@ -244,6 +247,134 @@ void main() {
       expect(filter.effective, LanguageFilter.hindi);
       expect(selected(tester, 'Hindi'), isTrue);
       expect(find.text('Categories'), findsOneWidget);
+    });
+  });
+
+  group('the audio question after the switch moves', () {
+    test('which question each preferred language raises', () {
+      // Off: only Japanese and English play on Sub/Dub titles.
+      expect(audioAskAfterHindiSwitch(on: false, code: 'hi'),
+          HindiAudioAsk.subDubAudio);
+      expect(audioAskAfterHindiSwitch(on: false, code: null),
+          HindiAudioAsk.subDubAudio);
+      expect(audioAskAfterHindiSwitch(on: false, code: 'ta'),
+          HindiAudioAsk.subDubAudio);
+      expect(audioAskAfterHindiSwitch(on: false, code: 'ja'), isNull);
+      expect(audioAskAfterHindiSwitch(on: false, code: 'en'), isNull);
+      // On: offer Hindi unless it is already the choice, or none was made
+      // (none already starts on Hindi).
+      expect(audioAskAfterHindiSwitch(on: true, code: 'ja'),
+          HindiAudioAsk.hindiAudio);
+      expect(audioAskAfterHindiSwitch(on: true, code: 'ta'),
+          HindiAudioAsk.hindiAudio);
+      expect(audioAskAfterHindiSwitch(on: true, code: 'hi'), isNull);
+      expect(audioAskAfterHindiSwitch(on: true, code: null), isNull);
+    });
+
+    Future<void> pumpRow(WidgetTester tester, PreferredLanguage pref) => tester
+        .pumpWidget(frame(ListView(children: [ShowHindiRow(language: pref)])));
+
+    testWidgets('Hindi audio, Hindi off: asks, and the pick is stored',
+        (tester) async {
+      final pref = memoryLanguage({});
+      pref.choose('hi');
+      final asked = <HindiAudioAsk>[];
+      askAudioOverride = (ask) async {
+        asked.add(ask);
+        return 'ja';
+      };
+      await pumpRow(tester, pref);
+      await tester.tap(find.byType(KiroSwitch));
+      await tester.pumpAndSettle();
+      expect(asked, [HindiAudioAsk.subDubAudio]);
+      expect(pref.code, 'ja');
+      expect(pref.showHindi, isFalse);
+    });
+
+    testWidgets('Not now keeps the language, and Hindi stays off',
+        (tester) async {
+      final pref = memoryLanguage({});
+      pref.choose('hi');
+      await pumpRow(tester, pref);
+      await tester.tap(find.byType(KiroSwitch));
+      await tester.pumpAndSettle();
+      expect(pref.code, 'hi');
+      expect(pref.showHindi, isFalse);
+    });
+
+    testWidgets('English already chosen: Hindi on asks, off again does not',
+        (tester) async {
+      final pref = memoryLanguage({});
+      pref.choose('en'); // turns Hindi off with it
+      final asked = <HindiAudioAsk>[];
+      askAudioOverride = (ask) async {
+        asked.add(ask);
+        return null; // Keep English
+      };
+      await pumpRow(tester, pref);
+      await tester.tap(find.byType(KiroSwitch));
+      await tester.pumpAndSettle();
+      expect(asked, [HindiAudioAsk.hindiAudio]);
+      expect(pref.showHindi, isTrue);
+      expect(pref.code, 'en');
+
+      await tester.tap(find.byType(KiroSwitch));
+      await tester.pumpAndSettle();
+      expect(asked, [HindiAudioAsk.hindiAudio], reason: 'English fits Sub/Dub');
+      expect(pref.showHindi, isFalse);
+    });
+
+    testWidgets('Hindi on with Use Hindi makes Hindi the audio',
+        (tester) async {
+      final pref = memoryLanguage({});
+      pref.choose('ja');
+      askAudioOverride = (_) async => 'hi';
+      await pumpRow(tester, pref);
+      await tester.tap(find.byType(KiroSwitch));
+      await tester.pumpAndSettle();
+      expect(pref.code, 'hi');
+      expect(pref.showHindi, isTrue);
+    });
+
+    testWidgets('the Turn on Hindi offer asks about Hindi audio too',
+        (tester) async {
+      final pref = memoryLanguage({});
+      pref.choose('en');
+      offerHindiOnOverride = () async => true;
+      askAudioOverride = (_) async => 'hi';
+      late BuildContext ctx;
+      await tester.pumpWidget(frame(Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })));
+      expect(await offerHindiOn(ctx, language: pref), isTrue);
+      await tester.pumpAndSettle();
+      expect(pref.showHindi, isTrue);
+      expect(pref.code, 'hi');
+    });
+
+    testWidgets('the real sheets: English dub, then Keep', (tester) async {
+      askAudioOverride = null;
+      final pref = memoryLanguage({});
+      pref.choose('hi');
+      await pumpRow(tester, pref);
+      await tester.tap(find.byType(KiroSwitch));
+      await tester.pumpAndSettle();
+      expect(find.text(kSubDubAudioTitle), findsOneWidget);
+      expect(find.text(kJapaneseSubLabel), findsOneWidget);
+      await tester.tap(find.byKey(SubDubAudioSheet.englishKey));
+      await tester.pumpAndSettle();
+      expect(pref.code, 'en');
+      expect(pref.showHindi, isFalse);
+
+      await tester.tap(find.byType(KiroSwitch));
+      await tester.pumpAndSettle();
+      expect(find.text(kHindiAudioTitle), findsOneWidget);
+      expect(find.text('Keep English'), findsOneWidget);
+      await tester.tap(find.byKey(HindiAudioSheet.keepKey));
+      await tester.pumpAndSettle();
+      expect(pref.code, 'en');
+      expect(pref.showHindi, isTrue);
     });
   });
 }

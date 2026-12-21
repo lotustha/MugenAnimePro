@@ -80,19 +80,23 @@ class HiAnimeHomeView extends GetView<HiAnimeHomeController> {
               // The mock's 12 over the chips. The row is the chips' 44 dp
               // touch height; the 5 under the 34 dp chips is let overhang
               // into the next section so the 24 between them is exact.
-              _box(const Padding(
-                padding:
-                    EdgeInsets.only(top: KiroTokens.gutterMd - kKiroChipSlack),
-                child: SizedBox(
-                  height: kKiroChipRowHeight - kKiroChipSlack,
-                  child: OverflowBox(
-                    alignment: Alignment.topCenter,
-                    minHeight: kKiroChipRowHeight,
-                    maxHeight: kKiroChipRowHeight,
-                    child: KiroFilterChips(),
-                  ),
-                ),
-              )),
+              // With Hindi off there is nothing to choose between: Home is
+              // Sub/Dub only, so the row is not drawn at all.
+              _box(Obx(() => !Get.find<HomeFilter>().hindiOn
+                  ? const SizedBox.shrink()
+                  : const Padding(
+                      padding: EdgeInsets.only(
+                          top: KiroTokens.gutterMd - kKiroChipSlack),
+                      child: SizedBox(
+                        height: kKiroChipRowHeight - kKiroChipSlack,
+                        child: OverflowBox(
+                          alignment: Alignment.topCenter,
+                          minHeight: kKiroChipRowHeight,
+                          maxHeight: kKiroChipRowHeight,
+                          child: KiroFilterChips(),
+                        ),
+                      ),
+                    ))),
               // Our own promotions, at the very top. Takes no room until a
               // banner picture has loaded, then grows in.
               _box(HomePromoBanner(scroll: c.scrollController)),
