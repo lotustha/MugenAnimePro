@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/sources/home_filter.dart';
 import 'package:suraj_anime/app/modules/ShowAnimeListWithLink/bindings/show_anime_list_with_link_binding.dart';
 import 'package:suraj_anime/app/modules/ShowAnimeListWithLink/views/show_anime_list_with_link_view.dart';
+import 'package:suraj_anime/app/views/views/hindi_switch_widgets.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/ui/ui_tokens.dart';
 
@@ -27,6 +28,9 @@ void _openCategories() {
 /// home by catalogue ([HomeFilter], kept across launches); Categories opens
 /// the genre picker. Categories lists Hindi genres, so it is shown while
 /// the filter includes Hindi (All and Hindi), as before the redesign.
+///
+/// With the Hindi switch off the chips stay: All and Sub/Dub both show
+/// Sub/Dub, and Hindi offers to turn Hindi back on instead of selecting.
 class KiroFilterChips extends StatelessWidget {
   const KiroFilterChips({super.key});
 
@@ -37,7 +41,8 @@ class KiroFilterChips extends StatelessWidget {
     return SizedBox(
       height: kKiroChipRowHeight,
       child: Obx(() {
-        final current = filter.filter.value;
+        final current = filter.shown;
+        final hindiOn = filter.hindiOn;
         return ListView(
           scrollDirection: Axis.horizontal,
           padding: EdgeInsets.symmetric(horizontal: gutter),
@@ -46,7 +51,10 @@ class KiroFilterChips extends StatelessWidget {
               KiroChip(
                 label: f.label,
                 selected: f == current,
-                onTap: () => filter.set(f),
+                onTap: () => tapLanguageChip(context, f,
+                    hindiOn: hindiOn,
+                    select: filter.set,
+                    language: filter.language),
               ),
               const SizedBox(width: KiroTokens.gutterSm),
             ],

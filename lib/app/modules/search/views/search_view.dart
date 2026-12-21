@@ -7,6 +7,7 @@ import 'package:suraj_anime/app/data/sources/home_filter.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/home_billboard.dart';
 import 'package:suraj_anime/app/modules/search/controllers/search_controller.dart';
 import 'package:suraj_anime/app/utils/responsive.dart';
+import 'package:suraj_anime/app/views/views/hindi_switch_widgets.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/kiro/kiro_page_parts.dart';
 import 'package:suraj_anime/widget/ui/adaptive.dart';
@@ -246,8 +247,9 @@ class _SearchViewPageState extends State<SearchViewPage> {
               padding: const EdgeInsets.only(right: 8),
               child: KiroPill(
                 label: f.label,
-                selected: controller.chip.value == f,
-                onTap: () => controller.setChip(f),
+                selected: controller.shownChipValue == f,
+                onTap: () => tapLanguageChip(context, f,
+                    hindiOn: controller.hindiOn, select: controller.setChip),
               ),
             ),
         ],
@@ -297,7 +299,7 @@ class _SearchViewPageState extends State<SearchViewPage> {
       // keyboard, the tablet turning), so only the chip may replace it.
       // posterGridView takes no key, so its parts are handed on under one.
       child: GridView.custom(
-        key: ValueKey(controller.chip.value),
+        key: ValueKey(controller.effectiveChip),
         padding: grid.padding,
         gridDelegate: grid.gridDelegate,
         childrenDelegate: grid.childrenDelegate,

@@ -17,16 +17,24 @@ class SearchViewController extends GetxController {
   SearchViewController({
     CatalogueSource Function(CatalogueId id)? sourceById,
     LanguageFilter? initialChip,
+    bool Function()? showHindi,
   })  : _sourceById =
             sourceById ?? ((id) => Get.find<Catalogue>().sourceById(id)),
+        _showHindi = showHindi ??
+            (() => Get.isRegistered<HomeFilter>()
+                ? Get.find<HomeFilter>().hindiOn
+                : true),
         chip = (initialChip ??
                 (Get.isRegistered<HomeFilter>()
-                    ? Get.find<HomeFilter>().filter.value
+                    ? Get.find<HomeFilter>().shown
                     : LanguageFilter.all))
             .obs;
 
   // --- Dependencies ---
   final CatalogueSource Function(CatalogueId id) _sourceById;
+
+  /// The Hindi switch. Off, results are Sub/Dub only whatever the chip.
+  final bool Function() _showHindi;
   late final GetStorage _storageBox = GetStorage();
 
   // --- UI Controllers ---
@@ -92,11 +100,22 @@ class SearchViewController extends GetxController {
   final Map<String, String> genresMap = Genres.globalGenresMap;
 
   /// Badges only where both catalogues can appear together.
-  bool get showBadges => chip.value == LanguageFilter.all;
+  bool get showBadges => effectiveChip == LanguageFilter.all;
+
+  /// Whether Hindi titles may be shown (the Hindi switch).
+  bool get hindiOn => _showHindi();
+
+  /// The chip narrowed by the Hindi switch: what the results follow.
+  LanguageFilter get effectiveChip =>
+      effectiveFilter(chip.value, showHindi: hindiOn);
+
+  /// The chip drawn as selected.
+  LanguageFilter get shownChipValue =>
+      shownChip(chip.value, showHindi: hindiOn);
 
   /// Catalogues the chip allows that can apply the genre (or no genre set).
-  Iterable<CatalogueId> get _allowed => _order.where((id) =>
-      chip.value.allows(id) && _canApply(id));
+  Iterable<CatalogueId> get _allowed =>
+      _order.where((id) => effectiveChip.allows(id) && _canApply(id));
 
   /// Whether [id] can honour the selected genre (trivially yes with none).
   /// Anikoto's `/search/<kw>` ignores genres, so with a keyword it cannot.
@@ -194,7 +213,7 @@ class SearchViewController extends GetxController {
   }
 
   void _refilter() {
-    animeList.assignAll(filterItems(_loaded, chip.value));
+    animeList.assignAll(filterItems(_loaded, effectiveChip));
     if (!hasMore) {
       _refresh?.loadNoData();
     } else {

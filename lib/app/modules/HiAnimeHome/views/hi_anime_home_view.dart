@@ -55,7 +55,7 @@ class HiAnimeHomeView extends GetView<HiAnimeHomeController> {
   /// The spacer that keeps the last row clear of the bottom bar, for tests.
   static const bottomSpacerKey = ValueKey('homeBottomSpacer');
 
-  bool get _badges => Get.find<HomeFilter>().filter.value == LanguageFilter.all;
+  bool get _badges => Get.find<HomeFilter>().effective == LanguageFilter.all;
 
   static Widget _box(Widget child) =>
       SliverToBoxAdapter(child: ContentWidthLimit(child: child));
@@ -81,8 +81,8 @@ class HiAnimeHomeView extends GetView<HiAnimeHomeController> {
               // touch height; the 5 under the 34 dp chips is let overhang
               // into the next section so the 24 between them is exact.
               _box(const Padding(
-                padding: EdgeInsets.only(
-                    top: KiroTokens.gutterMd - kKiroChipSlack),
+                padding:
+                    EdgeInsets.only(top: KiroTokens.gutterMd - kKiroChipSlack),
                 child: SizedBox(
                   height: kKiroChipRowHeight - kKiroChipSlack,
                   child: OverflowBox(
@@ -100,8 +100,8 @@ class HiAnimeHomeView extends GetView<HiAnimeHomeController> {
               // featured card would be, instead of a skeleton for ever.
               _box(Obx(() => c.homeFailed.value
                   ? Padding(
-                      padding: EdgeInsets.fromLTRB(
-                          pad, KiroTokens.gutterXl, pad, 0),
+                      padding:
+                          EdgeInsets.fromLTRB(pad, KiroTokens.gutterXl, pad, 0),
                       child: KiroHomeError(onRetry: c.refreshHome),
                     )
                   : const SizedBox.shrink())),
@@ -127,7 +127,7 @@ class HiAnimeHomeView extends GetView<HiAnimeHomeController> {
                     showBadges: _badges,
                     // Both catalogues under All, one under a catalogue filter.
                     onSeeAll: () {
-                      final f = Get.find<HomeFilter>().filter.value;
+                      final f = Get.find<HomeFilter>().effective;
                       _seeAll('Recently Updated', {
                         for (final id in [
                           CatalogueId.anikoto,
@@ -187,7 +187,10 @@ class HiAnimeHomeView extends GetView<HiAnimeHomeController> {
                 if (!Get.isRegistered<RecommendationService>()) {
                   return const SizedBox.shrink();
                 }
-                final recs = Get.find<RecommendationService>().recommendations;
+                // With Hindi off, Hindi picks are left out here too.
+                final recs = filterItems(
+                    Get.find<RecommendationService>().recommendations,
+                    switchFilter(showHindi: Get.find<HomeFilter>().hindiOn));
                 return HomeRow(
                   title: 'Recommended for you',
                   cards: [for (final e in recs) MixedCard(e)],

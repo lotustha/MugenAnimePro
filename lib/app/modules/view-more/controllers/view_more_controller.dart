@@ -62,7 +62,20 @@ class ViewMoreController extends GetxController {
   final Rx<LanguageFilter> chip = LanguageFilter.all.obs;
 
   /// Badges only where both catalogues can appear together.
-  bool get showBadges => isMixed && chip.value == LanguageFilter.all;
+  bool get showBadges => isMixed && effectiveChip == LanguageFilter.all;
+
+  /// Whether Hindi titles may be shown (the Hindi switch).
+  bool get hindiOn =>
+      Get.isRegistered<HomeFilter>() ? Get.find<HomeFilter>().hindiOn : true;
+
+  /// The chip, narrowed to Sub/Dub while Hindi is off. Only a mixed listing
+  /// is narrowed: a Hindi-only listing was opened on purpose.
+  LanguageFilter get effectiveChip =>
+      isMixed ? effectiveFilter(chip.value, showHindi: hindiOn) : chip.value;
+
+  /// The chip drawn as selected.
+  LanguageFilter get shownChipValue =>
+      shownChip(chip.value, showHindi: hindiOn);
 
   final List<SmallAnimeDetail> _loaded = [];
   final Map<CatalogueId, int> _page = {};
@@ -75,7 +88,7 @@ class ViewMoreController extends GetxController {
   final Set<CatalogueId> _produced = {};
 
   Iterable<CatalogueId> get _allowed =>
-      args.apis.keys.where((id) => chip.value.allows(id));
+      args.apis.keys.where((id) => effectiveChip.allows(id));
 
   /// Whether a catalogue the chip allows still has pages.
   bool get hasMore => _allowed.any((id) => !_done.contains(id));
@@ -98,7 +111,7 @@ class ViewMoreController extends GetxController {
   }
 
   void _refilter() {
-    animeList.assignAll(filterItems(_loaded, chip.value));
+    animeList.assignAll(filterItems(_loaded, effectiveChip));
     if (!hasMore) {
       _refresh?.loadNoData();
     } else {

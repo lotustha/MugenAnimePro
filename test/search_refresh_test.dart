@@ -35,6 +35,13 @@ class _FakeSearch extends GetxController implements SearchViewController {
   final RxBool isLoading = false.obs;
   @override
   bool get showBadges => chip.value == LanguageFilter.all;
+  // Hindi on: the chip is what the results follow and what is drawn.
+  @override
+  bool get hindiOn => true;
+  @override
+  LanguageFilter get effectiveChip => chip.value;
+  @override
+  LanguageFilter get shownChipValue => chip.value;
 
   final calls = <String>[];
   RefreshController? _refresh;

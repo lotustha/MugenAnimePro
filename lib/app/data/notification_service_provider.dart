@@ -16,6 +16,7 @@ import 'package:suraj_anime/app/modules/AnimeDetail/bindings/anime_detail_bindin
 import 'package:suraj_anime/app/modules/AnimeDetail/views/anime_detail_view.dart';
 import 'package:suraj_anime/app/data/mugen_api_service.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/preferred_language.dart';
 import 'package:suraj_anime/app/views/views/comments_sheet.dart';
 import 'package:suraj_anime/widget/in_app_overlay.dart';
 
@@ -343,12 +344,40 @@ class NotificationService extends GetxController {
     }
   }
 
+  /// The all-episode alerts setting as last applied.
+  bool _episodeAlerts = true;
+
+  /// Whether the device was last put on `all_hindi` (null: not yet this
+  /// launch, so the first apply always talks to FCM, as before).
+  bool? _allHindiApplied;
+  Worker? _languageWorker;
+
   void newEpisodeAlerts(bool value) {
-    if (value) {
-      subscribeToTopic("all_hindi");
+    _episodeAlerts = value;
+    _applyAllHindiTopic();
+    // The Hindi switch moves the topic too: Hindi off leaves it, Hindi on
+    // takes it back (when alerts are on). Title topics are not touched.
+    _languageWorker ??= ever<int>(
+        PreferredLanguage.instance.changes, (_) => _applyAllHindiTopic());
+  }
+
+  void _applyAllHindiTopic() {
+    final want = wantsAllHindiTopic(
+        newEpisodeAlerts: _episodeAlerts,
+        showHindi: PreferredLanguage.instance.showHindi);
+    if (want == _allHindiApplied) return;
+    _allHindiApplied = want;
+    if (want) {
+      subscribeToTopic(kAllHindiTopic);
     } else {
-      unsubscribeFromTopic("all_hindi");
+      unsubscribeFromTopic(kAllHindiTopic);
     }
+  }
+
+  @override
+  void onClose() {
+    _languageWorker?.dispose();
+    super.onClose();
   }
 
   /// Takes the account's private topic, which carries replies and likes.

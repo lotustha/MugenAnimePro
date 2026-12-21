@@ -5,6 +5,7 @@ import 'package:suraj_anime/app/data/sources/home_filter.dart';
 import 'package:suraj_anime/app/modules/AnimeDetail/bindings/anime_detail_binding.dart';
 import 'package:suraj_anime/app/modules/AnimeDetail/views/anime_detail_view.dart';
 import 'package:suraj_anime/app/utils/responsive.dart';
+import 'package:suraj_anime/app/views/views/hindi_switch_widgets.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/kiro/kiro_page_parts.dart';
 import 'package:suraj_anime/widget/ui/poster_card.dart';
@@ -69,8 +70,10 @@ class _ViewMoreViewState extends State<ViewMoreView> {
                         for (final f in LanguageFilter.values) ...[
                           KiroPill(
                             label: f.label,
-                            selected: f == controller.chip.value,
-                            onTap: () => controller.setChip(f),
+                            selected: f == controller.shownChipValue,
+                            onTap: () => tapLanguageChip(context, f,
+                                hindiOn: controller.hindiOn,
+                                select: controller.setChip),
                           ),
                           const SizedBox(width: 8),
                         ],

@@ -15,6 +15,7 @@ import 'package:suraj_anime/app/views/views/profile_header.dart';
 import 'package:suraj_anime/app/modules/settings/controllers/profile_controller.dart';
 import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 import 'package:suraj_anime/app/views/views/preferred_language_widgets.dart';
+import 'package:suraj_anime/app/views/views/hindi_switch_widgets.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/app/utils/safe_launch.dart';
 import 'package:suraj_anime/widget/ui/adaptive.dart';
@@ -149,12 +150,13 @@ class SettingsView extends StatelessWidget {
                 ),
               ],
             ),
-            // The preferred language, then 18+ mode: what the catalogue
-            // includes. Flipping 18+ reloads the home shelves on the spot.
+            // The preferred language, the Hindi switch, then 18+ mode:
+            // what the catalogue includes. Flipping 18+ reloads the home shelves on the spot.
             SettingsSection(
               title: 'Content',
               rows: [
                 const PreferredLanguageRow(),
+                const ShowHindiRow(),
                 AdultModeRow(highlight: focusAdultMode),
               ],
             ),

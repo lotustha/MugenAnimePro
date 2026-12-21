@@ -308,7 +308,8 @@ class HiAnimeHomeController extends GetxController {
 
   // ---- Filtered views (read inside Obx: they touch the filter and lists) ----
 
-  LanguageFilter get _f => _filter.filter.value;
+  // The chip narrowed by the Hindi switch: with Hindi off only Sub/Dub.
+  LanguageFilter get _f => _filter.effective;
 
   List<MixedCard> _single(List<SmallAnimeDetail> l) =>
       [for (final e in l) MixedCard(e)];

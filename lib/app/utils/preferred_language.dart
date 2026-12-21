@@ -164,6 +164,15 @@ LanguageAdoption decideLanguageAdoption({
   return LanguageAdoption(push: differs);
 }
 
+/// The general Hindi push topic, sent for every new Hindi episode.
+const String kAllHindiTopic = 'all_hindi';
+
+/// Whether the device should be on [kAllHindiTopic]: only with all-episode
+/// alerts on and Hindi shown. Title topics are separate and stay.
+bool wantsAllHindiTopic(
+        {required bool newEpisodeAlerts, required bool showHindi}) =>
+    newEpisodeAlerts && showHindi;
+
 /// The Hindi switch that goes with a chosen language: Hindi turns it on,
 /// any other language turns it off.
 bool showHindiFor(String code) => code == kHindiLanguageCode;
@@ -250,6 +259,14 @@ class PreferredLanguage {
   void skip() {
     if (storedShowHindi == null) _write(kShowHindiKey, true);
     _write(kPreferredLanguageAnsweredKey, true);
+    changes.value++;
+  }
+
+  /// The viewer flipped the Hindi switch (Settings, or the Hindi chip's
+  /// offer). The language and the question are left as they are.
+  void setShowHindi(bool on) {
+    if (storedShowHindi == on) return;
+    _write(kShowHindiKey, on);
     changes.value++;
   }
 
