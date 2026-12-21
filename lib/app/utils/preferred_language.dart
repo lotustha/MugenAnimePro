@@ -156,7 +156,9 @@ class LanguageAdoption {
 /// Decides how the phone's answer and the account's meet.
 ///
 /// * The phone has no answer: it adopts the account's, if the account has
-///   one, so a new phone is not asked again.
+///   one, so a new phone is not asked again. A Hindi switch flipped here
+///   that the account has not confirmed ([localPending]) is kept, and
+///   pushed when the account differs.
 /// * The phone changed its answer since the account last confirmed it
 ///   ([localPending]): the phone's is the newest and is pushed when the
 ///   account differs.
@@ -176,6 +178,14 @@ LanguageAdoption decideLanguageAdoption({
   final show = readShowHindi(serverShowHindi);
   final accountEmpty = code == null && show == null;
   if (!localAnswered) {
+    // Only the Hindi switch changed here (the question is unanswered), and
+    // the account has not confirmed it: the account's language is taken,
+    // the phone's newer switch is kept and sent when it differs.
+    if (localPending && localShowHindi != null) {
+      final push = localShowHindi != show;
+      if (accountEmpty) return LanguageAdoption(push: push);
+      return LanguageAdoption(code: code, adopt: true, push: push);
+    }
     if (accountEmpty) return const LanguageAdoption();
     return LanguageAdoption(code: code, showHindi: show, adopt: true);
   }
@@ -288,6 +298,11 @@ class PreferredLanguage {
   /// as they are); the owner is stored with the first answer instead.
   void bindAccount(String? uid) {
     if (uid == null || uid.isEmpty) return;
+    // Another account in the same launch (sign out, sign in as someone
+    // else): the last one's read says nothing of this one's account.
+    if (_boundUid != null && _boundUid != uid && _accountRead.isCompleted) {
+      _accountRead = Completer<void>();
+    }
     _boundUid = uid;
     final owner = _read(kPreferredLanguageOwnerKey);
     if (owner == uid) return;
@@ -374,11 +389,14 @@ class PreferredLanguage {
   Map<String, Object> syncFields() =>
       languageSyncFields(code: code, showHindi: storedShowHindi);
 
-  final Completer<void> _accountRead = Completer<void>();
+  Completer<void> _accountRead = Completer<void>();
 
   /// Completes once the account's answer has been read (or there was no
   /// account row), so the one-time question can wait for it.
   Future<void> get accountRead => _accountRead.future;
+
+  /// Whether [accountRead] has completed in this launch.
+  bool get accountWasRead => _accountRead.isCompleted;
 
   /// Applies an account row from `/user?uid=`. Returns whether the phone's
   /// answer should be sent up (see [decideLanguageAdoption]).

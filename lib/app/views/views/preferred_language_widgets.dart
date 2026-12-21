@@ -38,8 +38,13 @@ class LanguagePick {
   bool get skipped => code == null;
 }
 
-/// Stores [pick] and sends it to the account with the next `/user` sync.
-void applyLanguagePick(LanguagePick pick, {PreferredLanguage? language}) {
+/// Stores [pick] and sends it to the account (see [sendLanguageToAccount]).
+/// [push] replaces the `/user` sync in tests.
+void applyLanguagePick(
+  LanguagePick pick, {
+  PreferredLanguage? language,
+  void Function()? push,
+}) {
   final pref = language ?? PreferredLanguage.instance;
   final code = pick.code;
   if (code == null) {
@@ -47,7 +52,23 @@ void applyLanguagePick(LanguagePick pick, {PreferredLanguage? language}) {
   } else {
     pref.choose(code);
   }
-  if (Get.isRegistered<LocalStorageService>()) {
+  sendLanguageToAccount(pref, push: push);
+}
+
+/// Sends a language or Hindi-switch change to the account with a `/user`
+/// sync, once the account has been read this launch.
+///
+/// The `/user` POST carries the favourites and history too, and right after
+/// sign-in (or while the first read is still retrying) the phone does not
+/// hold them yet, so a push then would write empty lists over the
+/// account's. Until then the change stays pending and
+/// [PreferredLanguage.adoptFromServer] has it sent up with the account's
+/// lists in place. [push] replaces the `/user` sync in tests.
+void sendLanguageToAccount(PreferredLanguage pref, {void Function()? push}) {
+  if (!pref.accountWasRead) return;
+  if (push != null) {
+    push();
+  } else if (Get.isRegistered<LocalStorageService>()) {
     Get.find<LocalStorageService>().saveOrUpdateSettingsInServer();
   }
 }
@@ -141,17 +162,28 @@ Future<LanguagePick?> askPreferredLanguage(
 /// asks anyway (a phone that cannot reach the server).
 const Duration kLanguageAccountWait = Duration(seconds: 6);
 
+/// How long the one-time question waits for the launch messages (the
+/// message center's fetch and its dialogs) before it asks anyway.
+const Duration kLanguageLaunchMessagesWait = Duration(seconds: 10);
+
 /// Asks the language question once, for viewers who were signed in before
 /// it existed. Home calls it right after the 18+ question's turn, so the two
 /// sheets never stack.
 ///
 /// It first waits (bounded) for the account sync: an account that already
-/// has an answer, from another phone, is taken and nothing is asked. Like
-/// the 18+ question it gives up for this launch if something else is on top
-/// of Home. Dismissing the sheet counts as Skip.
+/// has an answer, from another phone, is taken and nothing is asked. It also
+/// waits (bounded) for [launchMessages], the message center's run: its
+/// dialog arrives after a network fetch and would otherwise open over the
+/// sheet. Like the 18+ question it gives up for this launch if something
+/// else is on top of Home. Dismissing the sheet counts as Skip.
 Future<void> maybeAskLanguageOnce(BuildContext context,
     {PreferredLanguage? language,
-    Duration accountWait = kLanguageAccountWait}) async {
+    Duration accountWait = kLanguageAccountWait,
+    Future<void>? launchMessages,
+    Duration launchMessagesWait = kLanguageLaunchMessagesWait}) async {
+  // Listened to at once: a failed run is only a reason not to wait.
+  final messagesDone =
+      launchMessages?.then<void>((_) {}, onError: (Object _) {});
   final pref = language ?? PreferredLanguage.instance;
   if (pref.answered || !context.mounted) return;
   refreshLanguageList(language: pref);
@@ -159,6 +191,14 @@ Future<void> maybeAskLanguageOnce(BuildContext context,
     await pref.accountRead.timeout(accountWait);
   } catch (_) {
     // No answer from the server: ask anyway.
+  }
+  if (messagesDone != null) {
+    try {
+      await messagesDone.timeout(launchMessagesWait);
+    } catch (_) {
+      // A fetch that hangs: ask anyway (a dialog still up is caught by the
+      // check below).
+    }
   }
   if (pref.answered || !context.mounted) return;
   if (ModalRoute.of(context)?.isCurrent == false) return;

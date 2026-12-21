@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -247,6 +249,90 @@ void main() {
       await asking;
       expect(again.answered, isTrue);
       expect(again.code, isNull);
+    });
+  });
+
+  group('sending the answer to the account', () {
+    test('waits until the account was read, so its lists are not overwritten',
+        () {
+      final pref = memoryLanguage({});
+      var pushes = 0;
+      // Right after sign-in the account's favourites and history are not on
+      // the phone yet: a push now would send empty lists over them.
+      applyLanguagePick(const LanguagePick('ta'),
+          language: pref, push: () => pushes++);
+      expect(pushes, 0);
+      expect(pref.code, 'ta');
+      expect(pref.pendingChange, isNotNull);
+      // The account lands: the phone's newer answer goes up with it.
+      expect(pref.adoptFromServer({'showAds': 1}), isTrue);
+      expect(pref.code, 'ta');
+
+      // Once read, a change is sent at once.
+      applyLanguagePick(const LanguagePick('en'),
+          language: pref, push: () => pushes++);
+      expect(pushes, 1);
+      applyLanguagePick(const LanguagePick.skip(),
+          language: pref, push: () => pushes++);
+      expect(pushes, 2);
+    });
+  });
+
+  group('the one-time sheet after launch messages', () {
+    Future<BuildContext> pumpHome(WidgetTester tester) async {
+      await setSize(tester, const Size(360, 800));
+      late BuildContext home;
+      await tester.pumpWidget(frame(Builder(builder: (context) {
+        home = context;
+        return const Scaffold(body: SizedBox.expand());
+      })));
+      return home;
+    }
+
+    testWidgets('waits for a launch message to close before asking',
+        (tester) async {
+      final home = await pumpHome(tester);
+      final pref = memoryLanguage({})..markAccountRead();
+      final messages = Completer<void>();
+      final asking = maybeAskLanguageOnce(home,
+          language: pref, launchMessages: messages.future);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      // The message is still being fetched (it may open over a sheet).
+      expect(find.byType(PreferredLanguageSheet), findsNothing);
+      messages.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(PreferredLanguageSheet), findsOneWidget);
+      await tester.tap(find.byKey(PreferredLanguageSheet.skipKey));
+      await tester.pumpAndSettle();
+      await asking;
+      expect(pref.answered, isTrue);
+    });
+
+    testWidgets('a message fetch that never ends or fails does not block it',
+        (tester) async {
+      final home = await pumpHome(tester);
+      final pref = memoryLanguage({})..markAccountRead();
+      final asking = maybeAskLanguageOnce(home,
+          language: pref,
+          launchMessages: Completer<void>().future,
+          launchMessagesWait: const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.byType(PreferredLanguageSheet), findsOneWidget);
+      await tester.tap(find.byKey(PreferredLanguageSheet.skipKey));
+      await tester.pumpAndSettle();
+      await asking;
+
+      final again = memoryLanguage({})..markAccountRead();
+      final asking2 = maybeAskLanguageOnce(home,
+          language: again,
+          launchMessages: Future<void>.error(StateError('no service')));
+      await tester.pumpAndSettle();
+      expect(find.byType(PreferredLanguageSheet), findsOneWidget);
+      await tester.tap(find.byKey(PreferredLanguageSheet.skipKey));
+      await tester.pumpAndSettle();
+      await asking2;
     });
   });
 

@@ -49,6 +49,29 @@ void main() {
 
   Widget frame(Widget body) => MaterialApp(home: Scaffold(body: body));
 
+  group('sending the switch to the account', () {
+    test('waits until the account was read, so its lists are not overwritten',
+        () {
+      final pref = memoryLanguage({});
+      var pushes = 0;
+      // Before the account's favourites and history are on the phone, the
+      // `/user` POST would send empty lists over them.
+      applyShowHindi(false, language: pref, push: () => pushes++);
+      expect(pushes, 0);
+      expect(pref.showHindi, isFalse);
+      expect(pref.pendingChange, isNotNull);
+      // The account lands: the phone's newer switch goes up with it.
+      expect(pref.adoptFromServer({'showAds': 1}), isTrue);
+      expect(pref.showHindi, isFalse);
+
+      // Once read, a flip is sent at once; the same value sends nothing.
+      applyShowHindi(true, language: pref, push: () => pushes++);
+      expect(pushes, 1);
+      applyShowHindi(true, language: pref, push: () => pushes++);
+      expect(pushes, 1);
+    });
+  });
+
   group('the Settings row', () {
     testWidgets('shows the switch on by default and turns Hindi off and on',
         (tester) async {

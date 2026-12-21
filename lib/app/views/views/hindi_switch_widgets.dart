@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/sources/home_filter.dart';
-import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_parts.dart';
 import 'package:suraj_anime/app/utils/preferred_language.dart';
+import 'package:suraj_anime/app/views/views/preferred_language_widgets.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/kiro/kiro_page_parts.dart';
 
@@ -22,15 +22,16 @@ const String kHindiOffMessage =
 const String kHindiTurnOnLabel = 'Turn on Hindi';
 const String kHindiNotNowLabel = 'Not now';
 
-/// Stores the Hindi switch and sends it with the next `/user` sync. The
-/// `all_hindi` topic follows on its own (NotificationService listens).
-void applyShowHindi(bool on, {PreferredLanguage? language}) {
+/// Stores the Hindi switch and sends it to the account, once the account
+/// has been read (see [sendLanguageToAccount]). The `all_hindi` topic
+/// follows on its own (NotificationService listens). [push] replaces the
+/// `/user` sync in tests.
+void applyShowHindi(bool on,
+    {PreferredLanguage? language, void Function()? push}) {
   final pref = language ?? PreferredLanguage.instance;
   if (pref.storedShowHindi == on) return;
   pref.setShowHindi(on);
-  if (Get.isRegistered<LocalStorageService>()) {
-    Get.find<LocalStorageService>().saveOrUpdateSettingsInServer();
-  }
+  sendLanguageToAccount(pref, push: push);
 }
 
 /// Test seam: answers the offer without a sheet.

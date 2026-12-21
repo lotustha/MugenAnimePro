@@ -93,12 +93,13 @@ class _HomeScreenViewState extends State<HomeScreenView> {
       // the preview: back to the Wallpapers tab, with the notice the preview
       // could not show. Also empties the wallpaper temp folders.
       resumeAfterWallpaperSet(box: GetStorage(), show: controller.show);
-      MugenMessageCenter.checkAndShow();
+      _launchMessages = MugenMessageCenter.checkAndShow();
     });
     // Viewers from before the 18+ question get it once, a moment after home
     // appears. A timer, not a delayed future, so leaving home cancels it.
     // The language question (viewers signed in before it existed) takes
-    // its turn after the 18+ one has closed, so the two never stack.
+    // its turn after the 18+ one and the launch messages have closed, so
+    // they never stack.
     if (!AdultMode.instance.asked || !PreferredLanguage.instance.answered) {
       _askAdultMode = Timer(kAdultModeAskDelay, _askOnce);
     }
@@ -109,8 +110,12 @@ class _HomeScreenViewState extends State<HomeScreenView> {
     if (!mounted) return;
     if (!AdultMode.instance.asked) await maybeAskAdultModeOnce(context);
     if (!mounted) return;
-    await maybeAskLanguageOnce(context);
+    await maybeAskLanguageOnce(context, launchMessages: _launchMessages);
   }
+
+  /// The message center's run this launch (fetch and dialogs), set once
+  /// Home's first frame is up.
+  Future<void>? _launchMessages;
 
   /// The pending one-time 18+ question; see [maybeAskAdultModeOnce].
   Timer? _askAdultMode;

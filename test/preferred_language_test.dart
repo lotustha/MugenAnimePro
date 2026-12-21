@@ -165,6 +165,59 @@ void main() {
       expect(d.code, isNull);
     });
 
+    test('a switch flipped before the account was read is sent, not lost',
+        () {
+      // Hindi turned off in Settings before the question was answered, while
+      // the first read was still on its way: the flip is newer than the
+      // account, and must reach it.
+      final empty = decideLanguageAdoption(
+        localAnswered: false,
+        localCode: null,
+        localShowHindi: false,
+        serverCode: null,
+        serverShowHindi: null,
+        localPending: true,
+      );
+      expect(empty.push, isTrue);
+      expect(empty.adopt, isFalse);
+      // An account that answered: its language is taken (the phone is not
+      // asked again), the phone's newer switch is kept and sent when it
+      // differs.
+      final answered = decideLanguageAdoption(
+        localAnswered: false,
+        localCode: null,
+        localShowHindi: false,
+        serverCode: 'ta',
+        serverShowHindi: true,
+        localPending: true,
+      );
+      expect(answered.adopt, isTrue);
+      expect(answered.code, 'ta');
+      expect(answered.showHindi, isNull);
+      expect(answered.push, isTrue);
+      final same = decideLanguageAdoption(
+        localAnswered: false,
+        localCode: null,
+        localShowHindi: false,
+        serverCode: 'en',
+        serverShowHindi: false,
+        localPending: true,
+      );
+      expect(same.adopt, isTrue);
+      expect(same.push, isFalse);
+    });
+
+    test('a pending switch keeps the phone\'s value when the account answered',
+        () {
+      final pref = memoryLanguage({})..setShowHindi(false);
+      expect(pref.adoptFromServer({'preferredLanguage': 'ta', 'showHindi': 1}),
+          isTrue);
+      expect(pref.code, 'ta');
+      expect(pref.showHindi, isFalse);
+      expect(pref.answered, isTrue);
+      expect(pref.pendingChange, isNotNull);
+    });
+
     test('neither side answered: nothing happens (old data stays as today)',
         () {
       final d = decideLanguageAdoption(
@@ -273,6 +326,22 @@ void main() {
       expect(pref.showHindi, isFalse);
       expect(pref.answered, isTrue);
       await pref.accountRead; // completes, or the test times out
+    });
+
+    test('another account signing in waits for its own account read', () {
+      final pref = memoryLanguage({})..bindAccount('uid-a');
+      pref.adoptFromServer({'showAds': 1});
+      expect(pref.accountWasRead, isTrue);
+      // Same account again (sign out, sign in): still read.
+      pref.bindAccount('uid-a');
+      expect(pref.accountWasRead, isTrue);
+      // A different account in the same launch: the first one's read says
+      // nothing of this one's lists or answer.
+      pref.bindAccount('uid-b');
+      expect(pref.accountWasRead, isFalse);
+      pref.adoptFromServer({'preferredLanguage': 'ta'});
+      expect(pref.accountWasRead, isTrue);
+      expect(pref.code, 'ta');
     });
 
     test('an old account row (no keys) leaves the phone untouched', () async {
