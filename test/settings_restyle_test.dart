@@ -262,7 +262,7 @@ void main() {
       for (final t in [
         'Permanently delete your account and data.',
         'https://discord.gg/NFzXVHS4Q9',
-        'https://mugenstream.fun/apps/mugen-pro/privacy-policy',
+        'https://hindianime.mugenstream.fun/privacy/mugen-pro.html',
       ]) {
         final para = tester.renderObject<RenderParagraph>(find.text(t));
         expect(para.didExceedMaxLines, isFalse, reason: t);
