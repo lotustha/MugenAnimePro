@@ -230,7 +230,7 @@ class SettingsView extends StatelessWidget {
               title: 'About & Support',
               rows: [
                 _linkRow('Privacy Policy',
-                    'https://hindianime.mugenstream.fun/privacy/mugen-pro.html'),
+                    'https://mugenstream.fun/apps/mugen-pro/privacy-policy'),
                 Obx(() => _linkRow(
                     'App Version',
                     settingsController.appVersion.value.isEmpty
