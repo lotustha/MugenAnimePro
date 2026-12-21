@@ -185,6 +185,21 @@ class ApiServiceProvider extends GetxService {
     }
   }
 
+  /// Sends a viewer's "this episode did not play" report (see
+  /// utils/playback_report.dart for the body) to the Hindi API, for either
+  /// catalogue. True when the backend took it; never throws: the caller is a
+  /// button on a page that may already be showing a failure.
+  Future<bool> reportPlaybackProblem(Map<String, dynamic> payload) async {
+    try {
+      final res =
+          await dioExternalServer.post('/playback/report', data: payload);
+      final data = res.data;
+      return data is Map && data['status'] == 'success';
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// `POST /user/verifyPurchase` — server-side Play Billing verification.
   /// Returns the raw `{status, ...}` map; 'success' carries `proUntil`.
   /// Never grants anything client-side — the server is the entitlement.

@@ -942,6 +942,13 @@ class _EpisodeEngagementBar extends StatelessWidget {
       final DownloadTileState? download =
           showDownload ? _downloadState() : null;
 
+      // Report sits with the episode's other actions, right under the server
+      // pills and their "Still not playing?" hint. It shows whenever there
+      // is an episode to report, servers or not: one with no servers at all
+      // is the one most worth hearing about. Both catalogues, and the
+      // sideways rail too: there its copy of this card is the only one.
+      final showReport = (episode?.episodeLink ?? '').trim().isNotEmpty;
+
       final tiles = <Widget>[
         if (download != null)
           WatchActionTile(
@@ -966,6 +973,13 @@ class _EpisodeEngagementBar extends StatelessWidget {
               episode: episode!,
               onCreated: controller.attachParty,
             ),
+          ),
+        if (showReport)
+          WatchActionTile(
+            icon: Icons.flag_outlined,
+            label: 'Report',
+            iconColor: KiroTokens.onSurfaceVariant,
+            onTap: controller.openReportProblem,
           ),
       ];
 

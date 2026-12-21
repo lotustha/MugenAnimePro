@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:suraj_anime/app/controllers/ads_service.dart';
 import 'package:suraj_anime/app/data/api_service_provider.dart';
 import 'package:suraj_anime/app/data/global_settings_provider.dart';
@@ -30,6 +32,7 @@ import 'package:suraj_anime/app/modules/watch-anime/playback/native_player_host_
 import 'package:suraj_anime/app/modules/watch-anime/playback/playback_resolver.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/playback_surface.dart';
 import 'package:suraj_anime/app/modules/watch-anime/views/download_picker_sheet.dart';
+import 'package:suraj_anime/app/modules/watch-anime/views/report_problem_sheet.dart';
 import 'package:suraj_anime/app/model/full_anime_detail.dart';
 import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
@@ -50,6 +53,7 @@ import 'package:suraj_anime/app/utils/orientation_policy.dart';
 import 'package:suraj_anime/app/utils/party_passes.dart';
 import 'package:suraj_anime/app/utils/player_failure.dart';
 import 'package:suraj_anime/app/utils/player_failure_icon.dart';
+import 'package:suraj_anime/app/utils/playback_report.dart';
 import 'package:suraj_anime/app/utils/watch_party_rules.dart';
 import 'package:suraj_anime/app/utils/rewarded_ad_runner.dart';
 import 'package:suraj_anime/app/utils/secure_screen.dart';
@@ -2738,6 +2742,69 @@ class WatchAnimeController extends GetxController
   Future<void> _loadNextRelease() async {
     final ep = await _api.nextReleaseDate(mainAnime.japaneseTitle);
     if (ep != null) nextReleaseEpisodeDate.value = ep;
+  }
+
+  // ── Report a problem ───────────────────────────────────────────────────────
+
+  /// Opens the report sheet for the episode on screen (ported from NooN).
+  ///
+  /// Reachable from the action card and from the "Still not playing?" hint.
+  /// The card matters most: an episode with no servers hides the server
+  /// pills, and that is exactly the episode worth hearing about.
+  void openReportProblem() {
+    final episode = currentPlayingEpisode.value;
+    final link = episode?.episodeLink ?? '';
+    if (episode == null || link.trim().isEmpty) {
+      AppNotice.show(
+          title: 'Report a problem',
+          message: 'Pick an episode first.',
+          icon: Icons.flag_outlined);
+      return;
+    }
+    final title = shortAnimeDetail.title.trim().isNotEmpty
+        ? shortAnimeDetail.title
+        : mainAnime.title;
+    final label = [
+      title,
+      if (episode.order != null) 'Episode ${episode.order}',
+    ].where((s) => s.trim().isNotEmpty).join(' · ');
+    Get.bottomSheet(
+      ReportProblemSheet(
+        episodeLabel: label,
+        onSend: (problem, note) =>
+            _sendPlaybackReport(link, title, problem, note),
+      ),
+      isScrollControlled: true,
+    );
+  }
+
+  /// Both catalogues go to the Hindi API's /playback/report. For a Sub/Dub
+  /// title [episodeLink] is the anikoto episode id and the detail url its
+  /// series id (see anikoto_source.dart); the server's embed url is in
+  /// `serverId` either way, and the backend keeps only its host.
+  Future<bool> _sendPlaybackReport(String episodeLink, String title,
+      PlaybackProblem problem, String note) async {
+    String? version;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      version = '${info.version}+${info.buildNumber}';
+    } catch (_) {
+      // A report without a version is still a report.
+    }
+    final server = currentSelectedServer.value;
+    final payload = playbackReportPayload(
+      uid: FirebaseAuth.instance.currentUser?.uid ?? '',
+      problem: problem,
+      episodeLink: episodeLink,
+      detailUrl: shortAnimeDetail.detailUrl,
+      animeTitle: title,
+      serverId: server.serverId,
+      serverLabel: server.label,
+      note: note,
+      appVersion: version,
+    );
+    if (payload == null) return false;
+    return _api.reportPlaybackProblem(payload);
   }
 
   // ── Offline download ────────────────────────────────────────────────────────
