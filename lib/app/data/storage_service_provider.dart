@@ -19,6 +19,8 @@ import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/model/server_config.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/utils/account_deletion.dart';
+import 'package:suraj_anime/app/utils/account_sync.dart';
+import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:suraj_anime/app/utils/preferred_language.dart';
 
 import '../model/episode_info.dart';
@@ -89,6 +91,8 @@ class LocalStorageService extends GetxService {
         // a sign-out would throw away the very cache this exists to protect.
         if (_sawSignedInUser) {
           Get.find<GlobalSettingsProvider>().clearEntitlement();
+          // Whoever signs in next is read before anything is sent to them.
+          PreferredLanguage.instance.resetAccountRead();
         }
         return;
       }
@@ -180,112 +184,149 @@ class LocalStorageService extends GetxService {
   /// Returns true when the account was actually read, so callers can retry.
   /// Never throws: a network failure must leave the cached entitlement in
   /// place rather than take a subscriber's ad-free session away.
+  ///
+  /// The read is also what opens the account to this phone's pushes
+  /// ([PreferredLanguage.accountWasReadFor]): the `/user` POST replaces the
+  /// account's lists with the phone's, so nothing is sent until the row was
+  /// read and merged, or the server said in so many words that there is no
+  /// row. A reply that says neither sends nothing and creates nothing.
   Future<bool> loadMyDataFromServer() async {
-    if (firebaseAuth.currentUser == null) {
-      return false;
-    }
+    final uid = firebaseAuth.currentUser?.uid;
+    if (uid == null) return false;
     final client = dio;
     if (client == null) return false; // server config not available yet
     // Deliberately untyped: `Response` is ambiguous here (dio and get both
     // export one), and the body below reads it dynamically anyway.
     final dynamic response;
     try {
-      response = await client.get("/user?uid=${firebaseAuth.currentUser?.uid}");
+      response = await client.get("/user?uid=$uid");
     } catch (e) {
       debugPrint('⚠️ /user sync failed, keeping cached entitlement: $e');
       return false;
     }
-    if (response.data != null) {
-      var responseJson = response.data;
-      if (responseJson['success'] == true) {
-        var data = responseJson['data'];
-        var showAds = data['showAds'];
-        GlobalSettingsProvider globalSettingsProvider = Get.find();
-        // showAds: 1 = show ads, 0 = ad-free (pro). Accept int or string.
-        globalSettingsProvider.globalShowAds.value =
-            (showAds == 1 || showAds == '1');
-        // proUntil rides along so the cache can expire by itself offline.
-        globalSettingsProvider.saveEntitlement(
-            proUntil: data['proUntil']?.toString());
+    // Signed out, or in as someone else, while the answer was on its way:
+    // it is not the account now signed in.
+    if (firebaseAuth.currentUser?.uid != uid) return false;
+    final Object? body = response.data;
+    final language = PreferredLanguage.instance..bindAccount(uid);
+    switch (classifyAccountRead(body)) {
+      case AccountReadOutcome.missing:
+        return _createAccountRow(language);
+      case AccountReadOutcome.failed:
+        debugPrint('⚠️ /user read gave no clear answer; nothing is sent');
+        return false;
+      case AccountReadOutcome.found:
+        break;
+    }
+    final data = accountRowOf(body)!;
 
-        // The preferred language: a phone with no answer takes the
-        // account's (so a new phone is not asked again); a phone whose
-        // answer the account lacks sends it up.
-        try {
-          final language = PreferredLanguage.instance
-            ..bindAccount(firebaseAuth.currentUser?.uid);
-          if (data is Map && language.adoptFromServer(data)) {
-            saveOrUpdateSettingsInServer();
-          }
-        } catch (e) {
-          debugPrint('[language] account values not read: $e');
-        }
+    var showAds = data['showAds'];
+    GlobalSettingsProvider globalSettingsProvider = Get.find();
+    // showAds: 1 = show ads, 0 = ad-free (pro). Accept int or string.
+    globalSettingsProvider.globalShowAds.value =
+        (showAds == 1 || showAds == '1');
+    // proUntil rides along so the cache can expire by itself offline.
+    globalSettingsProvider.saveEntitlement(
+        proUntil: data['proUntil']?.toString());
 
-        // Fields may be null/absent on partial rows — never jsonDecode(null),
-        // or the whole load (favorites, history, subscriptions) would abort.
-        try {
-          List animeFavoriteList =
-              jsonDecode(data['favoriteAnimeList'] ?? '[]');
-          List watchAnimeHistory =
-              jsonDecode(data['watchAnimeHistory'] ?? '[]');
-          List notificationSubscriptionList =
-              jsonDecode(data['notificationSubscriptionList'] ?? '[]');
-          // Lists changed while the last push could not get through (no
-          // network, offline mode) are newer than the server's copy: merged
-          // in front of it instead of being replaced by it, and sent up.
-          final pending = _syncPending;
-          if (pending) {
-            animeFavoriteList = mergeListsLocalFirst(
-                [for (final a in myAnimeList) a.toJson()], animeFavoriteList);
-            watchAnimeHistory = mergeListsLocalFirst(
-                [for (final a in myWatchedHistoryList) a.toJson()],
-                watchAnimeHistory);
-          }
-          _adoptFromServer(myAnimeList, 'myAnimeList', animeFavoriteList);
-          _adoptFromServer(myWatchedHistoryList, 'myWatchedHistoryList',
-              watchAnimeHistory);
-          if (pending) saveOrUpdateSettingsInServer();
-          setNotificationSubscriptionList(notificationSubscriptionList);
-          // What the upload that used to follow every sync was still good
-          // for, now that the lists are not sent straight back: a favourite
-          // with no alert gets one (which uploads by itself), and the two
-          // things this phone can know that the row does not, its alerts
-          // and the account's email, are sent when they differ.
-          setFirstTimeFavoriteNotification();
-          final rowEmail = data['email']?.toString() ?? '';
-          if (!sameJson(this.notificationSubscriptionList(),
-                  notificationSubscriptionList) ||
-              rowEmail != (firebaseAuth.currentUser?.email ?? '')) {
-            saveOrUpdateSettingsInServer();
-          }
-        } catch (e) {
-          print("⚠️ Failed to parse user data from server: $e");
-        }
-        return true;
-      } else {
-        try {
-          var newResponse = await pushSettingsToServer();
-          if (newResponse != null && newResponse.data != null) {
-            // dio may hand back a decoded Map already, or a raw JSON string.
-            var newResponseJson = newResponse.data is String
-                ? jsonDecode(newResponse.data)
-                : newResponse.data;
-            if (newResponseJson['success'] == true ||
-                newResponseJson['status'] == 'success') {
-              print('New Entry in Database created');
-              // A new row has no language: the account has nothing to give.
-              PreferredLanguage.instance.markAccountRead();
-              // A brand-new row has no entitlement — that IS the answer, so
-              // don't keep retrying.
-              return true;
-            } else {
-              print("Error: ${newResponseJson['message']}");
-            }
-          }
-        } catch (e) {
-          debugPrint('⚠️ Could not create the user row: $e');
+    // The lists, read in full before anything is adopted or sent. A row
+    // that cannot be read stays as it is on the server: the account is not
+    // marked read, so nothing from this phone is pushed over it.
+    final List<SmallAnimeDetail> serverFavourites;
+    final List<SmallAnimeDetail> serverHistory;
+    final List<String> serverSubscriptions;
+    try {
+      final lists = parseAccountLists(data);
+      if (lists == null) {
+        throw const FormatException('a list in the /user row is unreadable');
+      }
+      serverFavourites = [
+        for (final e in lists.favourites)
+          SmallAnimeDetail.fromJson(Map<String, dynamic>.from(e))
+      ];
+      serverHistory = [
+        for (final e in lists.history)
+          SmallAnimeDetail.fromJson(Map<String, dynamic>.from(e))
+      ];
+      serverSubscriptions = lists.subscriptions;
+    } catch (e, s) {
+      recordNonFatal(e, s,
+          what: 'Reading the account lists of /user; nothing is sent');
+      // Retrying gets the same row back.
+      return true;
+    }
+
+    // From here on this phone may write to the account. Every push below
+    // goes through the 400 ms burst, so it leaves once, after the merge.
+    language.markAccountRead();
+
+    // The preferred language: a phone with no answer takes the account's
+    // (so a new phone is not asked again); a phone whose answer the
+    // account lacks sends it up.
+    try {
+      if (language.adoptFromServer(data)) saveOrUpdateSettingsInServer();
+    } catch (e) {
+      debugPrint('[language] account values not read: $e');
+    }
+
+    // Lists changed before this read, or while the last push could not get
+    // through (no network, offline mode), are newer than the server's copy:
+    // merged in front of it instead of being replaced by it, and sent up.
+    List<dynamic> favourites = [for (final a in serverFavourites) a.toJson()];
+    List<dynamic> history = [for (final a in serverHistory) a.toJson()];
+    final pending = _syncPending;
+    if (pending) {
+      favourites = mergeListsLocalFirst(
+          [for (final a in myAnimeList) a.toJson()], favourites);
+      history = mergeListsLocalFirst(
+          [for (final a in myWatchedHistoryList) a.toJson()], history);
+    }
+    try {
+      _adoptFromServer(myAnimeList, 'myAnimeList', favourites);
+      _adoptFromServer(myWatchedHistoryList, 'myWatchedHistoryList', history);
+      if (pending) saveOrUpdateSettingsInServer();
+      setNotificationSubscriptionList(serverSubscriptions);
+      // What the upload that used to follow every sync was still good for,
+      // now that the lists are not sent straight back: a favourite with no
+      // alert gets one (which uploads by itself), and the two things this
+      // phone can know that the row does not, its alerts and the account's
+      // email, are sent when they differ.
+      setFirstTimeFavoriteNotification();
+      final rowEmail = data['email']?.toString() ?? '';
+      if (!sameJson(notificationSubscriptionList(), serverSubscriptions) ||
+          rowEmail != (firebaseAuth.currentUser?.email ?? '')) {
+        saveOrUpdateSettingsInServer();
+      }
+    } catch (e) {
+      print("⚠️ Failed to apply user data from server: $e");
+    }
+    return true;
+  }
+
+  /// The server said there is no row for this uid: the phone's lists are
+  /// all the account has, so they create it.
+  Future<bool> _createAccountRow(PreferredLanguage language) async {
+    // A new row has no language: the account has nothing to give.
+    language.markAccountRead();
+    try {
+      var newResponse = await pushSettingsToServer();
+      if (newResponse != null && newResponse.data != null) {
+        // dio may hand back a decoded Map already, or a raw JSON string.
+        var newResponseJson = newResponse.data is String
+            ? jsonDecode(newResponse.data)
+            : newResponse.data;
+        if (newResponseJson['success'] == true ||
+            newResponseJson['status'] == 'success') {
+          print('New Entry in Database created');
+          // A brand-new row has no entitlement — that IS the answer, so
+          // don't keep retrying.
+          return true;
+        } else {
+          print("Error: ${newResponseJson['message']}");
         }
       }
+    } catch (e) {
+      debugPrint('⚠️ Could not create the user row: $e');
     }
     return false;
   }
@@ -316,10 +357,30 @@ class LocalStorageService extends GetxService {
   final Coalescer _syncBurst = Coalescer(const Duration(milliseconds: 400));
 
   void saveOrUpdateSettingsInServer() {
+    // Before the account is read the change stays on the phone, marked to
+    // be merged and sent by [loadMyDataFromServer].
+    if (!_accountReadForCurrentUser) {
+      _markSyncPending();
+      return;
+    }
     _syncBurst(() => pushSettingsToServer());
   }
 
+  /// Whether the signed-in account was read (or confirmed to have no row)
+  /// in this launch: the one gate for every `/user` POST.
+  bool get _accountReadForCurrentUser => PreferredLanguage.instance
+      .accountWasReadFor(firebaseAuth.currentUser?.uid);
+
+  /// Sends the phone's lists, which REPLACE the account's. Returns null, and
+  /// sends nothing, when it could not, or may not yet: before the account
+  /// was read this launch the phone may hold none of its lists (a new
+  /// phone, a sign-in, a slow first read), and a push then would wipe them.
+  /// The change is marked pending and goes up merged after the read.
   Future<dynamic> pushSettingsToServer() async {
+    if (!_accountReadForCurrentUser) {
+      _markSyncPending();
+      return null;
+    }
     var data = {
       "uid": firebaseAuth.currentUser?.uid,
       "email": firebaseAuth.currentUser?.email,
@@ -352,16 +413,28 @@ class LocalStorageService extends GetxService {
   }
 
   /// Set when a push of the lists could not get through -- typically history
-  /// written by the offline player with no network. Without it the next
-  /// launch's pull replaced the local lists with the server's older copy and
-  /// the offline watching was lost; [loadMyDataFromServer] merges instead.
+  /// written by the offline player with no network -- or was held back
+  /// because the account had not been read yet. Without it the next pull
+  /// replaced the local lists with the server's older copy and the change
+  /// was lost; [loadMyDataFromServer] merges instead.
+  ///
+  /// Holds the uid the change was made under, so it is not merged into
+  /// another account that signs in on this phone. `true` is what builds
+  /// before this one wrote.
   static const _syncPendingKey = 'userSyncPending';
 
-  bool get _syncPending => _storage.read(_syncPendingKey) == true;
+  bool get _syncPending {
+    final marked = _storage.read(_syncPendingKey);
+    return marked == true ||
+        (marked != null && marked == firebaseAuth.currentUser?.uid);
+  }
 
   void _markSyncPending() {
-    if (firebaseAuth.currentUser == null) return;
-    _storage.write(_syncPendingKey, true);
+    final uid = firebaseAuth.currentUser?.uid;
+    if (uid == null) return;
+    if (_storage.read(_syncPendingKey) != uid) {
+      _storage.write(_syncPendingKey, uid);
+    }
   }
 
   void _clearSyncPending() {
@@ -369,9 +442,16 @@ class LocalStorageService extends GetxService {
   }
 
   /// Sends lists that could not be sent earlier. Called when the network
-  /// comes back (OfflineModeService); a no-op when nothing is waiting.
+  /// comes back (OfflineModeService); a no-op when nothing is waiting. An
+  /// account not read yet (offline at launch) is read first, which merges
+  /// and sends them.
   void flushPendingSync() {
-    if (_syncPending) saveOrUpdateSettingsInServer();
+    if (!_syncPending) return;
+    if (_accountReadForCurrentUser) {
+      saveOrUpdateSettingsInServer();
+    } else {
+      unawaited(loadMyDataFromServer());
+    }
   }
 
   /// Deletes this account's data on the server. [idToken] is a fresh

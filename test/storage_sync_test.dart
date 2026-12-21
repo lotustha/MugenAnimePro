@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -19,9 +20,14 @@ import 'support/storage_probe.dart';
 ///
 /// The service is the real one over the real default box; only Firebase and
 /// the network are stand-ins.
+/// The signed-in account; a test may switch it (sign out, sign in as
+/// someone else) or sign out (null).
+String? _signedInUid = 'uid-1';
+
 class _User implements User {
+  _User(this.uid);
   @override
-  String get uid => 'uid-1';
+  final String uid;
   @override
   String? get email => 'viewer@example.test';
   @override
@@ -30,7 +36,7 @@ class _User implements User {
 
 class _Auth implements FirebaseAuth {
   @override
-  User? get currentUser => _User();
+  User? get currentUser => _signedInUid == null ? null : _User(_signedInUid!);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -50,12 +56,24 @@ class _Notifications extends GetxController implements NotificationService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// The `/user` endpoint: answers GET with [row] (or "no such row" when it is
-/// null) and records every POST body.
+/// The `/user` endpoint: answers GET with [row] (or the server's "no such
+/// row" when it is null) and records every POST body.
 class _UserApi implements HttpClientAdapter {
   Map<String, dynamic>? row;
   final posts = <Map<String, dynamic>>[];
   int gets = 0;
+
+  /// When set, GET answers with this raw text instead (an error page, a
+  /// JSON error), with [getContentType].
+  String? rawGet;
+  String getContentType = Headers.jsonContentType;
+
+  /// No network for GET / POST.
+  bool getsFail = false;
+  bool postsFail = false;
+
+  /// Held GET answers wait on this (a slow first read).
+  Future<void>? holdGets;
 
   /// Set when a test ends, so a push still pending from it reaches nothing
   /// (a push that succeeds goes on to write to the box the tests share).
@@ -68,10 +86,25 @@ class _UserApi implements HttpClientAdapter {
     Object body;
     if (options.method == 'GET') {
       gets++;
+      if (holdGets != null) await holdGets;
+      if (getsFail) {
+        throw DioException.connectionError(
+            requestOptions: options, reason: 'no network');
+      }
+      final raw = rawGet;
+      if (raw != null) {
+        return ResponseBody.fromString(raw, 200, headers: {
+          Headers.contentTypeHeader: [getContentType],
+        });
+      }
       body = row == null
-          ? {'success': false, 'message': 'not found'}
+          ? {'success': false, 'message': 'User not found'}
           : {'success': true, 'data': row};
     } else {
+      if (postsFail) {
+        throw DioException.connectionError(
+            requestOptions: options, reason: 'no network');
+      }
       posts.add(jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>);
       body = {'success': true};
     }
@@ -133,9 +166,12 @@ void main() {
   setUp(() async {
     await emptyBox(box);
     Get.reset();
+    _signedInUid = 'uid-1';
+    // A fresh launch: no account has been read yet.
+    PreferredLanguage.debugInstance = null;
     api = _UserApi();
-    notifications = Get.put<NotificationService>(_Notifications())
-        as _Notifications;
+    notifications =
+        Get.put<NotificationService>(_Notifications()) as _Notifications;
     Get.put(GlobalSettingsProvider());
   });
 
@@ -153,6 +189,12 @@ void main() {
     addTearDown(s.onClose);
     return s;
   }
+
+  /// The account was read in this launch (as after the launch sync), so
+  /// the phone's changes may be sent.
+  void accountRead() => PreferredLanguage.instance
+    ..bindAccount(_signedInUid)
+    ..markAccountRead();
 
   /// Counts writes of [key] from here on.
   int Function() writesOf(String key) {
@@ -172,7 +214,8 @@ void main() {
 
   /// What the account sync of an earlier launch left in the box, and the
   /// session started from it as on a cold start.
-  Future<void> seedEntitlement({required bool showAds, String? proUntil}) async {
+  Future<void> seedEntitlement(
+      {required bool showAds, String? proUntil}) async {
     await box.write('globalShowAdsKey', showAds);
     if (proUntil != null) await box.write('globalProUntilKey', proUntil);
     Get.find<GlobalSettingsProvider>().loadShowAds();
@@ -208,6 +251,7 @@ void main() {
     test('also empties Continue watching, so the latest title does not stay',
         () async {
       final s = service();
+      accountRead();
       final settings = Get.find<GlobalSettingsProvider>();
       s.myWatchedHistoryList.assignAll([_a('Naruto'), _a('Bleach')]);
       settings.loadShortAnimeDetail(_a('Naruto'));
@@ -228,6 +272,7 @@ void main() {
     test('unchanged details: no write, no rebuild, no upload', () async {
       await box.write('myAnimeList', _json([_a('Naruto'), _a('Bleach')]));
       final s = service();
+      accountRead();
       final writes = writesOf('myAnimeList');
       final notifies = notifiesOf(s.myAnimeList);
       final disk = probeFlushes(box);
@@ -249,6 +294,7 @@ void main() {
     test('a changed episode count is saved and uploaded', () async {
       await box.write('myAnimeList', _json([_a('Naruto'), _a('Bleach')]));
       final s = service();
+      accountRead();
       final writes = writesOf('myAnimeList');
 
       s.updateFavoriteAnimeDetails(anime: _a('Bleach', subCount: 13));
@@ -265,19 +311,20 @@ void main() {
 
     // A card carries `duration`; the entry the detail page builds does not.
     test('any differing field counts, a null one included', () async {
-      await box
-          .write('myAnimeList', _json([_a('Bleach', duration: '24m')]));
+      await box.write('myAnimeList', _json([_a('Bleach', duration: '24m')]));
       final s = service();
+      accountRead();
       s.updateFavoriteAnimeDetails(anime: _a('Bleach'));
       await _afterSyncBurst();
-      expect((box.read<List>('myAnimeList')!.single as Map)['duration'],
-          isNull);
+      expect(
+          (box.read<List>('myAnimeList')!.single as Map)['duration'], isNull);
       expect(api.posts, hasLength(1));
     });
 
     test('a title that is not a favourite changes nothing', () async {
       await box.write('myAnimeList', _json([_a('Naruto')]));
       final s = service();
+      accountRead();
       final writes = writesOf('myAnimeList');
       s.updateFavoriteAnimeDetails(anime: _a('Bleach'));
       await _afterSyncBurst();
@@ -293,11 +340,12 @@ void main() {
     Future<void> seedLocal({List<String>? topics}) async {
       await box.write('myAnimeList', _json(favourites));
       await box.write('myWatchedHistoryList', _json(history));
-      await box.write('notificationSubscriptionList',
-          topics ?? ['Naruto', 'Bleach']);
+      await box.write(
+          'notificationSubscriptionList', topics ?? ['Naruto', 'Bleach']);
     }
 
-    test('the server holds what the phone holds: nothing is rewritten, '
+    test(
+        'the server holds what the phone holds: nothing is rewritten, '
         'rebuilt, flushed or sent back', () async {
       await seedLocal();
       await seedEntitlement(showAds: true);
@@ -322,8 +370,7 @@ void main() {
       expect(histNotifies(), 0);
       expect(disk.flushes, 0,
           reason: 'one write of any key encodes the whole box, lists included');
-      expect(api.posts, isEmpty,
-          reason: 'the lists just came from the server');
+      expect(api.posts, isEmpty, reason: 'the lists just came from the server');
       expect(s.myAnimeList.map((a) => a.title), ['Naruto', 'Bleach']);
       expect(box.read('globalShowAdsKey'), isTrue);
     });
@@ -519,8 +566,8 @@ void main() {
 
       expect(await s.loadMyDataFromServer(), isTrue);
 
-      expect(s.myAnimeList.map((a) => a.title),
-          ['Naruto', 'Bleach', 'Monster']);
+      expect(
+          s.myAnimeList.map((a) => a.title), ['Naruto', 'Bleach', 'Monster']);
       expect(box.read<List>('myAnimeList'), _json(serverFavs));
       expect(s.myWatchedHistoryList.first.title, 'Monster');
       expect(box.read<List>('myWatchedHistoryList'), _json(serverHistory));
@@ -575,11 +622,10 @@ void main() {
       expect(box.read<List>('myWatchedHistoryList'), _json(history));
     });
 
-    test('a favourite with no alert gets one, and that is uploaded',
-        () async {
+    test('a favourite with no alert gets one, and that is uploaded', () async {
       await seedLocal(topics: ['Naruto']);
-      api.row =
-          serverRow(favourites: favourites, history: history, topics: ['Naruto']);
+      api.row = serverRow(
+          favourites: favourites, history: history, topics: ['Naruto']);
       final s = service();
 
       expect(await s.loadMyDataFromServer(), isTrue);
@@ -588,13 +634,14 @@ void main() {
 
       expect(s.notificationSubscriptionList(), ['Naruto', 'Bleach']);
       expect(notifications.subscribed, contains('bleach_hindi'));
-      expect(api.posts.last['notificationSubscriptionList'],
-          ['Naruto', 'Bleach']);
+      expect(
+          api.posts.last['notificationSubscriptionList'], ['Naruto', 'Bleach']);
       expect(api.posts.last['favoriteAnimeList'], _json(favourites));
       expect(api.posts.last['watchAnimeHistory'], _json(history));
     });
 
-    test('alerts the server knows and the phone does not are taken, and the '
+    test(
+        'alerts the server knows and the phone does not are taken, and the '
         'merged list is uploaded', () async {
       await seedLocal(topics: ['Naruto', 'Bleach']);
       api.row = serverRow(
@@ -606,8 +653,8 @@ void main() {
       expect(await s.loadMyDataFromServer(), isTrue);
       await _afterSyncBurst();
 
-      expect(s.notificationSubscriptionList(),
-          ['Naruto', 'Bleach', 'Old Show']);
+      expect(
+          s.notificationSubscriptionList(), ['Naruto', 'Bleach', 'Old Show']);
       expect(api.posts.last['notificationSubscriptionList'],
           ['Naruto', 'Bleach', 'Old Show']);
     });
@@ -667,6 +714,7 @@ void main() {
     test('an install with no answer sends neither key (old data as today)',
         () async {
       final s = service();
+      accountRead();
       s.saveOrUpdateSettingsInServer();
       await _afterSyncBurst();
       expect(api.posts, hasLength(1));
@@ -677,6 +725,7 @@ void main() {
     test('once chosen, both keys ride on every sync', () async {
       PreferredLanguage.instance.choose('en');
       final s = service();
+      accountRead();
       s.saveOrUpdateSettingsInServer();
       await _afterSyncBurst();
       expect(api.posts.single['preferredLanguage'], 'en');
@@ -713,6 +762,7 @@ void main() {
       PreferredLanguage.instance.choose('en');
       expect(PreferredLanguage.instance.pendingChange, isNotNull);
       final s = service();
+      accountRead();
       s.saveOrUpdateSettingsInServer();
       await _afterSyncBurst();
       expect(api.posts, hasLength(1));
@@ -756,8 +806,8 @@ void main() {
       expect(pref.showHindi, isTrue);
       expect(box.read(kPreferredLanguageOwnerKey), 'uid-1');
       expect(
-          api.posts.where((p) =>
-              p['preferredLanguage'] == 'en' || p['showHindi'] == false),
+          api.posts.where(
+              (p) => p['preferredLanguage'] == 'en' || p['showHindi'] == false),
           isEmpty,
           reason: 'A\'s answer must not be written into this account');
     });
@@ -853,6 +903,7 @@ void main() {
       await box.write('myWatchedHistoryList', _json([_a('Naruto')]));
       await box.write('myAnimeList', _json([_a('Bleach')]));
       final s = service();
+      accountRead();
 
       s.myWatchedHistoryList.clear();
       s.setMyWatchedAnimeHistoryList(const []);
@@ -864,10 +915,10 @@ void main() {
       expect(api.posts.single['favoriteAnimeList'], _json([_a('Bleach')]));
     });
 
-    test('clearing favourites writes the empty list and uploads it',
-        () async {
+    test('clearing favourites writes the empty list and uploads it', () async {
       await box.write('myAnimeList', _json([_a('Bleach')]));
       final s = service();
+      accountRead();
 
       s.myAnimeList.clear();
       s.setMyAnimeList(const []);
@@ -877,10 +928,10 @@ void main() {
       expect(api.posts.single['favoriteAnimeList'], isEmpty);
     });
 
-    test('watching an episode writes history at once and uploads it',
-        () async {
+    test('watching an episode writes history at once and uploads it', () async {
       await box.write('myWatchedHistoryList', _json([_a('Naruto')]));
       final s = service();
+      accountRead();
       final disk = probeFlushes(box);
       await disk.settled();
       disk.flushes = 0;
@@ -896,8 +947,7 @@ void main() {
           _json([_a('Bleach'), _a('Naruto')]));
     });
 
-    test('lists stored by the build before this one load unchanged',
-        () async {
+    test('lists stored by the build before this one load unchanged', () async {
       // NooN-era entries carry no `source` and no `views`.
       await box.write('myAnimeList', [
         {
@@ -911,6 +961,277 @@ void main() {
       expect(s.myAnimeList.single.title, 'Naruto');
       expect(s.myAnimeList.single.detailUrl, '/series/naruto/');
       expect(s.myAnimeList.single.subCount, 220);
+    });
+  });
+
+  group('the account is never written over before it is read', () {
+    final serverFavs = [_a('Naruto'), _a('Bleach')];
+    final serverHistory = [_a('Bleach'), _a('One Piece')];
+
+    void serverHas() => api.row = serverRow(
+        favourites: serverFavs,
+        history: serverHistory,
+        topics: ['Naruto', 'Bleach']);
+
+    List<String?> titles(Object? list) =>
+        [for (final e in list as List) (e as Map)['title'] as String?];
+
+    test(
+        'a new phone: a favourite and a watched episode before the first '
+        'read stay local, then one push sends them merged with the account',
+        () async {
+      serverHas();
+      final release = Completer<void>();
+      api.holdGets = release.future; // the slow first read
+      final s = service();
+
+      final read = s.loadMyDataFromServer();
+      s.addAnimeToList(_a('Monster'));
+      s.updateMyWatchedHistoryList(_a('Monster'));
+      s.setFirstTimeFavoriteNotification();
+      await _afterSyncBurst();
+      expect(api.posts, isEmpty,
+          reason: 'the phone holds only Monster: a push would wipe the rest');
+      expect(s.myAnimeList.map((a) => a.title), ['Monster'],
+          reason: 'the change is kept on the phone');
+
+      release.complete();
+      expect(await read, isTrue);
+      await _afterSyncBurst();
+      await _afterSyncBurst();
+
+      expect(api.posts, hasLength(1));
+      expect(titles(api.posts.single['favoriteAnimeList']),
+          ['Monster', 'Naruto', 'Bleach']);
+      expect(titles(api.posts.single['watchAnimeHistory']),
+          ['Monster', 'Bleach', 'One Piece']);
+      expect(api.posts.single['uid'], 'uid-1');
+      expect(
+          s.myAnimeList.map((a) => a.title), ['Monster', 'Naruto', 'Bleach']);
+    });
+
+    test('a profile edit that pushes directly waits as well', () async {
+      serverHas();
+      final s = service();
+      expect(await s.pushSettingsToServer(), isNull);
+      s.clearMyWatchHistory();
+      await _afterSyncBurst();
+      expect(api.posts, isEmpty);
+    });
+
+    test('an alert change before the read is not sent', () async {
+      await box.write('myAnimeList', _json([_a('Naruto')]));
+      final s = service();
+      s.setFirstTimeFavoriteNotification(); // Naruto gets an alert
+      s.removeNotificationSubscriptionList('Naruto');
+      await _afterSyncBurst();
+      expect(api.posts, isEmpty);
+    });
+
+    group('a reply that is not a clear answer is not "no row"', () {
+      final replies = <String, String>{
+        'a JSON error': jsonEncode({'success': false, 'message': 'DB down'}),
+        'an HTML error page': '<html><body>502 Bad Gateway</body></html>',
+        'a cut-off body': '{"success":true,"data":{"uid"',
+        'success with no row': jsonEncode({'success': true}),
+        'a bare failure': jsonEncode({'success': false}),
+      };
+      replies.forEach((what, raw) {
+        test('$what: no push, nothing local changes, the read is retried',
+            () async {
+          await box.write('myAnimeList', _json(serverFavs));
+          await box.write('myWatchedHistoryList', _json(serverHistory));
+          api.rawGet = raw;
+          api.getContentType =
+              raw.startsWith('<') ? 'text/html' : Headers.jsonContentType;
+          final s = service();
+
+          expect(await s.loadMyDataFromServer(), isFalse,
+              reason: 'false is what makes the launch sync retry');
+          s.addAnimeToList(_a('Monster'));
+          await _afterSyncBurst();
+
+          expect(api.posts, isEmpty);
+          expect(
+              PreferredLanguage.instance.accountWasReadFor('uid-1'), isFalse);
+          expect(s.myWatchedHistoryList.map((a) => a.title),
+              ['Bleach', 'One Piece']);
+        });
+      });
+
+      test('no network: no push', () async {
+        await box.write('myAnimeList', _json(serverFavs));
+        api.getsFail = true;
+        final s = service();
+        expect(await s.loadMyDataFromServer(), isFalse);
+        s.addAnimeToList(_a('Monster'));
+        await _afterSyncBurst();
+        expect(api.posts, isEmpty);
+      });
+    });
+
+    test('"User not found" creates the row, and later changes are sent',
+        () async {
+      await box.write('myAnimeList', _json([_a('Naruto')]));
+      api.row = null;
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      expect(api.posts, hasLength(1));
+      expect(titles(api.posts.single['favoriteAnimeList']), ['Naruto']);
+
+      s.addAnimeToList(_a('Monster'));
+      await _afterSyncBurst();
+      expect(api.posts, hasLength(2));
+      expect(
+          titles(api.posts.last['favoriteAnimeList']), ['Monster', 'Naruto']);
+    });
+
+    test(
+        'a row whose lists cannot be read is kept: nothing is pushed, '
+        'nothing is adopted', () async {
+      await box.write('myAnimeList', _json([_a('Monster')]));
+      await box.write('myWatchedHistoryList', _json([_a('Monster')]));
+      final s = service();
+      // A change that could not be sent earlier, and a language pick.
+      s.addAnimeToList(_a('Dororo'));
+      PreferredLanguage.instance.choose('en');
+      api.row = serverRow(favourites: serverFavs, history: serverHistory)
+        ..['favoriteAnimeList'] = '[{"title":"Naruto"'; // cut off
+
+      expect(await s.loadMyDataFromServer(), isTrue,
+          reason: 'retrying gets the same row back');
+      await _afterSyncBurst();
+      s.addAnimeToList(_a('Mushishi'));
+      await _afterSyncBurst();
+
+      expect(api.posts, isEmpty, reason: 'the server\'s data is kept');
+      expect(
+          s.myAnimeList.map((a) => a.title), ['Mushishi', 'Dororo', 'Monster']);
+      expect(PreferredLanguage.instance.accountWasReadFor('uid-1'), isFalse);
+    });
+
+    test('a row with an entry that is not an anime is kept too', () async {
+      final s = service();
+      api.row = serverRow(favourites: serverFavs, history: serverHistory)
+        ..['watchAnimeHistory'] = '[1, 2, 3]';
+      expect(await s.loadMyDataFromServer(), isTrue);
+      s.addAnimeToList(_a('Monster'));
+      await _afterSyncBurst();
+      expect(api.posts, isEmpty);
+    });
+
+    test('signing in as another account waits for that account\'s read',
+        () async {
+      serverHas();
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      api.posts.clear();
+
+      // Sign out, sign in as uid-2 on the same phone.
+      _signedInUid = 'uid-2';
+      s.addAnimeToList(_a('Monster'));
+      await _afterSyncBurst();
+      expect(api.posts, isEmpty,
+          reason: 'uid-1\'s read says nothing of uid-2\'s account');
+
+      api.row = serverRow(
+          favourites: [_a('Vinland Saga')], history: const [], topics: []);
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      expect(api.posts, isNotEmpty);
+      expect(api.posts.every((p) => p['uid'] == 'uid-2'), isTrue);
+      expect(titles(api.posts.last['favoriteAnimeList']),
+          contains('Vinland Saga'));
+    });
+
+    test('a read still on its way when the account changes is dropped',
+        () async {
+      serverHas();
+      final release = Completer<void>();
+      api.holdGets = release.future;
+      final s = service();
+      final read = s.loadMyDataFromServer(); // for uid-1
+      _signedInUid = 'uid-2';
+      release.complete();
+
+      expect(await read, isFalse);
+      expect(s.myAnimeList, isEmpty, reason: 'uid-1\'s lists are not adopted');
+      expect(PreferredLanguage.instance.accountWasReadFor('uid-2'), isFalse);
+      s.addAnimeToList(_a('Monster'));
+      await _afterSyncBurst();
+      expect(api.posts, isEmpty);
+    });
+
+    test(
+        'offline after the read: the change waits, and the next launch '
+        'sends it merged with the account', () async {
+      serverHas();
+      var s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      api.posts.clear();
+
+      api.postsFail = true;
+      s.updateMyWatchedHistoryList(_a('Monster')); // offline player
+      await _afterSyncBurst();
+      expect(api.posts, isEmpty);
+
+      // The next launch, back online; the server still has the old copy.
+      api.postsFail = false;
+      PreferredLanguage.debugInstance = null;
+      s.onClose();
+      s = service();
+      expect(s.myWatchedHistoryList.first.title, 'Monster');
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+
+      expect(api.posts, hasLength(1));
+      expect(titles(api.posts.single['watchAnimeHistory']),
+          ['Monster', 'Bleach', 'One Piece']);
+      expect(
+          titles(api.posts.single['favoriteAnimeList']), ['Naruto', 'Bleach']);
+    });
+
+    test(
+        'offline at launch: changes wait; when the network returns the '
+        'account is read first, then one merged push', () async {
+      serverHas();
+      api.getsFail = true;
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isFalse);
+      s.addAnimeToList(_a('Monster'));
+      await _afterSyncBurst();
+      expect(api.posts, isEmpty);
+
+      api.getsFail = false;
+      s.flushPendingSync(); // OfflineModeService: the network is back
+      await _afterSyncBurst();
+      await _afterSyncBurst();
+
+      expect(api.gets, 2);
+      expect(api.posts, hasLength(1));
+      expect(titles(api.posts.single['favoriteAnimeList']),
+          ['Monster', 'Naruto', 'Bleach']);
+    });
+
+    test('changes made under another account are not merged into this one',
+        () async {
+      serverHas();
+      _signedInUid = 'uid-a';
+      final s = service();
+      api.getsFail = true;
+      s.addAnimeToList(_a('Monster')); // pending for uid-a
+      await _afterSyncBurst();
+
+      _signedInUid = 'uid-1';
+      api.getsFail = false;
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      expect(
+          api.posts
+              .where((p) => titles(p['favoriteAnimeList']).contains('Monster')),
+          isEmpty);
     });
   });
 }

@@ -398,6 +398,24 @@ class PreferredLanguage {
   /// Whether [accountRead] has completed in this launch.
   bool get accountWasRead => _accountRead.isCompleted;
 
+  /// Whether the account of [uid] has been read (or confirmed to have no
+  /// row) in this launch: the one gate for every `/user` POST.
+  ///
+  /// The POST replaces the account's favourites and history with the
+  /// phone's, and until the account is read the phone may hold none of them
+  /// (a new phone, a sign-in, a first read still retrying). The language
+  /// pick (`sendLanguageToAccount`) and LocalStorageService's list sync both
+  /// wait on this.
+  bool accountWasReadFor(String? uid) =>
+      uid != null && _accountRead.isCompleted && _boundUid == uid;
+
+  /// A sign-out: whoever signs in next, the same account included, is read
+  /// again before anything is sent to it.
+  void resetAccountRead() {
+    _boundUid = null;
+    if (_accountRead.isCompleted) _accountRead = Completer<void>();
+  }
+
   /// Applies an account row from `/user?uid=`. Returns whether the phone's
   /// answer should be sent up (see [decideLanguageAdoption]).
   bool adoptFromServer(Map data) {
