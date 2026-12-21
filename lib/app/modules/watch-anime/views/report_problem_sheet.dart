@@ -121,17 +121,21 @@ class _ReportProblemSheetState extends State<ReportProblemSheet> {
                 const SizedBox(height: 16),
                 const Text('WHAT WENT WRONG', style: kKiroGroupCaption),
                 const SizedBox(height: 8),
+                // IntrinsicWidth: a KiroPill centres itself in the width it is
+                // given, which in a Wrap is the whole line.
                 Wrap(
                   spacing: 8,
                   runSpacing: 0,
                   children: [
                     for (final p in PlaybackProblem.values)
-                      KiroPill(
-                        label: p.label,
-                        selected: p == _problem,
-                        onTap: _sending
-                            ? null
-                            : () => setState(() => _problem = p),
+                      IntrinsicWidth(
+                        child: KiroPill(
+                          label: p.label,
+                          selected: p == _problem,
+                          onTap: _sending
+                              ? null
+                              : () => setState(() => _problem = p),
+                        ),
                       ),
                   ],
                 ),

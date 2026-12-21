@@ -166,4 +166,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('the reasons sit side by side, each only as wide as its label',
+      (tester) async {
+    await _open(tester, sheet());
+    final sheetWidth = tester.getSize(find.byType(ReportProblemSheet)).width;
+    final chips = find.byType(KiroPill);
+    expect(chips, findsNWidgets(PlaybackProblem.values.length));
+    final rects = [
+      for (var i = 0; i < PlaybackProblem.values.length; i++)
+        tester.getRect(chips.at(i))
+    ];
+    for (final r in rects) {
+      expect(r.width, lessThan(sheetWidth / 2),
+          reason: 'a chip must not take the whole line');
+    }
+    expect(rects[1].top, rects[0].top,
+        reason: 'the first two reasons share a line');
+  });
 }
