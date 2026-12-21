@@ -3,8 +3,8 @@
 /// One order for every player ([audioWantOrder]): the track picked in this
 /// episode, then the viewer's preferred language (the language question,
 /// lib/app/utils/preferred_language.dart), then the last language they
-/// changed to by hand (kept across restarts), then English, then the
-/// stream's own default.
+/// changed to by hand (kept across restarts once a language is chosen),
+/// then English, then the stream's own default.
 ///
 /// An install with no preferred language (never asked, or Skip) keeps the
 /// older rule, Hindi first: the episode's pick, the hand pick, the first
@@ -86,15 +86,24 @@ class AudioChoice {
 
 /// The language the viewer last changed to by hand, in any player. Every
 /// player reads it, so a pick survives a server switch, a switch between the
-/// web and built-in player, a resume, the next episode and, once
-/// [bindAudioPreferences] has run (the app does it at startup), a restart.
-AudioPick? get sessionAudioPick => _sessionAudioPick;
+/// web and built-in player, a resume and the next episode.
+///
+/// A pick saved by an earlier launch ([bindAudioPreferences]) counts only
+/// once a preferred language is chosen. With none (never asked, or Skip)
+/// every launch starts on Hindi again, as before the language question:
+/// one track change on an out-of-sync episode must not turn a Hindi viewer
+/// away from Hindi for good.
+AudioPick? get sessionAudioPick =>
+    _sessionAudioPick ??
+    (preferredAudioLanguage != null ? _savedAudioPick : null);
 AudioPick? _sessionAudioPick;
+AudioPick? _savedAudioPick;
 
 /// Records [pick] as the viewer's own choice, and keeps it for the next
 /// launch when storage is bound.
 void noteViewerAudioPick(AudioPick pick) {
   _sessionAudioPick = pick;
+  _savedAudioPick = pick;
   _writePick?.call(kAudioHandPickKey, pick.toJson());
 }
 
@@ -115,7 +124,7 @@ void bindAudioPreferences({
 }) {
   _writePick = write;
   _preferredSource = preferredLanguage;
-  _sessionAudioPick ??= AudioPick.fromJson(read(kAudioHandPickKey));
+  _savedAudioPick ??= AudioPick.fromJson(read(kAudioHandPickKey));
 }
 
 /// The viewer's preferred language as a track code (`hi`, `ta`), or null
@@ -132,6 +141,7 @@ String? get preferredAudioLanguage {
 @visibleForTesting
 void resetSessionAudioPick() {
   _sessionAudioPick = null;
+  _savedAudioPick = null;
   _writePick = null;
   _preferredSource = null;
 }
@@ -141,13 +151,19 @@ void resetSessionAudioPick() {
 /// to change.
 bool hindiAudioFirst = true;
 
-/// Whether a track is in [code]: its language code says so, or (any code)
-/// its label names the language in English or its own script.
+/// Whether a track is in [code]: its language code says so or, for a track
+/// that gives no code, its label names the language in English or its own
+/// script. A track with a code is judged by the code alone, so a `jpn` track
+/// called "Japanese (English subs)" is not English.
+///
+/// Hindi keeps its older, looser rule ([isHindiAudio]: code or label), so
+/// installs that never chose a language start on the same track as before.
 bool audioIsLanguage(String code, {String? language, String? label}) {
   final want = audioLanguageCode(code);
   if (want == null) return false;
   if (want == 'hi') return isHindiAudio(language: language, label: label);
-  if (audioLanguageCode(language) == want) return true;
+  final has = audioLanguageCode(language);
+  if (has != null) return has == want;
   final l = (label ?? '').toLowerCase();
   if (l.isEmpty) return false;
   return audioLanguageLabelWords(want).any(l.contains);

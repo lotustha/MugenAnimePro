@@ -10,6 +10,8 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart'
     show bindAudioPreferences;
+import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
+    show extraLanguageNameLookup;
 import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 import 'package:suraj_anime/app/utils/default_server_config.dart';
@@ -198,6 +200,8 @@ Future<void> ensureInitialized() async {
     write: box.write,
     preferredLanguage: () => PreferredLanguage.instance.code,
   );
+  // A language the server added since this build is matched by its name.
+  extraLanguageNameLookup = PreferredLanguage.instance.nameOf;
   await GetStorage.init(MangaLocal.boxName);
   await GetStorage.init(MangaDownloads.boxName);
   Get.put(FirestoreService());

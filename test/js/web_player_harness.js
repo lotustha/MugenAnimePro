@@ -127,6 +127,17 @@ scenarios['jw-audio-unattached'] = () => {
 
 scenarios['jw-audio-viewer'] = scenarios['jw-audio'];
 
+// A Japanese track whose name mentions English, listed before the real
+// English track, then a Gujarati one by its three-letter code.
+scenarios['jw-audio-mislabel'] = () => {
+  const jw = makeJw({ state: 'playing', current: 0, tracks: [
+    { name: 'Japanese (English subs)', language: 'jpn' },
+    { name: 'English', language: 'eng' },
+    { name: 'Track 3', language: 'guj' },
+  ] });
+  return { jw, page: makeWindow({ jw }) };
+};
+
 const made = scenarios[scenario];
 if (!made) { console.error('unknown scenario ' + scenario); process.exit(2); }
 const world = made();

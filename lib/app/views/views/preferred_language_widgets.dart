@@ -59,13 +59,21 @@ void refreshLanguageList({PreferredLanguage? language}) {
   unawaited(pref.refreshLanguages(Get.find<LocalStorageService>().dio));
 }
 
+/// The confirmation's text. When the pick turned the Hindi switch off
+/// (English or Japanese), it says so and where to turn it back on.
+String languageNoticeMessage(String name, {bool hindiHidden = false}) =>
+    hindiHidden
+        ? 'Videos start in $name when it is available. Hindi titles are '
+            'now hidden. Turn them back on in Settings.'
+        : 'Videos start in $name when it is available.';
+
 /// Confirms a chosen language with an [AppNotice].
-void showLanguageNotice(String name) {
+void showLanguageNotice(String name, {bool hindiHidden = false}) {
   AppNotice.show(
     title: 'Language saved',
-    message: 'Videos start in $name when it is available.',
+    message: languageNoticeMessage(name, hindiHidden: hindiHidden),
     icon: Icons.translate_rounded,
-    duration: const Duration(seconds: 2),
+    duration: Duration(seconds: hindiHidden ? 4 : 2),
   );
 }
 
@@ -159,7 +167,7 @@ Future<void> maybeAskLanguageOnce(BuildContext context,
   final answer = pick ?? const LanguagePick.skip();
   applyLanguagePick(answer, language: pref);
   final name = pref.nameOf(answer.code);
-  if (name != null) showLanguageNotice(name);
+  if (name != null) showLanguageNotice(name, hindiHidden: !pref.showHindi);
 }
 
 /// The sheet: a badge, the question and what it means, every language as a
@@ -306,7 +314,9 @@ class PreferredLanguageRow extends StatelessWidget {
           if (code == pref.code && pref.answered) return;
           applyLanguagePick(LanguagePick(code), language: pref);
           final picked = pref.nameOf(code);
-          if (picked != null) showLanguageNotice(picked);
+          if (picked != null) {
+            showLanguageNotice(picked, hindiHidden: !pref.showHindi);
+          }
         },
       );
     });

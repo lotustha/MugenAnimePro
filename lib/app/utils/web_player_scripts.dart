@@ -14,6 +14,8 @@ library;
 import 'dart:convert';
 
 import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
+    show audioThreeLetterCodes;
 
 /// Starts the web player at [seconds] after a handover from the built-in
 /// player (by hand, or the built-in player failing mid-episode), instead of
@@ -106,22 +108,25 @@ String webAudioPreferenceJs({
     hindiFirst: hindiFirst,
   );
   final wants = _asciiJson([for (final w in order) w.toJson()]);
+  final three = _asciiJson(audioThreeLetterCodes);
   return '''
-(function(wants){
+(function(wants, three){
   var w = window;
   if (w.__kiroAudio) return;
   w.__kiroAudio = { viewerPicked: false, ours: -1, oursAt: 0, settled: false };
   var a = w.__kiroAudio;
-  var three = { hin: 'hi', jpn: 'ja', eng: 'en', tam: 'ta', tel: 'te',
-    mal: 'ml', ben: 'bn', kan: 'kn', mar: 'mr' };
   function code(t){
     var l = String((t && (t.language || t.lang || t.srclang)) || '').trim().toLowerCase().split(/[-_]/)[0];
     if (!l || l === 'und') return null;
     return three[l] || l;
   }
   function name(t){ return String((t && (t.name || t.label)) || ''); }
+  // A track with a code is judged by it alone; only Hindi keeps reading the
+  // name as well (the older rule, see audioIsLanguage).
   function inLanguage(t, want){
-    if (code(t) === want.language) return true;
+    var c = code(t);
+    if (c === want.language) return true;
+    if (c && want.language !== 'hi') return false;
     var n = name(t).toLowerCase();
     if (!n) return false;
     for (var k = 0; k < want.words.length; k++) if (n.indexOf(want.words[k]) >= 0) return true;
@@ -215,7 +220,7 @@ String webAudioPreferenceJs({
     if (v && applyVideo(v)) { clearInterval(t); return; }
     if (tries > 80) clearInterval(t);
   }, 250);
-})($wants);
+})($wants, $three);
 ''';
 }
 

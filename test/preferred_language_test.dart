@@ -114,6 +114,31 @@ void main() {
   });
 
   group('phone and account', () {
+    test('a pending phone change wins; a synced one gives way to the account',
+        () {
+      final pending = decideLanguageAdoption(
+        localAnswered: true,
+        localCode: 'en',
+        localShowHindi: false,
+        serverCode: 'ta',
+        serverShowHindi: true,
+        localPending: true,
+      );
+      expect(pending.push, isTrue);
+      expect(pending.adopt, isFalse);
+      final synced = decideLanguageAdoption(
+        localAnswered: true,
+        localCode: 'en',
+        localShowHindi: false,
+        serverCode: 'ta',
+        serverShowHindi: true,
+      );
+      expect(synced.push, isFalse);
+      expect(synced.adopt, isTrue);
+      expect(synced.code, 'ta');
+      expect(synced.showHindi, isTrue);
+    });
+
     test('a phone with no answer takes the account\'s', () {
       final d = decideLanguageAdoption(
         localAnswered: false,
@@ -199,11 +224,24 @@ void main() {
       expect(pref.syncFields(), {'preferredLanguage': 'hi', 'showHindi': true});
     });
 
-    test('picking any other language turns Hindi off', () {
-      final pref = memoryLanguage({})..choose('ta');
-      expect(pref.code, 'ta');
-      expect(pref.showHindi, isFalse);
-      expect(pref.syncFields(), {'preferredLanguage': 'ta', 'showHindi': false});
+    test('picking English or Japanese turns Hindi off', () {
+      for (final code in ['en', 'ja']) {
+        final pref = memoryLanguage({})..choose(code);
+        expect(pref.code, code);
+        expect(pref.showHindi, isFalse, reason: code);
+        expect(pref.syncFields(), {'preferredLanguage': code, 'showHindi': false});
+      }
+    });
+
+    test('Indian languages and unknown codes keep Hindi on: they are only on '
+        'the Hindi catalogue', () {
+      for (final code in ['hi', 'ta', 'te', 'ml', 'bn', 'kn', 'mr', 'gu']) {
+        expect(showHindiFor(code), isTrue, reason: code);
+      }
+      final box = <String, Object?>{kShowHindiKey: false};
+      final pref = memoryLanguage(box)..choose('ta');
+      expect(pref.showHindi, isTrue);
+      expect(pref.syncFields(), {'preferredLanguage': 'ta', 'showHindi': true});
     });
 
     test('Skip stores no language, keeps Hindi on and is remembered', () {
@@ -250,6 +288,81 @@ void main() {
       final pref = memoryLanguage({})..choose('bn');
       expect(pref.adoptFromServer({'preferredLanguage': null}), isTrue);
       expect(pref.code, 'bn');
+    });
+
+    test('a change is pending until a push carrying it lands', () {
+      final box = <String, Object?>{};
+      final pref = memoryLanguage(box)..choose('en');
+      final stamp = pref.pendingChange;
+      expect(stamp, isNotNull);
+      pref.markSynced(stamp);
+      expect(pref.pendingChange, isNull);
+    });
+
+    test('a change made while a push was on its way stays pending', () {
+      final box = <String, Object?>{};
+      final pref = memoryLanguage(box)..choose('en');
+      final sent = pref.pendingChange;
+      box[kPreferredLanguageChangedKey] = 'later'; // a newer change's stamp
+      pref.markSynced(sent);
+      expect(pref.pendingChange, 'later');
+    });
+
+    test('a synced phone takes a newer answer made on another phone', () {
+      final box = <String, Object?>{};
+      final pref = memoryLanguage(box)..choose('en');
+      pref.markSynced(pref.pendingChange);
+      expect(
+          pref.adoptFromServer({'preferredLanguage': 'ta', 'showHindi': true}),
+          isFalse);
+      expect(pref.code, 'ta');
+      expect(pref.showHindi, isTrue);
+    });
+
+    test('the account confirming a pending change clears it', () {
+      final pref = memoryLanguage({})..choose('en');
+      expect(
+          pref.adoptFromServer({'preferredLanguage': 'en', 'showHindi': false}),
+          isFalse);
+      expect(pref.pendingChange, isNull);
+    });
+
+    test('another account on this phone forgets the last one\'s answer', () {
+      final box = <String, Object?>{};
+      final pref = memoryLanguage(box)
+        ..bindAccount('uid-a')
+        ..choose('ta');
+      final ticks = pref.changes.value;
+      pref.bindAccount('uid-a'); // the same account: kept
+      expect(pref.code, 'ta');
+      pref.bindAccount('uid-b');
+      expect(pref.answered, isFalse);
+      expect(pref.code, isNull);
+      expect(pref.showHindi, isTrue);
+      expect(pref.pendingChange, isNull);
+      expect(box.containsKey(kPreferredLanguageOwnerKey), isFalse);
+      expect(pref.changes.value, greaterThan(ticks));
+      // B's own account answer is then taken, nothing is pushed.
+      expect(
+          pref.adoptFromServer({'preferredLanguage': 'hi', 'showHindi': true}),
+          isFalse);
+      expect(pref.code, 'hi');
+      expect(box[kPreferredLanguageOwnerKey], 'uid-b');
+    });
+
+    test('a phone that never answered gets no write from binding', () {
+      final box = <String, Object?>{};
+      memoryLanguage(box).bindAccount('uid-a');
+      expect(box, isEmpty);
+    });
+
+    test('an answer with no owner yet is claimed by the account signed in',
+        () {
+      final box = <String, Object?>{};
+      final pref = memoryLanguage(box)..choose('en');
+      pref.bindAccount('uid-a');
+      expect(pref.code, 'en');
+      expect(box[kPreferredLanguageOwnerKey], 'uid-a');
     });
 
     test('names come from the list, with the built-in one behind it', () {

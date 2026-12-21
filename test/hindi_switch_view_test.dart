@@ -77,9 +77,13 @@ void main() {
       final pref = memoryLanguage({});
       await tester.pumpWidget(
           frame(ListView(children: [ShowHindiRow(language: pref)])));
-      pref.choose('ta');
+      pref.choose('en');
       await tester.pump();
       expect(tester.widget<KiroSwitch>(find.byType(KiroSwitch)).value, isFalse);
+      // Tamil lives on the Hindi catalogue: it turns Hindi back on.
+      pref.choose('ta');
+      await tester.pump();
+      expect(tester.widget<KiroSwitch>(find.byType(KiroSwitch)).value, isTrue);
     });
   });
 

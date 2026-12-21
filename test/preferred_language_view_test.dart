@@ -91,8 +91,30 @@ void main() {
       await tester.tap(button);
       await tester.pump();
       expect(pref.code, 'ta');
-      expect(pref.showHindi, isFalse);
+      // Tamil is only on the Hindi catalogue: Hindi stays shown.
+      expect(pref.showHindi, isTrue);
       expect(pref.answered, isTrue);
+      expect(done, [1]);
+    });
+
+    test('the notice says when Hindi titles were hidden, and where to undo it',
+        () {
+      expect(languageNoticeMessage('Tamil'),
+          'Videos start in Tamil when it is available.');
+      final hidden = languageNoticeMessage('English', hindiHidden: true);
+      expect(hidden, contains('Hindi titles are now hidden'));
+      expect(hidden, contains('Settings'));
+      expect(hidden, isNot(contains('\u2014')));
+    });
+
+    testWidgets('picking English turns Hindi off', (tester) async {
+      final (pref, _, done) = await pumpPage(tester);
+      await tester.tap(find.text('English'));
+      await tester.pump();
+      await tester.tap(find.byKey(PreferredLanguageView.continueKey));
+      await tester.pump();
+      expect(pref.code, 'en');
+      expect(pref.showHindi, isFalse);
       expect(done, [1]);
     });
 
@@ -251,7 +273,7 @@ void main() {
       await tester.tap(find.byKey(PreferredLanguageSheet.continueKey));
       await tester.pumpAndSettle();
       expect(pref.code, 'bn');
-      expect(pref.showHindi, isFalse);
+      expect(pref.showHindi, isTrue);
       expect(find.text('Bengali'), findsOneWidget);
       expect(find.text(kLanguageNotChosen), findsNothing);
 

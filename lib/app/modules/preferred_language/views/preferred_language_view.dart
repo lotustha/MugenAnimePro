@@ -74,6 +74,11 @@ class _PreferredLanguageViewState extends State<PreferredLanguageView> {
     _accountAnswer?.dispose();
     _accountAnswer = null;
     applyLanguagePick(pick, language: _pref);
+    // English or Japanese hide the Hindi titles: say so once, over Home.
+    final name = _pref.nameOf(pick.code);
+    if (name != null && !_pref.showHindi) {
+      showLanguageNotice(name, hindiHidden: true);
+    }
     _leave();
   }
 

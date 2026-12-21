@@ -90,6 +90,9 @@ const _kLanguageNames = <String, String>{
   'bn': 'Bengali',
   'kn': 'Kannada',
   'mr': 'Marathi',
+  'gu': 'Gujarati',
+  'pa': 'Punjabi',
+  'ur': 'Urdu',
 };
 
 /// The three-letter spellings of [_kLanguageNames]' codes, as HLS masters
@@ -104,7 +107,14 @@ const _kThreeLetterCodes = <String, String>{
   'ben': 'bn',
   'kan': 'kn',
   'mar': 'mr',
+  'guj': 'gu',
+  'pan': 'pa',
+  'urd': 'ur',
 };
+
+/// [_kThreeLetterCodes] for the web player's script, which reads track
+/// codes the same way.
+Map<String, String> get audioThreeLetterCodes => _kThreeLetterCodes;
 
 /// Words a track label uses for each language when the track has no code:
 /// the English name and the name in the language's own script, lower case.
@@ -118,7 +128,35 @@ const _kLanguageLabelWords = <String, List<String>>{
   'bn': ['bengali', 'bangla', 'বাংলা'],
   'kn': ['kannada', 'ಕನ್ನಡ'],
   'mr': ['marathi', 'मराठी'],
+  'gu': ['gujarati', 'ગુજરાતી'],
+  'pa': ['punjabi', 'ਪੰਜਾਬੀ'],
+  'ur': ['urdu', 'اردو'],
 };
+
+/// Names for languages the app was not built with: the server can add one
+/// to `/languages` without an update. The app binds this at startup to the
+/// cached list (`PreferredLanguage.nameOf`); null in tests.
+String? Function(String code)? extraLanguageNameLookup;
+
+/// The lower-case English word for [code] that a label or a server name
+/// would use: the built-in name, else the cached list's name without
+/// anything in brackets ("Odia (India)" is `odia`). Null when unknown.
+String? audioLanguageWord(String? code) {
+  final c = audioLanguageCode(code);
+  if (c == null) return null;
+  final own = _kLanguageNames[c];
+  if (own != null) return own.toLowerCase();
+  String? extra;
+  try {
+    extra = extraLanguageNameLookup?.call(c);
+  } catch (_) {
+    return null;
+  }
+  if (extra == null) return null;
+  final word =
+      extra.replaceAll(RegExp(r'\([^)]*\)'), ' ').trim().toLowerCase();
+  return word.isEmpty ? null : word;
+}
 
 /// The name a player shows for [code] (any spelling [audioLanguageCode]
 /// reads), or null for a language the app does not know.
@@ -126,9 +164,14 @@ String? audioLanguageName(String? code) =>
     _kLanguageNames[audioLanguageCode(code)];
 
 /// The lower-case words a track label uses for [code], for tracks that give
-/// no language code. Empty for a language the app does not know.
-List<String> audioLanguageLabelWords(String? code) =>
-    _kLanguageLabelWords[audioLanguageCode(code)] ?? const [];
+/// no language code. For a language the app was not built with, the name
+/// from the server's list ([audioLanguageWord]); empty when unknown.
+List<String> audioLanguageLabelWords(String? code) {
+  final own = _kLanguageLabelWords[audioLanguageCode(code)];
+  if (own != null) return own;
+  final word = audioLanguageWord(code);
+  return word == null ? const [] : [word];
+}
 
 /// The three-letter code HLS masters write for [code] (`hi` is `hin`), or
 /// [code] itself when there is none.

@@ -675,11 +675,11 @@ void main() {
     });
 
     test('once chosen, both keys ride on every sync', () async {
-      PreferredLanguage.instance.choose('ta');
+      PreferredLanguage.instance.choose('en');
       final s = service();
       s.saveOrUpdateSettingsInServer();
       await _afterSyncBurst();
-      expect(api.posts.single['preferredLanguage'], 'ta');
+      expect(api.posts.single['preferredLanguage'], 'en');
       expect(api.posts.single['showHindi'], false);
       expect(api.posts.single['favoriteAnimeList'], isEmpty);
     });
@@ -707,6 +707,59 @@ void main() {
       expect(api.posts, hasLength(1));
       expect(api.posts.single['preferredLanguage'], 'hi');
       expect(api.posts.single['showHindi'], true);
+    });
+
+    test('a push that lands clears the pending change', () async {
+      PreferredLanguage.instance.choose('en');
+      expect(PreferredLanguage.instance.pendingChange, isNotNull);
+      final s = service();
+      s.saveOrUpdateSettingsInServer();
+      await _afterSyncBurst();
+      expect(api.posts, hasLength(1));
+      expect(PreferredLanguage.instance.pendingChange, isNull);
+    });
+
+    test('a synced phone takes the newer answer made on another phone',
+        () async {
+      PreferredLanguage.instance.choose('en');
+      PreferredLanguage.instance
+          .markSynced(PreferredLanguage.instance.pendingChange);
+      api.row = serverRow(favourites: const [], history: const [])
+        ..['preferredLanguage'] = 'ta'
+        ..['showHindi'] = true;
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      expect(PreferredLanguage.instance.code, 'ta');
+      expect(PreferredLanguage.instance.showHindi, isTrue);
+      expect(api.posts, isEmpty, reason: 'the old answer is not pushed back');
+    });
+
+    test(
+        'after a sign-out, another account takes its own answer and is not '
+        'given the last one\'s', () async {
+      // Account A chose English (Hindi off) on this phone, then signed out.
+      box.write(kPreferredLanguageOwnerKey, 'uid-a');
+      box.write(kPreferredLanguageKey, 'en');
+      box.write(kShowHindiKey, false);
+      box.write(kPreferredLanguageAnsweredKey, true);
+      box.write(kPreferredLanguageChangedKey, 1);
+      // This phone now signs in as uid-1, whose row says Hindi.
+      api.row = serverRow(favourites: const [], history: const [])
+        ..['preferredLanguage'] = 'hi'
+        ..['showHindi'] = true;
+      final s = service();
+      expect(await s.loadMyDataFromServer(), isTrue);
+      await _afterSyncBurst();
+      final pref = PreferredLanguage.instance;
+      expect(pref.code, 'hi');
+      expect(pref.showHindi, isTrue);
+      expect(box.read(kPreferredLanguageOwnerKey), 'uid-1');
+      expect(
+          api.posts.where((p) =>
+              p['preferredLanguage'] == 'en' || p['showHindi'] == false),
+          isEmpty,
+          reason: 'A\'s answer must not be written into this account');
     });
 
     test('an old row (no language keys) changes nothing on the phone',

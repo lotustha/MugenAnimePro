@@ -1,7 +1,7 @@
 import 'package:suraj_anime/app/data/offline/fireplayer_client.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
-    show audioLanguageCode, audioLanguageName;
+    show audioLanguageCode, audioLanguageWord;
 import 'package:suraj_anime/app/utils/embed_rules.dart';
 
 /// Which server an episode should play on.
@@ -139,9 +139,13 @@ const kMultiAudioServerLanguages = <String>{'hi', 'en', 'ja', 'ta', 'te'};
 /// language). The other group when that one is empty.
 ///
 /// Hindi catalogue, where a server names its language ("Server 3 Tamil"):
-/// the first server listed in [language], counting the multi-audio server
-/// (a label with no language) as one when [language] is among
-/// [kMultiAudioServerLanguages]. Null when none is.
+/// the first server whose label names [language]; failing that, the
+/// multi-audio server (a label with no language) when [language] is among
+/// [kMultiAudioServerLanguages], since whether it really carries Tamil or
+/// Telugu is only a guess. Hindi alone takes whichever of the two comes
+/// first, as the catalogue is Hindi and the multi-audio server always has
+/// it. Null when none is. A language the app was not built with is matched
+/// by the name in the server's list ([audioLanguageWord]).
 Server? serverForLanguage(
   EpisodeInfo info,
   String? language, {
@@ -156,12 +160,22 @@ Server? serverForLanguage(
     if (other.isNotEmpty) return other.first;
     return null;
   }
-  final word = audioLanguageName(code)?.toLowerCase();
+  final word = audioLanguageWord(code);
   final multi = kMultiAudioServerLanguages.contains(code);
-  for (final s in [...info.subServers, ...info.dubServers, ...info.rawServers]) {
-    final named = serverLanguage(s);
-    if (word != null && named == word) return s;
-    if (multi && _barePosition.hasMatch(s.label)) return s;
+  final offered = [...info.subServers, ...info.dubServers, ...info.rawServers];
+  bool named(Server s) => word != null && serverLanguage(s) == word;
+  bool bare(Server s) => multi && _barePosition.hasMatch(s.label);
+  if (code == 'hi') {
+    for (final s in offered) {
+      if (named(s) || bare(s)) return s;
+    }
+    return null;
+  }
+  for (final s in offered) {
+    if (named(s)) return s;
+  }
+  for (final s in offered) {
+    if (bare(s)) return s;
   }
   return null;
 }

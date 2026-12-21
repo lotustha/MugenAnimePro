@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart';
 
 const _ja = AudioChoice(id: 'ja', label: 'Japanese', language: 'ja');
 const _hi = AudioChoice(id: 'hi', label: 'Hindi', language: 'hi');
@@ -239,6 +240,41 @@ void main() {
       expect(audioIsLanguage('ta', language: 'te', label: 'Telugu'), isFalse);
       expect(audioIsLanguage('xx', label: 'Anything'), isFalse);
     });
+
+    test('a track with a code is judged by the code, not its name', () {
+      expect(
+          audioIsLanguage('en',
+              language: 'jpn', label: 'Japanese (English subs)'),
+          isFalse);
+      expect(audioIsLanguage('en', label: 'English'), isTrue);
+      expect(audioIsLanguage('en', language: 'und', label: 'English'), isTrue);
+      // Hindi keeps its older rule, so installs with no choice are as before.
+      expect(audioIsLanguage('hi', language: 'jpn', label: 'Hindi'), isTrue);
+    });
+
+    test('the English step skips a Japanese track that mentions English', () {
+      const jaEnSubs = AudioChoice(
+          id: 'a', label: 'Japanese (English subs)', language: 'jpn');
+      const english = AudioChoice(id: 'b', label: 'English', language: 'eng');
+      expect(pickStartAudio([jaEnSubs, english], preferredLanguage: 'ta'),
+          same(english));
+    });
+
+    test('Gujarati, Punjabi and Urdu are known by code and by name', () {
+      expect(audioIsLanguage('gu', language: 'guj'), isTrue);
+      expect(audioIsLanguage('gu', label: 'Gujarati'), isTrue);
+      expect(audioIsLanguage('pa', language: 'pan'), isTrue);
+      expect(audioIsLanguage('ur', label: 'Urdu 2.0'), isTrue);
+    });
+
+    test('a language only the server list names is found by that name', () {
+      addTearDown(() => extraLanguageNameLookup = null);
+      expect(audioIsLanguage('or', label: 'Odia'), isFalse);
+      extraLanguageNameLookup = (c) => c == 'or' ? 'Odia (India)' : null;
+      expect(audioLanguageLabelWords('or'), ['odia']);
+      expect(audioIsLanguage('or', label: 'Odia'), isTrue);
+      expect(audioIsLanguage('or', language: 'or'), isTrue);
+    });
   });
 
   group('the hand pick across launches', () {
@@ -251,11 +287,38 @@ void main() {
       noteViewerAudioPick(const AudioPick(language: 'ta', label: 'Tamil'));
       expect(box[kAudioHandPickKey], {'language': 'ta', 'label': 'Tamil'});
 
-      // A new launch: memory empty, the same storage.
+      // A new launch with a preferred language: memory empty, the same
+      // storage.
       resetSessionAudioPick();
       expect(sessionAudioPick, isNull);
-      bindAudioPreferences(read: (k) => box[k], write: (k, v) => box[k] = v);
+      bindAudioPreferences(
+          read: (k) => box[k],
+          write: (k, v) => box[k] = v,
+          preferredLanguage: () => 'en');
       expect(sessionAudioPick, const AudioPick(language: 'ta', label: 'Tamil'));
+    });
+
+    test('with no preferred language a new launch is Hindi first again', () {
+      final box = <String, Object?>{};
+      bindAudioPreferences(read: (k) => box[k], write: (k, v) => box[k] = v);
+      noteViewerAudioPick(const AudioPick(language: 'ja', label: 'Japanese'));
+      // In this session the pick holds.
+      expect(sessionAudioPick,
+          const AudioPick(language: 'ja', label: 'Japanese'));
+
+      resetSessionAudioPick(); // the relaunch, never asked or Skip
+      String? chosen;
+      bindAudioPreferences(
+          read: (k) => box[k],
+          write: (k, v) => box[k] = v,
+          preferredLanguage: () => chosen);
+      expect(sessionAudioPick, isNull);
+      expect(pickStartAudio([_ja, _hi], sessionPick: sessionAudioPick),
+          same(_hi));
+      // Choosing a language later brings the saved pick back behind it.
+      chosen = 'ta';
+      expect(sessionAudioPick,
+          const AudioPick(language: 'ja', label: 'Japanese'));
     });
 
     test('nothing saved, or something unreadable: no pick', () {

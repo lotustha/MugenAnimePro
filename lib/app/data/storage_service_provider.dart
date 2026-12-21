@@ -212,7 +212,9 @@ class LocalStorageService extends GetxService {
         // account's (so a new phone is not asked again); a phone whose
         // answer the account lacks sends it up.
         try {
-          if (data is Map && PreferredLanguage.instance.adoptFromServer(data)) {
+          final language = PreferredLanguage.instance
+            ..bindAccount(firebaseAuth.currentUser?.uid);
+          if (data is Map && language.adoptFromServer(data)) {
             saveOrUpdateSettingsInServer();
           }
         } catch (e) {
@@ -327,6 +329,7 @@ class LocalStorageService extends GetxService {
       // preferredLanguage / showHindi, once the viewer has answered.
       ...PreferredLanguage.instance.syncFields(),
     };
+    final languageChange = PreferredLanguage.instance.pendingChange;
     final client = dio;
     if (client == null) {
       _markSyncPending(); // server config not available yet
@@ -338,6 +341,8 @@ class LocalStorageService extends GetxService {
         setFirstTimeFavoriteNotification();
       }
       _clearSyncPending();
+      // The account now holds this language change.
+      PreferredLanguage.instance.markSynced(languageChange);
       return result;
     } catch (e) {
       print("⚠️ Failed to sync settings to server: $e");

@@ -98,6 +98,22 @@ void main() {
       expect(out['audio'], 1);
     }, skip: nodeMissing);
 
+    test('a track with a code is judged by it, not by words in its name',
+        () async {
+      // Tamil preferred, none in the stream: the English step must land on
+      // the real English track, not the Japanese one that mentions it.
+      final out = await run(
+          webAudioPreferenceJs(preferredLanguage: 'ta'), 'jw-audio-mislabel');
+      expect(out['audio'], 1);
+    }, skip: nodeMissing);
+
+    test('a language added since the build is found by its three-letter code',
+        () async {
+      final out = await run(
+          webAudioPreferenceJs(preferredLanguage: 'gu'), 'jw-audio-mislabel');
+      expect(out['audio'], 2);
+    }, skip: nodeMissing);
+
     test('the script carries only ASCII', () {
       final js = webAudioPreferenceJs();
       expect(js.codeUnits.every((u) => u < 0x80), isTrue);

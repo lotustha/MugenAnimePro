@@ -137,19 +137,40 @@ void main() {
       expect(c.audioTrack.value, '2_0');
     });
 
-    test('a new app session keeps the hand pick the last one saved',
+    test(
+        'a new app session keeps the hand pick the last one saved, once a '
+        'language is chosen', () async {
+      final box = <String, Object?>{};
+      bindAudioPreferences(
+          read: (k) => box[k],
+          write: (k, v) => box[k] = v,
+          preferredLanguage: () => 'ta');
+      final c = await startNativePlayer(platform);
+      await c.selectAudioTrack('1_0');
+
+      resetSessionAudioPick(); // the relaunch
+      bindAudioPreferences(
+          read: (k) => box[k],
+          write: (k, v) => box[k] = v,
+          preferredLanguage: () => 'ta');
+      final next = await startNativePlayer(platform);
+
+      expect(next.audioTrack.value, '1_0');
+      expect(platform.audioSelections.where((s) => s.$1 == 1), isEmpty);
+    });
+
+    test('with no language chosen a new app session starts on Hindi again',
         () async {
       final box = <String, Object?>{};
       bindAudioPreferences(read: (k) => box[k], write: (k, v) => box[k] = v);
       final c = await startNativePlayer(platform);
       await c.selectAudioTrack('1_0');
 
-      resetSessionAudioPick(); // the relaunch
+      resetSessionAudioPick(); // the relaunch, never asked or Skip
       bindAudioPreferences(read: (k) => box[k], write: (k, v) => box[k] = v);
       final next = await startNativePlayer(platform);
 
-      expect(next.audioTrack.value, '1_0');
-      expect(platform.audioSelections.where((s) => s.$1 == 1), isEmpty);
+      expect(next.audioTrack.value, '2_0');
     });
   });
 

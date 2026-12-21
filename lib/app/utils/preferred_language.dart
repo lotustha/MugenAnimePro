@@ -51,8 +51,20 @@ const String kPreferredLanguageKey = 'preferredLanguage';
 const String kShowHindiKey = 'showHindi';
 
 /// GetStorage key set once the viewer has answered the language question,
-/// by a pick or by Skip, so it is never asked again. Never cleared.
+/// by a pick or by Skip, so it is never asked again. Cleared only when
+/// another account signs in on this phone ([PreferredLanguage.bindAccount]).
 const String kPreferredLanguageAnsweredKey = 'preferredLanguageAnswered';
+
+/// GetStorage key of the account (Firebase uid) the phone's answer belongs
+/// to. A different account signing in on this phone starts from its own
+/// answer, not the last person's ([PreferredLanguage.bindAccount]).
+const String kPreferredLanguageOwnerKey = 'preferredLanguageOwner';
+
+/// GetStorage key of a change made on this phone that the account has not
+/// confirmed yet (a time stamp). Only such a change is sent over the
+/// account's answer; otherwise the account, possibly changed on another
+/// phone since, wins.
+const String kPreferredLanguageChangedKey = 'preferredLanguageChanged';
 
 /// GetStorage key of the last good `/languages` list.
 const String kLanguageListCacheKey = 'languageListCache';
@@ -133,7 +145,8 @@ class LanguageAdoption {
   final String? code;
   final bool? showHindi;
 
-  /// The phone had no answer and the account has one: take it.
+  /// Take the account's answer: the phone had none, or the account holds a
+  /// newer one (changed on another phone).
   final bool adopt;
 
   /// The phone's answer is not on the account yet: send it up.
@@ -142,26 +155,42 @@ class LanguageAdoption {
 
 /// Decides how the phone's answer and the account's meet.
 ///
-/// A phone that has answered keeps its answer (it is the newest, made on
-/// this phone) and pushes it when the account differs. A phone with no
-/// answer adopts the account's, if the account has one, so a new phone is
-/// not asked again. Neither side answered: nothing happens.
+/// * The phone has no answer: it adopts the account's, if the account has
+///   one, so a new phone is not asked again.
+/// * The phone changed its answer since the account last confirmed it
+///   ([localPending]): the phone's is the newest and is pushed when the
+///   account differs.
+/// * Otherwise the account's answer is the newer one (another phone may
+///   have changed it) and is adopted when it differs. An account with no
+///   answer at all is given the phone's.
+/// * Neither side answered: nothing happens.
 LanguageAdoption decideLanguageAdoption({
   required bool localAnswered,
   required String? localCode,
   required bool? localShowHindi,
   required Object? serverCode,
   required Object? serverShowHindi,
+  bool localPending = false,
 }) {
   final code = readLanguageCode(serverCode);
   final show = readShowHindi(serverShowHindi);
+  final accountEmpty = code == null && show == null;
   if (!localAnswered) {
-    if (code == null && show == null) return const LanguageAdoption();
+    if (accountEmpty) return const LanguageAdoption();
     return LanguageAdoption(code: code, showHindi: show, adopt: true);
   }
-  final differs = (localCode != null && localCode != code) ||
-      (localShowHindi != null && localShowHindi != show);
-  return LanguageAdoption(push: differs);
+  if (localPending) {
+    final differs = (localCode != null && localCode != code) ||
+        (localShowHindi != null && localShowHindi != show);
+    return LanguageAdoption(push: differs);
+  }
+  if (accountEmpty) {
+    return LanguageAdoption(push: localCode != null || localShowHindi != null);
+  }
+  if (localCode == code && (show == null || localShowHindi == show)) {
+    return const LanguageAdoption();
+  }
+  return LanguageAdoption(code: code, showHindi: show, adopt: true);
 }
 
 /// The general Hindi push topic, sent for every new Hindi episode.
@@ -173,9 +202,16 @@ bool wantsAllHindiTopic(
         {required bool newEpisodeAlerts, required bool showHindi}) =>
     newEpisodeAlerts && showHindi;
 
-/// The Hindi switch that goes with a chosen language: Hindi turns it on,
-/// any other language turns it off.
-bool showHindiFor(String code) => code == kHindiLanguageCode;
+/// Languages whose titles live only on Sub/Dub: choosing one turns the
+/// Hindi switch off.
+const Set<String> kHindiOffLanguages = {'en', 'ja'};
+
+/// The Hindi switch that goes with a chosen language. Only English and
+/// Japanese turn it off: Sub/Dub has nothing else. Tamil, Telugu and the
+/// other Indian languages exist only on the Hindi catalogue (its labelled
+/// and multi-audio servers), so they, Hindi and any code the app does not
+/// know keep Hindi on.
+bool showHindiFor(String code) => !kHindiOffLanguages.contains(code);
 
 /// The viewer's preferred language, the Hindi switch, and whether the
 /// question was answered, all in the default GetStorage box.
@@ -226,6 +262,64 @@ class PreferredLanguage {
   /// Whether the question was answered, by a pick or by Skip.
   bool get answered => _read(kPreferredLanguageAnsweredKey) == true;
 
+  /// The stamp of a change the account has not confirmed yet, or null.
+  Object? get pendingChange => _read(kPreferredLanguageChangedKey);
+
+  void _markChanged() => _write(
+      kPreferredLanguageChangedKey, DateTime.now().microsecondsSinceEpoch);
+
+  /// A push carrying the change stamped [stamp] reached the account. A
+  /// change made while it was on its way keeps its own stamp and stays
+  /// pending.
+  void markSynced(Object? stamp) {
+    if (stamp == null) return;
+    if (_read(kPreferredLanguageChangedKey) == stamp) {
+      _remove(kPreferredLanguageChangedKey);
+    }
+  }
+
+  /// The account [uid] is signed in on this phone. When the stored answer
+  /// belongs to another account (a shared phone), it is forgotten, so this
+  /// account's own answer is adopted (or the question is asked) instead of
+  /// the last person's being written over it. An answer with no owner yet
+  /// is this account's.
+  ///
+  /// Nothing is written for a phone that has no answer (old installs stay
+  /// as they are); the owner is stored with the first answer instead.
+  void bindAccount(String? uid) {
+    if (uid == null || uid.isEmpty) return;
+    _boundUid = uid;
+    final owner = _read(kPreferredLanguageOwnerKey);
+    if (owner == uid) return;
+    if (owner != null) forget();
+    if (answered) _write(kPreferredLanguageOwnerKey, uid);
+  }
+
+  /// The account last passed to [bindAccount] in this launch.
+  String? _boundUid;
+
+  void _stampOwner() {
+    final uid = _boundUid;
+    if (uid != null && _read(kPreferredLanguageOwnerKey) != uid) {
+      _write(kPreferredLanguageOwnerKey, uid);
+    }
+  }
+
+  /// Drops the answer, the switch and the pending change: back to a phone
+  /// that was never asked (Hindi first, Hindi shown).
+  void forget() {
+    for (final k in [
+      kPreferredLanguageKey,
+      kShowHindiKey,
+      kPreferredLanguageAnsweredKey,
+      kPreferredLanguageChangedKey,
+      kPreferredLanguageOwnerKey,
+    ]) {
+      _remove(k);
+    }
+    changes.value++;
+  }
+
   /// The languages to offer: the last good server list, else the built-in.
   List<AppLanguage> get languages =>
       parseLanguageList(_read(kLanguageListCacheKey)) ?? kBuiltInLanguages;
@@ -250,6 +344,8 @@ class PreferredLanguage {
     _write(kPreferredLanguageKey, c);
     _write(kShowHindiKey, showHindiFor(c));
     _write(kPreferredLanguageAnsweredKey, true);
+    _markChanged();
+    _stampOwner();
     changes.value++;
   }
 
@@ -259,6 +355,8 @@ class PreferredLanguage {
   void skip() {
     if (storedShowHindi == null) _write(kShowHindiKey, true);
     _write(kPreferredLanguageAnsweredKey, true);
+    _markChanged();
+    _stampOwner();
     changes.value++;
   }
 
@@ -267,6 +365,8 @@ class PreferredLanguage {
   void setShowHindi(bool on) {
     if (storedShowHindi == on) return;
     _write(kShowHindiKey, on);
+    _markChanged();
+    _stampOwner();
     changes.value++;
   }
 
@@ -289,7 +389,11 @@ class PreferredLanguage {
       localShowHindi: storedShowHindi,
       serverCode: data['preferredLanguage'],
       serverShowHindi: data['showHindi'],
+      localPending: pendingChange != null,
     );
+    if (!decision.push && pendingChange != null) {
+      _remove(kPreferredLanguageChangedKey);
+    }
     if (decision.adopt) {
       if (decision.code != null) {
         _write(kPreferredLanguageKey, decision.code);
@@ -300,6 +404,7 @@ class PreferredLanguage {
         _write(kShowHindiKey, decision.showHindi);
       }
       _write(kPreferredLanguageAnsweredKey, true);
+      _stampOwner();
       changes.value++;
     }
     markAccountRead();

@@ -46,6 +46,8 @@ class AuthServiceProvider extends GetxService {
     firebaseUser.value = user;
     storage.write('isLogin', true);
     final language = PreferredLanguage.instance;
+    // A shared phone: the last account's answer is not this one's.
+    language.bindAccount(user.uid);
     unawaited(language.refreshLanguages(localStorageService.dio));
     final pull = localStorageService.loadMyDataFromServer();
     // Only a phone with no answer waits, and only briefly: the account may

@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
+    show extraLanguageNameLookup;
 import 'package:suraj_anime/app/utils/server_choice.dart';
 
 Server _s(String type, String label) =>
@@ -175,6 +177,43 @@ void main() {
                   hindiCatalogue: true, preferredLanguage: 'ml')
               ?.label,
           'Server 2 Malayalam');
+    });
+
+    test('Hindi title: a server named in the language beats the multi-audio '
+        'one listed before it', () {
+      final info = _hindi([_h(1, '', _fire), _h(2, 'Hindi'), _h(3, 'Tamil')]);
+      expect(
+          chooseServer(info, null,
+                  hindiCatalogue: true, preferredLanguage: 'ta')
+              ?.label,
+          'Server 3 Tamil');
+      // Hindi keeps the first of the two: the multi-audio server has it.
+      expect(
+          chooseServer(info, null,
+                  hindiCatalogue: true, preferredLanguage: 'hi')
+              ?.label,
+          'Server 1');
+    });
+
+    test('Hindi title: Gujarati, a language newer than the first list', () {
+      final info =
+          _hindi([_h(1, '', _fire), _h(2, 'Hindi'), _h(4, 'Gujarati')]);
+      expect(
+          chooseServer(info, null,
+                  hindiCatalogue: true, preferredLanguage: 'gu')
+              ?.label,
+          'Server 4 Gujarati');
+    });
+
+    test('Hindi title: a language only the server list names', () {
+      addTearDown(() => extraLanguageNameLookup = null);
+      final info = _hindi([_h(1, '', _fire), _h(2, 'Hindi'), _h(5, 'Odia')]);
+      extraLanguageNameLookup = (c) => c == 'or' ? 'Odia (India)' : null;
+      expect(
+          chooseServer(info, null,
+                  hindiCatalogue: true, preferredLanguage: 'or')
+              ?.label,
+          'Server 5 Odia');
     });
 
     test('Hindi title: nothing in that language keeps the default', () {
