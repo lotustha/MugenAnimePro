@@ -136,11 +136,42 @@ void main() {
       await tester.pump();
       expect(calls, hasLength(2), reason: 'the new tap reached the phone');
 
-      // The phone closes the old call when the new one arrives.
-      answers[0].complete('cancelled');
       answers[1].complete('success');
-      expect(await first, DeviceLockResult.cancelled);
       expect(await later, DeviceLockResult.success);
+    });
+
+    testWidgets(
+        'a call the phone never answers is told cancelled, so whoever '
+        'waits on it is free again', (tester) async {
+      final answers = <Completer<Object?>>[];
+      final lock = lockAnswering((_) {
+        final c = Completer<Object?>();
+        answers.add(c);
+        return c.future;
+      });
+
+      DeviceLockResult? first;
+      DeviceLockResult? shared;
+      unawaited(lock.authenticate(title: 'T').then((r) => first = r));
+      unawaited(lock.authenticate(title: 'T').then((r) => shared = r));
+      await tester.pump(const Duration(seconds: 4));
+      expect(first, isNull, reason: 'still within the wait');
+
+      await tester.pump(const Duration(seconds: 2));
+      expect(first, DeviceLockResult.cancelled);
+      expect(shared, DeviceLockResult.cancelled);
+
+      // The phone answers the dropped call after all: nobody hears it.
+      answers[0].complete('success');
+      await tester.pump();
+      expect(first, DeviceLockResult.cancelled);
+
+      // And the next call is a new one, with its own answer.
+      final next = lock.authenticate(title: 'T');
+      await tester.pump();
+      expect(calls, hasLength(2));
+      answers[1].complete('failed');
+      expect(await next, DeviceLockResult.failed);
     });
 
     testWidgets('time spent on the confirm sheet does not count',
@@ -165,8 +196,8 @@ void main() {
       expect(lock.authenticate(title: 'T'), isNot(same(first)));
       await tester.pump();
       expect(calls, hasLength(2));
+      expect(await first, DeviceLockResult.cancelled);
       gate.complete('cancelled');
-      await first;
     });
 
     testWidgets('an answer in time leaves no timer behind', (tester) async {

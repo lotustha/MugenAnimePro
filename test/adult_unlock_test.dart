@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
@@ -234,7 +235,10 @@ void main() {
       const actionsFile = 'lib/app/data/adult_mode_actions.dart';
 
       final rawSetter = RegExp(r'\.(setEnabled|answer)\(');
-      final rxWrite = RegExp(r'\benabled\.value\s*=(?!=)');
+      // Every spelling of a write to an Rx: an assignment (plain or
+      // compound), a call with the new value, toggle, trigger, update.
+      final rxWrite = RegExp(r'\benabled\s*(\(|\.\s*(value\s*[|^&]?=(?!=)|'
+          r'(toggle|trigger|call|update|refresh|firstRebuild)\b))');
       final keyWrite = RegExp('write\\(\\s*(kAdultModeKey|[\'"]adultModeEnabled)');
       final offenders = <String>[];
       for (final file in files) {
@@ -254,13 +258,38 @@ void main() {
             offenders.add('$path calls a test-only setter');
           }
           if (rxWrite.hasMatch(text)) {
-            offenders.add('$path assigns enabled.value');
+            offenders.add('$path writes the flag itself');
           }
         }
       }
       expect(offenders, isEmpty);
 
+      // The scan itself catches each spelling.
+      for (final write in [
+        'AdultMode.instance.enabled.value = true',
+        'mode.enabled.value |= true',
+        'mode.enabled(true)',
+        'mode.enabled.toggle()',
+        'mode.enabled.trigger(true)',
+        'mode.enabled.call(true)',
+      ]) {
+        expect(rxWrite.hasMatch(write), isTrue, reason: write);
+      }
+      for (final read in [
+        'final on = mode.enabled.value;',
+        'if (mode.enabled.value == true) {}',
+        'ever<bool>(mode.enabled, (on) {})',
+      ]) {
+        expect(rxWrite.hasMatch(read), isFalse, reason: read);
+      }
+
       final flagSource = File(flagFile).readAsStringSync();
+      // Outside its own file the flag is a view with no setter: the Rx that
+      // can be written is private to the file.
+      expect(flagSource, contains('final RxBool _enabled = false.obs;'));
+      expect(flagSource,
+          contains('late final AdultModeFlag enabled = AdultModeFlag._('));
+      expect(flagSource, isNot(contains('RxBool get enabled')));
       for (final setter in ['void setEnabled(bool on)', 'void answer(bool on)']) {
         final at = flagSource.indexOf(setter);
         expect(at, greaterThan(0), reason: setter);
@@ -636,6 +665,93 @@ void main() {
       expect(flags[kAdultModeKey], false);
       expect(find.text('18+ mode off'), findsOneWidget);
       await tester.pumpAndSettle(const Duration(seconds: 3));
+    });
+  });
+
+  // The phone's lock over a channel that takes each call and never answers
+  // it: an OEM prompt that does not call back. The real DeviceLock answers
+  // such a call "cancelled" after 5 s on screen, which is what frees the
+  // control that started it.
+  group('a prompt the phone never answers', () {
+    const channel = MethodChannel('test/device_lock_stuck');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late Map<String, Object?> flags;
+    late List<Completer<Object?>> prompts;
+
+    setUp(() {
+      flags = {};
+      AdultMode.debugInstance = memoryMode(flags);
+      prompts = [];
+      messenger.setMockMethodCallHandler(channel, (call) {
+        final answer = Completer<Object?>();
+        prompts.add(answer);
+        return answer.future;
+      });
+      DeviceLock.debugInstance = DeviceLock(channel: channel, supported: true);
+    });
+    tearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      AdultMode.debugInstance = null;
+      DeviceLock.debugInstance = null;
+      Get.reset();
+    });
+
+    testWidgets('the Settings switch can be tapped again, and reaches the phone',
+        (tester) async {
+      await tester.pumpWidget(
+          const GetMaterialApp(home: Scaffold(body: AdultModeRow())));
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      expect(prompts, hasLength(1));
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      expect(prompts, hasLength(1), reason: 'still the same prompt');
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      expect(prompts, hasLength(2), reason: 'the switch is not stuck');
+      expect(flags[kAdultModeKey], isNot(true));
+
+      // The dropped prompt answering late unlocks nothing; the new one does.
+      prompts[0].complete('success');
+      await tester.pump();
+      expect(flags[kAdultModeKey], isNot(true));
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      prompts[1].complete('success');
+      await tester.pump();
+      await tester.pump();
+      expect(flags[kAdultModeKey], true);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      await tester.pumpAndSettle(const Duration(seconds: 7));
+    });
+
+    testWidgets('the locked panel\'s button comes out of "busy" and asks again',
+        (tester) async {
+      await tester.pumpWidget(const GetMaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: AdultLockedPanel()))));
+      final button = find.byKey(AdultLockedPanel.unlockKey);
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(prompts, hasLength(1));
+      await tester.tap(button, warnIfMissed: false);
+      await tester.pump();
+      expect(prompts, hasLength(1));
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      await tester.tap(button);
+      await tester.pump();
+      expect(prompts, hasLength(2));
+      expect(flags[kAdultModeKey], isNot(true));
+
+      prompts[1].complete('cancelled');
+      await tester.pump();
+      await tester.pump();
     });
   });
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
@@ -32,14 +34,19 @@ class AdultMode {
     required void Function(String key, Object? value) write,
   })  : _read = read,
         _write = write {
-    enabled.value = _read(kAdultModeKey) == true;
+    _enabled.value = _read(kAdultModeKey) == true;
   }
 
   final Object? Function(String key) _read;
   final void Function(String key, Object? value) _write;
 
-  /// Reactive copy of the stored flag, for switches in the UI.
-  final RxBool enabled = false.obs;
+  /// The flag in memory. Written only by [_store], so the one way to ON
+  /// stays [turnOnWith].
+  final RxBool _enabled = false.obs;
+
+  /// The flag for the rest of the app: read it (an `Obx` follows it) and
+  /// listen to it (`ever`), but it has no way to set it.
+  late final AdultModeFlag enabled = AdultModeFlag._(_enabled);
 
   static AdultMode? _instance;
 
@@ -65,13 +72,13 @@ class AdultMode {
 
   /// Whether 18+ mode is on. Read per request by [AdultModeInterceptor], so
   /// it is the in-memory value, not a storage read.
-  bool get isOn => enabled.value;
+  bool get isOn => _enabled.value;
 
   /// Whether the viewer has already answered the 18+ question.
   bool get asked => _read(kAdultModeAskedKey) == true;
 
   void _store(bool on) {
-    enabled.value = on;
+    _enabled.value = on;
     _write(kAdultModeKey, on);
   }
 
@@ -109,6 +116,43 @@ class AdultMode {
     _store(on);
     markAsked();
   }
+}
+
+/// [AdultMode]'s flag as everything outside this file gets it: the value,
+/// reactive, with no setter. Handed to `ever` and read in an `Obx` like the
+/// `RxBool` behind it.
+class AdultModeFlag implements RxInterface<bool> {
+  AdultModeFlag._(this._flag);
+
+  final RxBool _flag;
+
+  /// Whether 18+ mode is on. Read in an `Obx`, the widget follows it.
+  bool get value => _flag.value;
+
+  @override
+  bool get canUpdate => _flag.canUpdate;
+
+  @override
+  void addListener(GetStream<bool> rxGetx) => _flag.addListener(rxGetx);
+
+  /// The flag lives as long as the app does: closing it from outside would
+  /// stop every page following it, so this does nothing.
+  @override
+  void close() {}
+
+  @override
+  StreamSubscription<bool> listen(
+    void Function(bool event) onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) =>
+      _flag.listen(onData,
+          onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+
+  /// Tells the listeners the value again, unchanged. Tests only.
+  @visibleForTesting
+  void refresh() => _flag.refresh();
 }
 
 /// Whether [uri] goes to the same host as [backendBase] (the server config's

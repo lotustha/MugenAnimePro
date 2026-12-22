@@ -56,18 +56,21 @@ class DeviceLock {
   /// call stops being shared with later ones. See [authenticate].
   final Duration stuckAfter;
 
-  Future<DeviceLockResult>? _inFlight;
+  Completer<DeviceLockResult>? _inFlight;
   _StuckWatch? _watch;
 
   /// Shows the system's own confirm sheet and waits for it, however long the
-  /// owner takes: no timeout on the answer.
+  /// owner takes: no timeout while the sheet is up.
   ///
   /// A second call while one is showing gets the same answer rather than a
-  /// second sheet. That sharing ends once the app has been back on screen
+  /// second sheet. That ends once the app has been back on screen
   /// (`resumed`) for [stuckAfter] with no answer: the system sheet covers the
   /// app while it is up, so by then it is gone and the phone never answered.
-  /// The next call then reaches the phone again, which also closes the old
-  /// call as cancelled.
+  /// The call is then answered [DeviceLockResult.cancelled] for everyone
+  /// waiting on it, so a button that shows "busy" while it waits is usable
+  /// again, and the next call reaches the phone (which closes the old sheet
+  /// on its side). Whatever the phone says about the dropped call later is
+  /// ignored: nothing is unlocked by an answer nobody is waiting for.
   ///
   /// Call this directly, without [isDeviceSecure] first: the phone answers
   /// [DeviceLockResult.noLock] itself, and a failed pre-check would tell a
@@ -77,17 +80,20 @@ class DeviceLock {
     String? subtitle,
   }) {
     final shared = _inFlight;
-    if (shared != null) return shared;
-    final call = _authenticate(title, subtitle);
+    if (shared != null) return shared.future;
+    final call = Completer<DeviceLockResult>();
     _inFlight = call;
-    _watch = _StuckWatch(stuckAfter, () => _forget(call));
+    _watch = _StuckWatch(
+        stuckAfter, () => _answer(call, DeviceLockResult.cancelled));
     // _authenticate never throws, so this cannot leak an unhandled error.
-    unawaited(call.whenComplete(() => _forget(call)));
-    return call;
+    unawaited(_authenticate(title, subtitle).then((r) => _answer(call, r)));
+    return call.future;
   }
 
-  /// Stops sharing [call], if it is still the shared one.
-  void _forget(Future<DeviceLockResult> call) {
+  /// Gives [call] its answer, once, and stops sharing it if it is still the
+  /// shared one.
+  void _answer(Completer<DeviceLockResult> call, DeviceLockResult result) {
+    if (!call.isCompleted) call.complete(result);
     if (!identical(_inFlight, call)) return;
     _inFlight = null;
     _watch?.stop();
