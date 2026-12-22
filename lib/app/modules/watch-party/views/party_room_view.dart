@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart';
 import 'package:suraj_anime/app/modules/watch-anime/views/watch_anime_view.dart'
     show confirmLeaveParty;
@@ -20,11 +21,11 @@ class PartyRoomView extends GetView<WatchAnimeController> {
 
   @override
   Widget build(BuildContext context) {
-    controller.attachRoute(ModalRoute.of(context));
+    final WatchAnimeController controller = this.controller;
     // Same back-press ladder as WatchAnimeView: fullscreen first, then the
     // leave-party confirm, then a normal pop. Wrapped in its own Obx so
     // canPop updates the instant either flips.
-    return Obx(() {
+    final page = Obx(() {
       final hasParty = controller.party.value != null;
       return PopScope(
         canPop: !controller.isAppFullscreen.value && !hasParty,
@@ -128,5 +129,8 @@ class PartyRoomView extends GetView<WatchAnimeController> {
         ),
       );
     });
+    // The controller is handed this page's route from a child, so the page
+    // itself is not rebuilt each time a sheet opens over it.
+    return OwnRoute(onRoute: controller.attachRoute, child: page);
   }
 }

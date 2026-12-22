@@ -53,3 +53,35 @@ Route<dynamic>? topRouteOf(NavigatorState? navigator) {
   });
   return top;
 }
+
+/// Hands [onRoute] the route this widget sits in, and again whenever that
+/// route's standing changes (something is pushed over it, or closed), with
+/// [child] left exactly as it is.
+///
+/// A page that asks `ModalRoute.of(context)` in its own build becomes a
+/// dependent of the route and is rebuilt from the root every time a sheet or
+/// a dialog opens over it and closes again. Here only this widget is the
+/// dependent: its rebuild returns the same [child] instance, which the
+/// framework leaves untouched.
+class OwnRoute extends StatefulWidget {
+  const OwnRoute({super.key, required this.onRoute, required this.child});
+
+  /// Called while the page is being built, so it must not build or open
+  /// anything itself.
+  final void Function(ModalRoute<dynamic>? route) onRoute;
+  final Widget child;
+
+  @override
+  State<OwnRoute> createState() => _OwnRouteState();
+}
+
+class _OwnRouteState extends State<OwnRoute> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    widget.onRoute(ModalRoute.of(context));
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

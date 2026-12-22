@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
+import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/data/offline/offline_episode_rows.dart';
 import 'package:suraj_anime/app/model/download_item.dart';
 import 'package:suraj_anime/theme/app_color.dart';
@@ -26,8 +27,8 @@ class OfflinePlayerView extends GetView<OfflinePlayerController> {
 
   @override
   Widget build(BuildContext context) {
-    controller.attachRoute(ModalRoute.of(context));
-    return Scaffold(
+    final OfflinePlayerController controller = this.controller;
+    final page = Scaffold(
       // Pure black behind the video.
       backgroundColor: Colors.black,
       body: Obx(() {
@@ -86,6 +87,9 @@ class OfflinePlayerView extends GetView<OfflinePlayerController> {
         );
       }),
     );
+    // The controller is handed this page's route from a child, so the page
+    // itself is not rebuilt each time something opens over the player.
+    return OwnRoute(onRoute: controller.attachRoute, child: page);
   }
 }
 

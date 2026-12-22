@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:animate_do/animate_do.dart';
 import 'package:flutter/material.dart';
+import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/utils/server_choice.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -51,7 +52,6 @@ class WatchAnimeView extends GetView<WatchAnimeController> {
     // where nothing catches it. Reading it once, at build time, means the
     // layout pass uses the instance the page was built with.
     final WatchAnimeController controller = this.controller;
-    controller.attachRoute(ModalRoute.of(context));
 
     // No AppBar. It cost a fixed strip of height on a screen whose whole point
     // is a 16:9 player, and its only real content was a back button and a title
@@ -60,7 +60,7 @@ class WatchAnimeView extends GetView<WatchAnimeController> {
     // Wrapped in its own Obx (rather than reading isAppFullscreen/party
     // directly) so canPop -- and the leave-party confirm -- update the
     // instant either flips, without needing a StatefulWidget here.
-    return Obx(() {
+    final page = Obx(() {
       final hasParty = controller.party.value != null;
       return PopScope(
         // The first back press belongs to fullscreen, then to a live party's
@@ -133,6 +133,10 @@ class WatchAnimeView extends GetView<WatchAnimeController> {
         )),
       );
     });
+    // The controller is handed this page's route from a child, so the page
+    // itself is not rebuilt each time a sheet or a dialog opens over the
+    // player.
+    return OwnRoute(onRoute: controller.attachRoute, child: page);
   }
 }
 
