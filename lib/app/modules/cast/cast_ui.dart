@@ -19,6 +19,7 @@ import 'package:suraj_anime/app/modules/watch-anime/playback/native_playback_con
     show kPlaybackSpeeds;
 import 'package:suraj_anime/app/modules/watch-anime/playback/player_servers.dart';
 import 'package:suraj_anime/app/utils/server_choice.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 
 WatchAnimeController? _watchOf(CastService cast) {
@@ -1725,17 +1726,35 @@ class _MiniCastBarState extends State<MiniCastBar> {
   }
 }
 
+/// Test seam: where [openCastEpisode] goes once it may.
+@visibleForTesting
+void Function(List<dynamic> arguments)? openCastEpisodeNavigateOverride;
+
 /// Opens the watch page of the anime last watched (the one on the TV), on
 /// [path] if given, else where it was left. There it takes the cast over, or
 /// puts the episode back on the TV.
-void openCastEpisode({String path = ''}) {
+///
+/// The title is the stored one, so the 18+ lock is asked here first (see
+/// [adultGuard]): a locked title is refused with the way to unlock.
+/// [beforeOpen] runs only once the page is going to open (the resume bar
+/// arms the reconnect there, so a refusal arms nothing).
+Future<void> openCastEpisode({String path = '', VoidCallback? beforeOpen}) async {
   if (!Get.isRegistered<GlobalSettingsProvider>()) return;
   final g = Get.find<GlobalSettingsProvider>();
   final short = g.globalShortAnimeDetail.value;
-  final main = g.globalMainAnime.value;
-  if (short == null || main == null) return;
-  Get.toNamed(Routes.WATCH_ANIME,
-      arguments: [short, main, if (path.isNotEmpty) path]);
+  final stored = g.globalMainAnime.value;
+  if (short == null || stored == null) return;
+  final main = await adultGuard(
+    path: short.detailUrl,
+    anime: stored,
+    onUnlocked: () => openCastEpisode(path: path, beforeOpen: beforeOpen),
+  );
+  if (main == null) return;
+  beforeOpen?.call();
+  final args = <dynamic>[short, main, if (path.isNotEmpty) path];
+  final navigate = openCastEpisodeNavigateOverride;
+  if (navigate != null) return navigate(args);
+  Get.toNamed(Routes.WATCH_ANIME, arguments: args);
 }
 
 class _BarShell extends StatelessWidget {
@@ -1982,8 +2001,7 @@ class _ResumeBar extends StatelessWidget {
   }
 
   void _resume(LastCast last) {
-    cast.wantResume();
-    openCastEpisode(path: _pathOf(last));
+    openCastEpisode(path: _pathOf(last), beforeOpen: cast.wantResume);
   }
 
   static String _pathOf(LastCast c) => c.episodeKey.toSiteRelativePath();

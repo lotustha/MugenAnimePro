@@ -3,16 +3,22 @@ import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/global_settings_provider.dart';
 import 'package:suraj_anime/app/data/sources/mixed_feed.dart';
 import 'package:suraj_anime/app/data/storage_service_provider.dart';
+import 'package:suraj_anime/app/model/full_anime_detail.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/home_row.dart';
 import 'package:suraj_anime/app/modules/watch_anime_history/bindings/watch_anime_history_binding.dart';
 import 'package:suraj_anime/app/modules/watch_anime_history/views/watch_anime_history_view.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 import 'package:suraj_anime/widget/ui/poster_card.dart';
 import 'package:suraj_anime/widget/ui/section_header.dart';
 import 'package:suraj_anime/widget/ui/ui_tokens.dart';
 
 const int _kMaxHistory = 15;
+
+/// Test seam: where the in-progress card goes (the router otherwise).
+@visibleForTesting
+void Function(SmallAnimeDetail? short, Anime? main)? continueRowResumeOverride;
 
 /// "Continue watching": the in-progress title first (progress bar, `E<n>`, a
 /// clear button, tap resumes), then the watch history deduped by title. History
@@ -107,6 +113,21 @@ class _InProgressCard extends StatelessWidget {
   final double width;
   final double height;
 
+  /// Straight to the player with the title as it was stored, so the 18+
+  /// lock is asked here first (see [adultGuard]).
+  Future<void> _resume() async {
+    final short = settings.globalShortAnimeDetail.value;
+    var main = settings.globalMainAnime.value;
+    if (short != null && main != null) {
+      main = await adultGuard(
+          path: short.detailUrl, anime: main, onUnlocked: _resume);
+      if (main == null) return;
+    }
+    final override = continueRowResumeOverride;
+    if (override != null) return override(short, main);
+    Get.toNamed('/watch-anime', arguments: [short, main]);
+  }
+
   // Its own Obx: ListView.builder builds items lazily, outside the row's Obx,
   // so the progress and episode would otherwise freeze at first paint.
   @override
@@ -126,10 +147,7 @@ class _InProgressCard extends StatelessWidget {
       width: width,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => Get.toNamed('/watch-anime', arguments: [
-          settings.globalShortAnimeDetail.value,
-          settings.globalMainAnime.value,
-        ]),
+        onTap: _resume,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

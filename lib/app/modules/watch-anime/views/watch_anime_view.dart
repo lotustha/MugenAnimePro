@@ -51,6 +51,7 @@ class WatchAnimeView extends GetView<WatchAnimeController> {
     // where nothing catches it. Reading it once, at build time, means the
     // layout pass uses the instance the page was built with.
     final WatchAnimeController controller = this.controller;
+    controller.attachRoute(ModalRoute.of(context));
 
     // No AppBar. It cost a fixed strip of height on a screen whose whole point
     // is a 16:9 player, and its only real content was a back button and a title

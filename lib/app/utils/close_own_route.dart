@@ -25,3 +25,31 @@ bool closeOwnRoute<T>(BuildContext context, [T? result]) {
   }
   return true;
 }
+
+/// [closeOwnRoute] for code that holds its route and no context (a
+/// controller, a helper that pushed the route itself): on top it is popped,
+/// covered it is taken out from under what covers it, already gone it is
+/// left alone. Returns whether there was something to close.
+bool closeRoute(Route<dynamic>? route) {
+  if (route == null || !route.isActive) return false;
+  final nav = route.navigator;
+  if (nav == null) return false;
+  if (route.isCurrent) {
+    nav.pop();
+  } else {
+    nav.removeRoute(route);
+  }
+  return true;
+}
+
+/// The route on top of [navigator] right now; nothing is popped. A page's
+/// controller calls this while the page is first built, when the top route
+/// is the page's own, to keep hold of it for [closeRoute].
+Route<dynamic>? topRouteOf(NavigatorState? navigator) {
+  Route<dynamic>? top;
+  navigator?.popUntil((route) {
+    top = route;
+    return true;
+  });
+  return top;
+}

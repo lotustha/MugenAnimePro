@@ -10,9 +10,11 @@ import 'package:suraj_anime/app/data/watch_party_room_state.dart';
 import 'package:suraj_anime/app/data/watch_party_service.dart';
 import 'package:suraj_anime/app/model/watch_party.dart';
 import 'package:suraj_anime/app/modules/watch-party/controllers/party_follow_target.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 import 'package:suraj_anime/app/utils/party_follow_policy.dart';
 import 'package:suraj_anime/app/utils/watch_party_rules.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/app/views/views/comment_ban_sheet.dart';
 
@@ -77,6 +79,18 @@ Future<void> applyFollowAction(
       break;
   }
 }
+
+/// Said to a member whose host moved the room to a title that is closed on
+/// this phone. They stay in the room, in Free watch.
+const String kPartyFollowLockedMessage =
+    'The host moved to an 18+ title. Turn on 18+ mode to follow.';
+
+/// What a member is told when the host's episode did not open here: that
+/// the title is 18+ and how to follow, when that is why ([error] is an
+/// [AdultTitleLocked]); otherwise that it could not be opened.
+String partyFollowFailureMessage(Object error) => error is AdultTitleLocked
+    ? kPartyFollowLockedMessage
+    : "Couldn't open the host's episode";
 
 /// Drives one watch party room: polls for chat/membership/lifecycle
 /// updates, sends chat optimistically, and exposes host moderation actions.
@@ -166,6 +180,12 @@ class WatchPartyController extends GetxController {
   /// kick/ban/end actions in the view.
   bool get isHost =>
       partyHostedBy(party, FirebaseAuth.instance.currentUser?.uid);
+
+  /// Whether closing this controller leaves the party server-side. True
+  /// except for a host whose watch page was closed by the app and not by
+  /// them (the title is locked on this phone): a host's leave ends the room
+  /// for everybody in it.
+  bool leaveOnClose = true;
 
   @override
   void onInit() {
@@ -409,9 +429,23 @@ class WatchPartyController extends GetxController {
       Get.log('[watch-party] follow action ${action.kind} failed: $e');
       if (isClosed || !followFailureEndsFollowing(action.kind)) return;
       setFollowing(false);
+      if (e is AdultTitleLocked) {
+        // The room and the chat are kept, on the episode this member was
+        // on; unlocking from the notice goes back to following.
+        AppNotice.show(
+          title: 'Watch party',
+          message: partyFollowFailureMessage(e),
+          icon: Icons.lock_outline_rounded,
+          actionLabel: kAdultLockedNoticeAction,
+          onAction: () => unawaited(unlockAdultThen(() {
+            if (!isClosed) setFollowing(true);
+          })),
+        );
+        return;
+      }
       AppNotice.show(
         title: 'Watch party',
-        message: "Couldn't open the host's episode",
+        message: partyFollowFailureMessage(e),
         icon: Icons.tv_off_rounded,
       );
     } finally {
@@ -630,7 +664,7 @@ class WatchPartyController extends GetxController {
 
   @override
   void onClose() {
-    unawaited(leave());
+    if (leaveOnClose) unawaited(leave());
     unawaited(_notifications.unsubscribeFromTopic(_topic));
     _notifications.onPartyNudge = null;
     _pollTimer?.cancel();

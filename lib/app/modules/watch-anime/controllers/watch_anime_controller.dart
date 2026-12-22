@@ -38,6 +38,7 @@ import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/model/video_source.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:suraj_anime/app/data/comment_service.dart';
@@ -46,6 +47,8 @@ import 'package:suraj_anime/app/model/watch_party.dart';
 import 'package:suraj_anime/app/modules/watch-party/bindings/watch_party_binding.dart';
 import 'package:suraj_anime/app/modules/watch-party/controllers/party_follow_target.dart';
 import 'package:suraj_anime/app/modules/watch-party/controllers/watch_party_controller.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
+import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:suraj_anime/app/utils/embed_rules.dart';
 import 'package:suraj_anime/app/utils/episode_start.dart';
@@ -704,6 +707,47 @@ class WatchAnimeController extends GetxController
   /// LateInitializationError -- two separate Crashlytics issues, one cause.
   bool _openedWithoutArguments = false;
 
+  // ── 18+ lock ───────────────────────────────────────────────────────────────
+
+  /// This page's own route, so the page can close itself and nothing else.
+  /// The view hands it over when it builds ([attachRoute]); until then it
+  /// is the top route as the page was first built, if that is this page.
+  Route<dynamic>? _ownRoute;
+
+  /// Called by the page's view from its build with the route it sits in.
+  void attachRoute(Route<dynamic>? route) {
+    if (route != null) _ownRoute = route;
+  }
+
+  /// Whether the title on this page is closed to this viewer: an 18+ title
+  /// (by its details or by its path) while 18+ mode is off.
+  bool get _adultLocked => adultTitleLocked(
+        isAdult: mainAnime.isAdult,
+        path: shortAnimeDetail.detailUrl,
+      );
+
+  /// Turns a locked title away at the door: the page closes, and the viewer
+  /// is told why with the way to unlock. Every opener refuses a locked title
+  /// before it gets here; this is for the one that did not.
+  ///
+  /// In a party a member is taken out of the room. A host is not: a host's
+  /// leave ends the room for everybody in it, so the room is left running
+  /// and only this page goes.
+  void _turnAwayLockedTitle() {
+    final p = party.value;
+    if (p != null) {
+      if (turnedAwayLeavesParty(isHost: p.isHost)) {
+        unawaited(p.leave());
+      } else {
+        p.leaveOnClose = false;
+      }
+    }
+    // Only this page's own route is ever closed: with none to close (never
+    // the case behind a real view) the page stays, empty, under the notice.
+    closeRoute(_ownRoute);
+    showAdultLockedNotice();
+  }
+
   // ── Watch party ────────────────────────────────────────────────────────────
   //
   // Set only when this page was opened from a watch-party entry point --
@@ -754,6 +798,10 @@ class WatchAnimeController extends GetxController
     WidgetsBinding.instance.addObserver(this);
     // Screenshot/recording block for the player, held until onClose.
     SecureScreen.acquire();
+    final top = topRouteOf(Get.key.currentState);
+    final name = top?.settings.name;
+    _ownRoute =
+        name == Routes.WATCH_ANIME || name == Routes.PARTY_ROOM ? top : null;
     final args = Get.arguments;
     if (args is List &&
         args.length >= 2 &&
@@ -1219,6 +1267,13 @@ class WatchAnimeController extends GetxController
     if (anime == null) {
       throw StateError('could not resolve $detailUrl for the host episode');
     }
+    // Before this page is re-pointed at it: a title closed to this viewer
+    // must not become the page's title, its seasons or the
+    // continue-watching tile. The room controller tells the member why and
+    // drops them to Free watch on the title they were on.
+    if (adultTitleLocked(isAdult: anime.isAdult, path: detailUrl)) {
+      throw AdultTitleLocked(detailUrl);
+    }
     anime.seasonList = seasons.map((s) => s as Season?).toList();
     mainAnime = anime;
     shortAnimeDetail = SmallAnimeDetail(
@@ -1258,6 +1313,13 @@ class WatchAnimeController extends GetxController
         message: 'Pick the anime again to carry on watching.',
         icon: Icons.refresh_rounded,
       );
+      return;
+    }
+    // Before anything of this title is published: it must not become the
+    // continue-watching tile, and its seasons must not load, if it is closed
+    // to this viewer.
+    if (_adultLocked) {
+      _turnAwayLockedTitle();
       return;
     }
     // Populate the home-screen "Continue Watching" tile. Done in onReady (not
@@ -2153,6 +2215,13 @@ class WatchAnimeController extends GetxController
   /// see [retryEpisode].
   Future<void> _startEpisode(Episode episode,
       {bool automatic = false, bool retry = false}) async {
+    // Every start comes through here, "Try again" included: an 18+ title
+    // with 18+ mode off starts nothing, and no server is asked for.
+    if (_adultLocked) {
+      showAdultLockedNotice(
+          onUnlocked: () => getEpisodeInfo(episode: episode));
+      return;
+    }
     // Per episode, not per order number: this decides whether the unlock gate
     // is skipped, so matching by number handed out every season's episode 5 the
     // moment one of them was unlocked.
@@ -3037,6 +3106,8 @@ class WatchAnimeController extends GetxController
       audioSegmentCount: 0,
       status: DownloadStatus.queued,
       createdAt: DateTime.now(),
+      isAdult: adultTitleKnown(
+          isAdult: mainAnime.isAdult, path: shortAnimeDetail.detailUrl),
     );
     await downloads.enqueue(item: item, manifest: manifest);
     AppNotice.show(

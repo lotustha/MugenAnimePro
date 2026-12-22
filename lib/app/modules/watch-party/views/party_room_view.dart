@@ -20,6 +20,7 @@ class PartyRoomView extends GetView<WatchAnimeController> {
 
   @override
   Widget build(BuildContext context) {
+    controller.attachRoute(ModalRoute.of(context));
     // Same back-press ladder as WatchAnimeView: fullscreen first, then the
     // leave-party confirm, then a normal pop. Wrapped in its own Obx so
     // canPop updates the instant either flips.

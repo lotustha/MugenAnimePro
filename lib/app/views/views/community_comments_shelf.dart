@@ -12,14 +12,20 @@ import 'app_notice.dart';
 import '../../model/small_anime_detail.dart';
 import '../../modules/AnimeDetail/bindings/anime_detail_binding.dart';
 import '../../modules/AnimeDetail/views/anime_detail_view.dart';
+import '../../utils/adult_lock.dart';
 import '../../utils/responsive.dart';
 import '../../../theme/app_color.dart';
+import 'adult_lock_guard.dart';
 import 'package:suraj_anime/widget/ui/section_header.dart';
 import 'package:suraj_anime/widget/ui/ui_tokens.dart';
 
 // The accent is kept for the one thing here that is progress: the spinner
 // while an episode opens.
 const _accent = AppColors.brand;
+
+/// Test seam: where a card's episode opens.
+@visibleForTesting
+void Function(List<dynamic> arguments)? commentsShelfWatchOverride;
 
 /// What people are saying across the whole catalogue, on the home screen.
 ///
@@ -85,6 +91,13 @@ class _CommunityCommentsShelfState extends State<CommunityCommentsShelf> {
       _openDetail(item);
       return;
     }
+    // An episode comment goes straight to the player, so the 18+ lock is
+    // asked here: a title already known to be 18+ is refused before its
+    // details are fetched.
+    if (adultTitleLocked(path: item.detailUrl)) {
+      showAdultLockedNotice(onUnlocked: () => _open(item));
+      return;
+    }
 
     Get.dialog(
       const Center(child: CircularProgressIndicator(color: _accent)),
@@ -115,14 +128,19 @@ class _CommunityCommentsShelfState extends State<CommunityCommentsShelf> {
     }
 
     anime.seasonList = seasons.map((s) => s as Season?).toList();
-    Get.toNamed(
-      Routes.WATCH_ANIME,
-      arguments: [
-        _asAnimeDetail(item),
-        anime,
-        item.comments.first.targetId,
-      ],
-    );
+    // The details that just came in may be the first to say it is 18+.
+    if (adultTitleLocked(isAdult: anime.isAdult, path: item.detailUrl)) {
+      showAdultLockedNotice(onUnlocked: () => _open(item));
+      return;
+    }
+    final arguments = <dynamic>[
+      _asAnimeDetail(item),
+      anime,
+      item.comments.first.targetId,
+    ];
+    final navigate = commentsShelfWatchOverride;
+    if (navigate != null) return navigate(arguments);
+    Get.toNamed(Routes.WATCH_ANIME, arguments: arguments);
   }
 
   /// Where the shelf starts: the page gutter on a tablet, in line with the

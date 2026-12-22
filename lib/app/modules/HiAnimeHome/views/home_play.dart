@@ -7,6 +7,8 @@ import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/home_billboard.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 
 /// Test seams. The real paths reach the network and the router.
@@ -43,6 +45,13 @@ Future<void> openWatchDirect(SmallAnimeDetail item) async {
   final override = openWatchDirectOverride;
   if (override != null) return override(item);
 
+  // Already known to be 18+ with 18+ mode off: refused before anything is
+  // fetched. Unlocking from the notice carries the tap out.
+  if (adultTitleLocked(path: item.detailUrl)) {
+    showAdultLockedNotice(onUnlocked: () => openWatchDirect(item));
+    return;
+  }
+
   final token = _activeOpen = Object();
   Get.dialog(
     const Center(child: CircularProgressIndicator(color: AppColors.text)),
@@ -75,6 +84,12 @@ Future<void> openWatchDirect(SmallAnimeDetail item) async {
   Get.back<void>();
 
   if (anime == null) return openAnimeDetail(item);
+  // The details that just came in may be the first to say this title is
+  // 18+: asked again before the player opens.
+  if (adultTitleLocked(isAdult: anime.isAdult, path: item.detailUrl)) {
+    showAdultLockedNotice(onUnlocked: () => openWatchDirect(item));
+    return;
+  }
   final args = [item, anime];
   final navigate = watchDirectNavigateOverride;
   if (navigate != null) return navigate(args);

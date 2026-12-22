@@ -116,6 +116,22 @@ List<WatchParty> sortPartiesByViewers(Iterable<WatchParty> parties) {
   return out;
 }
 
+/// Whether a viewer who is turned away from a room (its title is closed on
+/// their phone) is also taken out of it on the server. A member is. A host
+/// never: a host's leave ends the room for everybody in it.
+bool turnedAwayLeavesParty({required bool isHost}) => !isHost;
+
+/// The rooms this viewer is shown: [parties] without those on a title that
+/// is closed to them ([locked], by the room's `detailUrl`). The same order.
+List<WatchParty> partiesOpenTo(
+  Iterable<WatchParty> parties, {
+  required bool Function(String detailUrl) locked,
+}) =>
+    [
+      for (final party in parties)
+        if (!locked(party.detailUrl)) party,
+    ];
+
 /// The strip shows only rooms anyone can walk into; private rooms are
 /// listed on the View-all page (badged) and need their invite code.
 List<WatchParty> publicParties(Iterable<WatchParty> parties) =>

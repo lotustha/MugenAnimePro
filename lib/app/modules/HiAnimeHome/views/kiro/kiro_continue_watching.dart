@@ -12,6 +12,7 @@ import 'package:suraj_anime/app/modules/watch_anime_history/bindings/watch_anime
 import 'package:suraj_anime/app/modules/watch_anime_history/views/watch_anime_history_view.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/responsive.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/ui/ui_tokens.dart';
@@ -180,9 +181,17 @@ class _InProgressCard extends StatelessWidget {
   final GlobalSettingsProvider settings;
   final LocalStorageService storage;
 
-  void _resume() {
+  /// Straight to the player with the title as it was stored, so the 18+
+  /// lock is asked here: a locked title is refused, and a copy stored
+  /// before the app knew which titles are 18+ is checked first.
+  Future<void> _resume() async {
     final short = settings.globalShortAnimeDetail.value;
-    final main = settings.globalMainAnime.value;
+    var main = settings.globalMainAnime.value;
+    if (short != null && main != null) {
+      main = await adultGuard(
+          path: short.detailUrl, anime: main, onUnlocked: _resume);
+      if (main == null) return;
+    }
     final override = resumeInProgressOverride;
     if (override != null) return override(short, main);
     Get.toNamed(Routes.WATCH_ANIME, arguments: [short, main]);
