@@ -18,6 +18,7 @@ import 'package:suraj_anime/app/modules/AnimeDetail/views/anime_detail_view.dart
 import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_episodes.dart';
 import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_header.dart';
 import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_overview.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_reviews.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_trending.dart';
 import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart'
     show WatchOpenIntent, watchOpenIntentOf;
@@ -235,6 +236,19 @@ class _Controller extends AnimeDetailController {
   bool fail;
   int detailCalls = 0;
   final paths = <String>[];
+
+  /// The other titles whose details were asked for, and what they answer:
+  /// 18+ or not, or nothing at all.
+  final othersAsked = <String>[];
+  bool otherIsAdult = false;
+  bool otherFails = false;
+
+  @override
+  Future<Anime> fetchDetailsOf(SmallAnimeDetail title) async {
+    othersAsked.add(title.detailUrl);
+    if (otherFails) throw StateError('offline');
+    return _details(isAdult: otherIsAdult);
+  }
 
   @override
   Future<List<dynamic>> fetchDetails() async {
@@ -763,6 +777,270 @@ void main() {
       testWidgets('an ordinary open of the page opens no thread', (t) async {
         await _pump(t);
         expect(_threads, isEmpty);
+      });
+
+      testWidgets(
+          'released while another page covers this one, the thread opens '
+          'when the page is back on top', (t) async {
+        _detailsGate = Completer<void>();
+        await _pump(t, openComments: intent);
+        unawaited(Get.to<void>(() => const Scaffold(body: Text('cover'))));
+        await t.pumpAndSettle();
+        _detailsGate!.complete();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expect(_threads, isEmpty, reason: 'not over a page it is not on');
+
+        Get.key.currentState!.pop();
+        await t.pumpAndSettle();
+        expect(_threads, [intent]);
+        await t.pump(const Duration(milliseconds: 300));
+        expect(_threads, hasLength(1));
+      });
+
+      // The binding keeps one controller while a detail page is open: a
+      // page pushed by a notification over the watch page (home, detail,
+      // player) is built on the controller that is already there, whose
+      // onInit never sees the new page's arguments.
+      group('on a controller that another detail page already uses', () {
+        final other = SmallAnimeDetail(
+            title: 'Bleach',
+            imageUrl: '',
+            detailUrl: '/series/bleach',
+            subCount: 0,
+            source: 'hindi');
+
+        Future<void> push(WidgetTester t, SmallAnimeDetail title) async {
+          unawaited(Get.to<void>(() => const AnimeDetailView(),
+              arguments: AnimeDetailArguments(title, openComments: intent)));
+          await t.pump();
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 600));
+        }
+
+        testWidgets('a reply on the same title: its thread opens, once',
+            (t) async {
+          final c = await _pump(t);
+          expect(_threads, isEmpty);
+          await push(t, _item);
+
+          expect(_threads, hasLength(1));
+          expect(_threads.single.targetType, intent.targetType);
+          expect(_threads.single.targetId, intent.targetId);
+          expect(_threads.single.titlePath, '/series/naruto');
+          expect(c.othersAsked, isEmpty, reason: 'already known not 18+');
+          expect(c.detailCalls, 1);
+          expect(lock.prompts, 0);
+        });
+
+        testWidgets('the same title, locked: no thread and no prompt',
+            (t) async {
+          await _pump(t, details: _details(isAdult: true));
+          await push(t, _item);
+          expect(_threads, isEmpty);
+          expect(lock.prompts, 0);
+        });
+
+        testWidgets(
+            'a reply on another title: that title is asked about first, '
+            'and its thread opens under its own path', (t) async {
+          final c = await _pump(t);
+          await push(t, other);
+
+          expect(c.othersAsked, ['/series/bleach']);
+          expect(_threads, hasLength(1));
+          expect(_threads.single.targetId, intent.targetId);
+          expect(_threads.single.titlePath, '/series/bleach');
+          expect(lock.prompts, 0);
+        });
+
+        testWidgets('another title that is 18+: no thread, no prompt',
+            (t) async {
+          final c = await _pump(t);
+          c.otherIsAdult = true;
+          await push(t, other);
+          expect(c.othersAsked, ['/series/bleach']);
+          expect(_threads, isEmpty);
+          expect(lock.prompts, 0);
+        });
+
+        testWidgets('another title already known to be 18+ is not even asked',
+            (t) async {
+          final c = await _pump(t);
+          AdultTitles.instance.mark('/series/bleach', adult: true);
+          await push(t, other);
+          expect(c.othersAsked, isEmpty);
+          expect(_threads, isEmpty);
+        });
+
+        testWidgets('another title whose details do not come: no thread',
+            (t) async {
+          final c = await _pump(t);
+          c.otherFails = true;
+          await push(t, other);
+          expect(c.othersAsked, hasLength(1));
+          expect(_threads, isEmpty);
+        });
+
+        testWidgets('with 18+ mode on another title opens at once, unasked',
+            (t) async {
+          mode.setEnabled(true);
+          final c = await _pump(t);
+          c.otherIsAdult = true;
+          await push(t, other);
+          expect(c.othersAsked, isEmpty);
+          expect(_threads.single.titlePath, '/series/bleach');
+        });
+      });
+    });
+
+    group('comments asked for before the details have answered', () {
+      final openComments = find.byKey(const ValueKey('detail-open-comments'));
+
+      Future<void> detailsAnswer(WidgetTester t) async {
+        _detailsGate!.complete();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+      }
+
+      testWidgets(
+          'Reviews shows its list as loading, asks for nothing, and fills '
+          'in once the details say the title is open', (t) async {
+        _detailsGate = Completer<void>();
+        await _pump(t);
+        await _tab(t, DetailTab.reviews);
+        expect(find.byType(KiroCommentSkeleton), findsNWidgets(3),
+            reason: 'not an empty "no comments yet"');
+        expect(find.byType(KiroCommentCard), findsNothing);
+        expect(_comments.asked, 0);
+
+        await detailsAnswer(t);
+        expect(find.byType(KiroCommentSkeleton), findsNothing);
+        expect(find.byType(KiroCommentCard), findsNWidgets(2));
+        _expectClean(t);
+      });
+
+      testWidgets(
+          'the title turning out 18+ takes the placeholders down with '
+          'nothing asked', (t) async {
+        _detailsGate = Completer<void>();
+        final c = await _pump(t, details: _details(isAdult: true));
+        await _tab(t, DetailTab.reviews);
+        expect(find.byType(KiroCommentSkeleton), findsNWidgets(3));
+        await detailsAnswer(t);
+        expectClosed();
+        expect(c.commentListLoading.value, isFalse);
+        expect(_comments.asked, 0);
+      });
+
+      testWidgets('the details failing takes them down too', (t) async {
+        _detailsGate = Completer<void>();
+        final c = await _pump(t, fail: true);
+        await _tab(t, DetailTab.reviews);
+        expect(find.byType(KiroCommentSkeleton), findsNWidgets(3));
+        await detailsAnswer(t);
+        expect(c.commentListLoading.value, isFalse);
+        expect(find.byType(KiroCommentSkeleton), findsNothing);
+        expect(_comments.asked, 0);
+        await t.pump(const Duration(seconds: 5));
+      });
+
+      testWidgets(
+          'a tap on the comments button opens nothing on a guess; the '
+          'thread opens by itself when the details say the title is open',
+          (t) async {
+        _detailsGate = Completer<void>();
+        await _pump(t);
+        await _tab(t, DetailTab.reviews);
+        await t.tap(openComments);
+        await t.pump();
+        expect(_commentsOpened, 0);
+        expect(_threads, isEmpty);
+        expect(_comments.asked, 0);
+
+        await detailsAnswer(t);
+        expect(_threads, hasLength(1));
+        expect(_threads.single.targetType, 'anime');
+        expect(_threads.single.titlePath, '/series/naruto');
+        expect(_commentsOpened, 0, reason: 'opened once, by the page');
+        expect(lock.prompts, 0);
+      });
+
+      testWidgets('the comment row on Overview is held back the same way',
+          (t) async {
+        _detailsGate = Completer<void>();
+        await _pump(t);
+        final card = t.widget<KiroRateCard>(find.byType(KiroRateCard));
+        card.onOpenComments();
+        await t.pump();
+        expect(_commentsOpened, 0);
+        expect(_threads, isEmpty);
+        expect(_comments.asked, 0);
+        await detailsAnswer(t);
+        expect(_threads, hasLength(1));
+      });
+
+      testWidgets('and never opens when the title turns out 18+', (t) async {
+        _detailsGate = Completer<void>();
+        await _pump(t, details: _details(isAdult: true));
+        await _tab(t, DetailTab.reviews);
+        await t.tap(openComments);
+        await t.pump();
+        await detailsAnswer(t);
+        expectClosed();
+        expect(_threads, isEmpty);
+        expect(_commentsOpened, 0);
+        expect(_comments.asked, 0);
+        expect(lock.prompts, 0);
+      });
+
+      testWidgets(
+          'details that failed: the tap opens no thread and says how to '
+          'get one', (t) async {
+        final c = await _pump(t, fail: true);
+        await t.pump(const Duration(seconds: 7));
+        await _tab(t, DetailTab.reviews);
+        await t.tap(openComments);
+        await t.pump();
+        expect(_commentsOpened, 0);
+        expect(_threads, isEmpty);
+        expect(_comments.asked, 0);
+        expect(find.text('Try again to open its comments.'), findsOneWidget);
+
+        // Retry from the notice loads the title; the thread is not opened
+        // behind the viewer's back afterwards.
+        c.fail = false;
+        await t.tap(find.text('Retry').last);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expect(c.detailCalls, 2);
+        expect(_threads, isEmpty);
+        await t.tap(openComments);
+        await t.pump();
+        expect(_commentsOpened, 1);
+        await t.pumpAndSettle(const Duration(seconds: 7));
+      });
+
+      testWidgets('once the details have answered a tap opens as before',
+          (t) async {
+        await _pump(t);
+        await _tab(t, DetailTab.reviews);
+        await t.tap(openComments);
+        await t.pump();
+        expect(_commentsOpened, 1);
+        expect(_threads, isEmpty);
+      });
+
+      testWidgets('with 18+ mode on nothing is held back', (t) async {
+        mode.setEnabled(true);
+        _detailsGate = Completer<void>();
+        await _pump(t);
+        await _tab(t, DetailTab.reviews);
+        expect(_comments.asked, greaterThan(0));
+        await t.tap(openComments);
+        await t.pump();
+        expect(_commentsOpened, 1);
+        await detailsAnswer(t);
       });
     });
 

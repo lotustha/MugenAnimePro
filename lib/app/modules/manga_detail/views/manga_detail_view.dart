@@ -127,13 +127,28 @@ class _MangaDetailViewState extends State<MangaDetailView> {
     super.dispose();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // This page's standing in the stack changed (see below): a thread
+    // released while something covered the page opens now.
+    if (_threadWorker == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showRequestedThread());
+  }
+
   /// Opens the thread the controller released, once, over this page and
-  /// only while it is the page on screen.
+  /// only while it is the page on screen. Released while the page is
+  /// covered, it stays asked for: reading the route here makes this page
+  /// hear when it is back on top ([didChangeDependencies]).
   void _showRequestedThread() {
     if (!mounted || !c.commentsToOpen.value) return;
-    c.commentsToOpen.value = false;
     final m = c.detail.value;
-    if (m == null || ModalRoute.of(context)?.isCurrent == false) return;
+    if (m == null) {
+      c.commentsToOpen.value = false;
+      return;
+    }
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    c.commentsToOpen.value = false;
     // The sheet talks to the comment service the moment it builds; a push
     // can land before that is registered.
     if (!Get.isRegistered<CommentService>()) return;

@@ -84,6 +84,8 @@ class DetailCommentsIntent {
     required this.targetType,
     required this.targetId,
     required this.title,
+    this.titlePath,
+    this.page,
   });
 
   /// `anime` for the title's own thread, `episode` for one episode's.
@@ -92,6 +94,24 @@ class DetailCommentsIntent {
 
   /// What the sheet is headed with.
   final String title;
+
+  /// The detail path of the title the thread belongs to. Null means the
+  /// title the page shows.
+  final String? titlePath;
+
+  /// The page that asked, so no other page on the same controller opens the
+  /// thread in its place. Null means whichever page is on screen.
+  final Object? page;
+
+  /// This thread, as asked for by [page] for the title at [titlePath].
+  DetailCommentsIntent askedBy(Object? page, {required String titlePath}) =>
+      DetailCommentsIntent(
+        targetType: targetType,
+        targetId: targetId,
+        title: title,
+        titlePath: titlePath,
+        page: page,
+      );
 }
 
 /// Route arguments of a detail page that is opened to show a comment thread
@@ -215,8 +235,81 @@ class AnimeDetailController extends GetxController {
   /// The thread this page was opened to show, until it has been decided.
   DetailCommentsIntent? _commentsIntent;
 
+  /// The thread [onInit] took from the route arguments, so the page handing
+  /// the same one over ([openCommentsWhenAllowed]) does not open it twice.
+  DetailCommentsIntent? _intentFromRoute;
+
   /// The thread to open now. The page shows it and empties this.
   final commentsToOpen = Rxn<DetailCommentsIntent>();
+
+  /// Whether this title's comments may be opened or asked for right now:
+  /// with 18+ mode off, not before its details have said it is not 18+.
+  bool get commentsMayOpen => _socialOpen;
+
+  /// A page built on this controller asks for [intent]'s thread to be opened
+  /// over it as soon as that is allowed. [of] is the title the page was
+  /// pushed for, when that is in its route arguments (a reply notification).
+  ///
+  /// The binding keeps one controller while any detail page is open, so a
+  /// page pushed over another one (the usual state while watching: home,
+  /// detail, player) gets this controller as it is: [onInit] does not run
+  /// again and never sees the new page's arguments. The page therefore
+  /// hands its thread over itself.
+  ///
+  ///  * the thread of the title on this controller: opens once the details
+  ///    have answered and the title is not closed, at once when they have;
+  ///  * the thread of another title: that title's details are asked first
+  ///    (18+ mode off), and the thread opens only if it is not closed.
+  ///
+  /// Never opens a closed title's thread and never asks for the phone's lock.
+  void openCommentsWhenAllowed(
+    DetailCommentsIntent intent, {
+    SmallAnimeDetail? of,
+    Object? page,
+  }) {
+    if (identical(intent, _intentFromRoute)) return;
+    final path = of?.detailUrl ?? anime.value.detailUrl;
+    final asked = intent.askedBy(page, titlePath: path);
+    if (of != null &&
+        adultTitleKey(path) != adultTitleKey(anime.value.detailUrl)) {
+      unawaited(_openThreadOfOtherTitle(of, asked));
+      return;
+    }
+    _commentsIntent = asked;
+    _releaseCommentsIntent();
+    // Neither open nor about to be known (the details failed): nothing
+    // would ever decide it, so it is dropped rather than left to open on a
+    // later retry, long after the tap.
+    if (_commentsIntent != null && !isLoadingDetails.value) {
+      _commentsIntent = null;
+    }
+  }
+
+  /// The details of [title], a title other than the one on this controller;
+  /// the fetch records an 18+ answer in the known set. Tests replace it.
+  @visibleForTesting
+  Future<Anime> fetchDetailsOf(SmallAnimeDetail title) async =>
+      (await Get.find<Catalogue>().sourceFor(title).details(title.detailUrl))
+          .anime;
+
+  Future<void> _openThreadOfOtherTitle(
+      SmallAnimeDetail title, DetailCommentsIntent intent) async {
+    final path = title.detailUrl;
+    if (adultTitleLocked(path: path)) return;
+    if (!AdultMode.instance.isOn) {
+      final Anime details;
+      try {
+        details = await fetchDetailsOf(title);
+      } catch (_) {
+        // Not known whether it is 18+: nothing opens on a guess.
+        return;
+      }
+      if (isClosed || adultTitleLocked(isAdult: details.isAdult, path: path)) {
+        return;
+      }
+    }
+    commentsToOpen.value = intent;
+  }
 
   /// Decides the thread the page was opened for, once: it opens when the
   /// title is known not to be closed (18+ mode is on, or the details have
@@ -256,6 +349,7 @@ class AnimeDetailController extends GetxController {
     if (!_socialOpen) {
       ratingLoading.value = false;
       commentsLoading.value = false;
+      commentListLoading.value = false;
       return;
     }
     if (_socialAsked) return;
@@ -285,6 +379,7 @@ class AnimeDetailController extends GetxController {
     final args = route is AnimeDetailArguments ? route.anime : route;
     _commentsIntent =
         route is AnimeDetailArguments ? route.openComments : null;
+    _intentFromRoute = _commentsIntent;
     _openedWithoutArguments = args is! SmallAnimeDetail;
     anime = (args is SmallAnimeDetail ? args : SmallAnimeDetail.empty()).obs;
     // Every field we do not know yet is empty, not a placeholder word. These
@@ -477,6 +572,8 @@ class AnimeDetailController extends GetxController {
     _socialAsked = false;
     getAnimeDetails();
     if (AdultMode.instance.isOn) _loadSocialWhenOpen();
+    // The Reviews tab was opened on the failed page: its list waits again.
+    if (_commentListWanted) loadCommentList();
   }
 
   // ── Episodes ──────────────────────────────────────────────────────────────
@@ -666,6 +763,7 @@ class AnimeDetailController extends GetxController {
     final id = targetId;
     if (id.isEmpty || !_socialOpen || !Get.isRegistered<CommentService>()) {
       commentsLoading.value = false;
+      commentListLoading.value = false;
       return;
     }
     final summary = await Get.find<CommentService>().summary(
@@ -679,9 +777,21 @@ class AnimeDetailController extends GetxController {
 
   /// The first page of comments, newest first, for the Reviews tab. Loaded
   /// the first time the tab is opened, not with the page.
+  ///
+  /// Asked for while the comments are still held back for the details (18+
+  /// mode off), it loads nothing yet but shows the list as loading, so the
+  /// tab is not an empty "no comments" for those round trips; the list
+  /// follows the comment count once the details have said the title is
+  /// open, and the placeholder comes down if they say it is not, or fail.
   Future<void> loadCommentList() async {
     final id = targetId;
-    if (id.isEmpty || !_socialOpen || !Get.isRegistered<CommentService>()) {
+    if (id.isEmpty || !Get.isRegistered<CommentService>()) {
+      commentListLoading.value = false;
+      return;
+    }
+    if (!_socialOpen) {
+      commentListLoading.value =
+          !_detailsAnswered && isLoadingDetails.value && !loadFailed.value;
       return;
     }
     commentListLoading.value = true;

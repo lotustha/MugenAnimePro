@@ -27,7 +27,9 @@ import 'package:suraj_anime/app/modules/settings/bindings/settings_binding.dart'
 import 'package:suraj_anime/app/modules/settings/views/settings_view.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/ad_free_window.dart';
+import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
+import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/app/views/views/comments_sheet.dart';
 import 'package:suraj_anime/app/views/views/vip_badge.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
@@ -83,32 +85,71 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
 
   Worker? _threadWorker;
 
+  /// The route this page sits in, handed over by [OwnRoute]; null until the
+  /// first build.
+  ModalRoute<dynamic>? _route;
+
   @override
   void initState() {
     super.initState();
-    // A thread asked for by a reply notification: the controller says when
-    // it may open (never for a locked title), this page shows it. Decided
-    // before the page was built, it is shown after the first frame.
+    final controller = c;
+    // A thread asked for by a reply notification, or by a tap that came
+    // before the details: the controller says when it may open (never for a
+    // locked title), this page shows it. Decided before the page was built,
+    // it is shown after the first frame.
     _threadWorker = ever<DetailCommentsIntent?>(
-        c.commentsToOpen, (_) => _showRequestedThread());
-    WidgetsBinding.instance.addPostFrameCallback((_) => _showRequestedThread());
+        controller.commentsToOpen, (_) => _showRequestedThread());
+    // The thread this page was pushed for is in its own route arguments. A
+    // page pushed while another detail page is open shares that page's
+    // controller, which never saw these arguments, so it is handed over
+    // here; a controller built for this page already has it and ignores a
+    // second copy.
+    final args = Get.arguments;
+    final asked = args is AnimeDetailArguments ? args.openComments : null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !Get.isRegistered<AnimeDetailController>()) return;
+      if (asked != null) {
+        c.openCommentsWhenAllowed(asked,
+            of: (args as AnimeDetailArguments).anime, page: this);
+      }
+      _showRequestedThread();
+    });
   }
 
   @override
   void dispose() {
     _threadWorker?.dispose();
+    // A thread this page asked for and never showed goes with it.
+    if (Get.isRegistered<AnimeDetailController>()) {
+      final controller = c;
+      if (identical(controller.commentsToOpen.value?.page, this)) {
+        controller.commentsToOpen.value = null;
+      }
+    }
     super.dispose();
   }
 
+  /// The page's route, and each change in its standing. Back on top with a
+  /// thread still waiting (it was released while something covered the
+  /// page), the thread opens now.
+  void _onRoute(ModalRoute<dynamic>? route) {
+    _route = route;
+    if (route != null && !route.isCurrent) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showRequestedThread());
+  }
+
   /// Opens the thread the controller released, once, over this page and
-  /// only while it is the page on screen.
+  /// only while it is the page on screen. A thread another page asked for
+  /// is left for that page; one released while this page is covered stays
+  /// until the page is back on top ([_onRoute]).
   void _showRequestedThread() {
     if (!mounted || !Get.isRegistered<AnimeDetailController>()) return;
     final controller = c;
     final intent = controller.commentsToOpen.value;
     if (intent == null) return;
+    if (intent.page != null && !identical(intent.page, this)) return;
+    if (_route?.isCurrent == false) return;
     controller.commentsToOpen.value = null;
-    if (ModalRoute.of(context)?.isCurrent == false) return;
     final show = detailShowThreadOverride;
     if (show != null) return show(intent);
     // The sheet talks to the comment service the moment it builds; a push
@@ -119,8 +160,13 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       targetType: intent.targetType,
       targetId: intent.targetId,
       title: intent.title,
-      titlePath: controller.anime.value.detailUrl,
-    ));
+      titlePath: intent.titlePath ?? controller.anime.value.detailUrl,
+    ).then((_) {
+      // They may have added the newest comment themselves.
+      if (mounted && Get.isRegistered<AnimeDetailController>()) {
+        c.loadComments();
+      }
+    }));
   }
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -193,6 +239,47 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     return true;
   }
 
+  /// With 18+ mode off, a title's comments are not asked for before its
+  /// details have said it is not 18+. A tap on the comment row or the
+  /// Reviews button in that window is not answered with the thread on a
+  /// guess:
+  ///
+  ///  * details still loading: the thread opens by itself the moment they
+  ///    answer (and not at all if the title turns out locked);
+  ///  * details failed: the viewer is told, with Retry.
+  ///
+  /// True when the tap was dealt with here.
+  bool _commentsNotYetOpen() {
+    final controller = c;
+    if (controller.commentsMayOpen) return false;
+    final id = controller.targetId;
+    if (id.isEmpty) return true;
+    if (controller.isLoadingDetails.value) {
+      controller.openCommentsWhenAllowed(
+        DetailCommentsIntent(
+          targetType: 'anime',
+          targetId: id,
+          title: controller.anime.value.title,
+        ),
+        page: this,
+      );
+      return true;
+    }
+    if (OfflineModeService.noNetwork) {
+      OfflineModeService.needsInternet(
+          'Connect to the internet to read comments.');
+      return true;
+    }
+    AppNotice.show(
+      title: "Couldn't load this title",
+      message: 'Try again to open its comments.',
+      icon: Icons.cloud_off_rounded,
+      actionLabel: 'Retry',
+      onAction: controller.retry,
+    );
+    return true;
+  }
+
   void _onEpisodeDownload(Episode ep, DownloadItem? item) {
     if (_closedByAdultLock()) return;
     switch (item?.status) {
@@ -216,6 +303,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
 
   Future<void> _openComments() async {
     if (_closedByAdultLock()) return;
+    if (_commentsNotYetOpen()) return;
     final open = detailOpenCommentsOverride;
     if (open != null) return open();
     if (OfflineModeService.noNetwork) {
@@ -267,6 +355,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   @override
   Widget build(BuildContext context) {
     final controller = c;
+    // The route is taken by a child, so this page is not rebuilt each time
+    // a sheet opens over it.
+    return OwnRoute(
+      onRoute: _onRoute,
+      child: _page(context, controller),
+    );
+  }
+
+  Widget _page(BuildContext context, AnimeDetailController controller) {
     return Scaffold(
       backgroundColor: KiroTokens.surface,
       appBar: KiroDetailTopBar(
