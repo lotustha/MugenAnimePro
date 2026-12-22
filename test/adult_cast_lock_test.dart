@@ -13,7 +13,8 @@ import 'support/storage_probe.dart';
 
 // Turning 18+ mode off while an episode of an 18+ title is on the TV: the
 // cast is stopped and the TV leaves the app. Anything else on the TV, and
-// the mode coming on, stop nothing.
+// the mode coming on, stop nothing. The same when the mode is off already
+// and the title on the TV becomes known as 18+.
 
 const _path = '/series/overflow/';
 
@@ -125,6 +126,70 @@ void main() {
     cast.media.value = _media(isAdult: true);
     await Get.delete<CastService>(force: true);
     mode.turnOff();
+    await pumpEventQueue();
+    expect(tv.ended, isEmpty);
+  });
+
+  group('the title on the TV becomes known as 18+ with the mode off', () {
+    setUp(() async {
+      mode.turnOff();
+      await pumpEventQueue();
+    });
+
+    test('learned from its details or a refused comment call: it is stopped',
+        () async {
+      cast.media.value = _media();
+      titles.mark(_path, adult: true);
+      await pumpEventQueue();
+      expect(tv.ended, [true]);
+    });
+
+    test('on the backend\'s list when it lands: it is stopped', () async {
+      final listed = AdultTitles.memory(
+        mode: mode,
+        fetchKnown: () async => {
+          'status': 'success',
+          'paths': [_path],
+        },
+      );
+      AdultTitles.debugInstance = listed;
+      await Get.delete<CastService>(force: true);
+      cast = Get.put(CastService(platform: tv));
+      cast.media.value = _media();
+      expect(tv.ended, isEmpty);
+
+      await listed.refreshFromServer();
+      await pumpEventQueue();
+      expect(tv.ended, [true]);
+    });
+
+    test('another title becoming known stops nothing', () async {
+      cast.media.value = _media();
+      titles.mark('/series/some-other-title/', adult: true);
+      await pumpEventQueue();
+      expect(tv.ended, isEmpty);
+    });
+
+    test('nothing on the TV: nothing is asked of it', () async {
+      titles.mark(_path, adult: true);
+      await pumpEventQueue();
+      expect(tv.ended, isEmpty);
+    });
+
+    test('a service that has been closed no longer follows the list',
+        () async {
+      cast.media.value = _media();
+      await Get.delete<CastService>(force: true);
+      titles.mark(_path, adult: true);
+      await pumpEventQueue();
+      expect(tv.ended, isEmpty);
+    });
+  });
+
+  test('with the mode on, a title becoming known as 18+ stops nothing',
+      () async {
+    cast.media.value = _media();
+    titles.mark(_path, adult: true);
     await pumpEventQueue();
     expect(tv.ended, isEmpty);
   });

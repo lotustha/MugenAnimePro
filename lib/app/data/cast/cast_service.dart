@@ -19,6 +19,7 @@ import 'package:suraj_anime/app/modules/watch-anime/playback/playback_resolver.d
 import 'package:suraj_anime/app/modules/watch-anime/playback/stream_proxy.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 
 export 'package:suraj_anime/app/data/cast/cast_rules.dart';
@@ -113,6 +114,7 @@ class CastService extends GetxService {
   Future<bool>? _starting;
 
   Worker? _adultModeWorker;
+  Worker? _adultTitlesWorker;
 
   @override
   void onInit() {
@@ -123,11 +125,21 @@ class CastService extends GetxService {
         if (!on) unawaited(stopLockedCast());
       });
     }
+    // A title can become known as 18+ while its episode is on the TV: the
+    // backend's list lands late, or a comment call is refused for it. The
+    // watch page closes itself then; the TV has to be told here, because
+    // the stream goes on by itself, with or without a watch page open.
+    final titles = AdultTitles.loaded;
+    if (titles != null) {
+      _adultTitlesWorker =
+          ever<int>(titles.revision, (_) => unawaited(stopLockedCast()));
+    }
   }
 
-  /// 18+ mode was turned off: an episode of an 18+ title that is on the TV
-  /// stops there, and the TV leaves the app. Anything else carries on.
-  /// Returns whether a cast was stopped.
+  /// An episode of a title that is closed to this viewer (18+, with 18+
+  /// mode off) and is on the TV stops there, and the TV leaves the app.
+  /// Anything else carries on. Run when the mode is turned off and when the
+  /// list of 18+ titles changes. Returns whether a cast was stopped.
   Future<bool> stopLockedCast() async {
     final m = media.value;
     if (m == null || !adultTitleLocked(isAdult: m.isAdult, path: m.titlePath)) {
@@ -832,6 +844,7 @@ class CastService extends GetxService {
   @override
   void onClose() {
     _adultModeWorker?.dispose();
+    _adultTitlesWorker?.dispose();
     _sub?.cancel();
     unawaited(_closeProxies());
     super.onClose();
