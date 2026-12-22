@@ -344,6 +344,117 @@ void main() {
     });
   });
 
+  group('18+ mode turned off while the page is open', () {
+    Future<void> pumpApp(WidgetTester tester) async {
+      await tester.pumpWidget(GetMaterialApp(
+        initialRoute: '/',
+        getPages: [
+          GetPage(
+              name: '/',
+              page: () => const Scaffold(body: Text('home page'))),
+          GetPage(name: Routes.WATCH_ANIME, page: () => const _WatchPage()),
+          GetPage(
+              name: Routes.SETTINGS,
+              page: () => const Scaffold(body: Text('settings page'))),
+        ],
+      ));
+      await tester.pump();
+    }
+
+    /// Opens the watch page on [anime] with the mode on, then Settings
+    /// over it: where the switch that turns the mode off lives.
+    Future<void> watchThenSettings(WidgetTester tester, Anime anime) async {
+      mode.setEnabled(true);
+      await pumpApp(tester);
+      unawaited(
+          Get.toNamed<void>(Routes.WATCH_ANIME, arguments: [_short(), anime]));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('watch page'), findsOneWidget);
+      unawaited(Get.toNamed<void>(Routes.SETTINGS));
+      await tester.pumpAndSettle();
+      expect(find.text('settings page'), findsOneWidget);
+      expect(Get.isRegistered<WatchAnimeController>(), isTrue);
+    }
+
+    testWidgets(
+        'an 18+ title: its page is taken out from under Settings, which '
+        'stays, and no "locked" notice is added', (tester) async {
+      await watchThenSettings(tester, _anime(isAdult: true));
+
+      mode.turnOff();
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<WatchAnimeController>(), isFalse,
+          reason: 'the page and whatever it played are gone');
+      expect(find.text('settings page'), findsOneWidget);
+      expect(notices, isEmpty);
+      expect(tester.takeException(), isNull);
+
+      // Back from Settings lands on what was under the watch page.
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('home page'), findsOneWidget);
+      expect(find.text('watch page'), findsNothing);
+    });
+
+    testWidgets('a title on the known list closes the same', (tester) async {
+      titles.mark(_path, adult: true);
+      await watchThenSettings(tester, _anime());
+
+      mode.turnOff();
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<WatchAnimeController>(), isFalse);
+      expect(find.text('settings page'), findsOneWidget);
+      expect(notices, isEmpty);
+    });
+
+    testWidgets('an ordinary title keeps playing', (tester) async {
+      await watchThenSettings(tester, _anime());
+
+      mode.turnOff();
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<WatchAnimeController>(), isTrue);
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('watch page'), findsOneWidget);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the mode coming on closes nothing', (tester) async {
+      await watchThenSettings(tester, _anime(isAdult: true));
+      // Off and on again from a page with no watch page under it would be
+      // the usual way; here only "on" is sent.
+      mode.enabled.refresh();
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<WatchAnimeController>(), isTrue);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
+    test(
+        'a cast that ended because the mode went off is not carried on '
+        'on the phone', () async {
+      mode.setEnabled(true);
+      final c = WatchAnimeController()
+        ..shortAnimeDetail = _short()
+        ..mainAnime = _anime(isAdult: true);
+      // With the mode on, a cast that ends hands its position back.
+      c.castSessionEnded(const Duration(minutes: 1));
+      expect(c.playheadSecondsRx.value, 60);
+
+      mode.turnOff();
+      c.castSessionEnded(const Duration(minutes: 3));
+      await pumpEventQueue();
+      expect(c.playheadSecondsRx.value, 60, reason: 'nothing was picked up');
+    });
+  });
+
   group('starting an episode', () {
     WatchAnimeController onTitle(Anime anime) => WatchAnimeController()
       ..shortAnimeDetail = _short()

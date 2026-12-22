@@ -17,6 +17,8 @@ import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
     show audioLanguageCode;
 import 'package:suraj_anime/app/modules/watch-anime/playback/playback_resolver.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/stream_proxy.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
+import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 
 export 'package:suraj_anime/app/data/cast/cast_rules.dart';
@@ -40,6 +42,12 @@ class CastMedia {
   final String nextPath;
   final String nextLabel;
 
+  /// The title this episode belongs to (its detail path or Sub/Dub id) and
+  /// whether its details said it is 18+: what decides if the TV is stopped
+  /// when 18+ mode is turned off.
+  final String titlePath;
+  final bool isAdult;
+
   const CastMedia({
     required this.plan,
     required this.title,
@@ -51,6 +59,8 @@ class CastMedia {
     this.outro,
     this.nextPath = '',
     this.nextLabel = '',
+    this.titlePath = '',
+    this.isAdult = false,
   });
 }
 
@@ -101,6 +111,31 @@ class CastService extends GetxService {
   final CastPlatform _platform;
   StreamSubscription<Map>? _sub;
   Future<bool>? _starting;
+
+  Worker? _adultModeWorker;
+
+  @override
+  void onInit() {
+    super.onInit();
+    final mode = AdultMode.loaded;
+    if (mode != null) {
+      _adultModeWorker = ever<bool>(mode.enabled, (on) {
+        if (!on) unawaited(stopLockedCast());
+      });
+    }
+  }
+
+  /// 18+ mode was turned off: an episode of an 18+ title that is on the TV
+  /// stops there, and the TV leaves the app. Anything else carries on.
+  /// Returns whether a cast was stopped.
+  Future<bool> stopLockedCast() async {
+    final m = media.value;
+    if (m == null || !adultTitleLocked(isAdult: m.isAdult, path: m.titlePath)) {
+      return false;
+    }
+    await disconnect();
+    return true;
+  }
 
   final devices = <CastDevice>[].obs;
   final session = CastSessionState.none.obs;
@@ -796,6 +831,7 @@ class CastService extends GetxService {
 
   @override
   void onClose() {
+    _adultModeWorker?.dispose();
     _sub?.cancel();
     unawaited(_closeProxies());
     super.onClose();

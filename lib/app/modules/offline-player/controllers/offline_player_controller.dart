@@ -27,6 +27,7 @@ import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/modules/watch-anime/views/download_picker_sheet.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
+import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/utils/orientation_policy.dart';
 import 'package:suraj_anime/app/utils/secure_screen.dart';
@@ -142,15 +143,28 @@ class OfflinePlayerController extends GetxController
 
   /// Stops whatever plays, closes this page and tells the viewer why, with
   /// the way to unlock; unlocking from the notice opens the episode again.
-  void _turnAwayLocked() {
+  ///
+  /// [notice] false closes the page without the notice: the viewer has just
+  /// turned 18+ mode off themselves and is being told that.
+  void _turnAwayLocked({bool notice = true}) {
     final key = downloadKey;
     _openAttempt++;
     player?.pause();
     // Only this page's own route is ever closed.
     closeRoute(_ownRoute);
+    if (!notice) return;
     showAdultLockedNotice(
       onUnlocked: () => Get.toNamed(Routes.OFFLINE_PLAYER, arguments: key),
     );
+  }
+
+  Worker? _adultModeWorker;
+
+  /// 18+ mode was turned off while this page is open on an 18+ episode
+  /// (from a page pushed over it): it stops and goes, at once.
+  void _onAdultModeOff() {
+    if (isClosed || _lockedOut || !_locked(downloadKey)) return;
+    _turnAwayLocked(notice: false);
   }
 
   /// Live per-key progress (0..1) for the drawer's in-flight rows.
@@ -182,6 +196,12 @@ class OfflinePlayerController extends GetxController
     WidgetsBinding.instance.addObserver(this);
     final top = topRouteOf(Get.key.currentState);
     _ownRoute = top?.settings.name == Routes.OFFLINE_PLAYER ? top : null;
+    final adultMode = AdultMode.loaded;
+    if (adultMode != null) {
+      _adultModeWorker = ever<bool>(adultMode.enabled, (on) {
+        if (!on) _onAdultModeOff();
+      });
+    }
     // Checked before a single file is opened: a locked episode never plays,
     // not even for the moment it takes to close the page.
     if (_locked(downloadKey)) {
@@ -915,6 +935,7 @@ class OfflinePlayerController extends GetxController
     _hideTimer?.cancel();
     _upNextTimer?.cancel();
     _itemsWorker?.dispose();
+    _adultModeWorker?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     if (_downloads.playingKey == downloadKey) {
       _downloads.playingKey = null;

@@ -48,6 +48,7 @@ import 'package:suraj_anime/app/modules/watch-party/bindings/watch_party_binding
 import 'package:suraj_anime/app/modules/watch-party/controllers/party_follow_target.dart';
 import 'package:suraj_anime/app/modules/watch-party/controllers/watch_party_controller.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
+import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:suraj_anime/app/utils/embed_rules.dart';
@@ -733,7 +734,10 @@ class WatchAnimeController extends GetxController
   /// In a party a member is taken out of the room. A host is not: a host's
   /// leave ends the room for everybody in it, so the room is left running
   /// and only this page goes.
-  void _turnAwayLockedTitle() {
+  ///
+  /// [notice] false closes the page without the notice: the viewer has just
+  /// turned 18+ mode off themselves and is being told that.
+  void _turnAwayLockedTitle({bool notice = true}) {
     final p = party.value;
     if (p != null) {
       if (turnedAwayLeavesParty(isHost: p.isHost)) {
@@ -745,7 +749,22 @@ class WatchAnimeController extends GetxController
     // Only this page's own route is ever closed: with none to close (never
     // the case behind a real view) the page stays, empty, under the notice.
     closeRoute(_ownRoute);
-    showAdultLockedNotice();
+    if (notice) showAdultLockedNotice();
+  }
+
+  Worker? _adultModeWorker;
+
+  /// 18+ mode was turned off while this page is open on an 18+ title (from
+  /// Settings, on a page pushed over this one): what is playing stops at
+  /// once, and this page is taken out from under whatever covers it. The
+  /// episode must not go on sounding underneath.
+  void _onAdultModeOff() {
+    if (isClosed || _openedWithoutArguments || !_adultLocked) return;
+    final web = webViewController;
+    unawaited(quietWebViewCall(() => web?.pause()));
+    final native = nativePlayer.value;
+    if (native != null && !native.paused) unawaited(native.pause());
+    _turnAwayLockedTitle(notice: false);
   }
 
   // ── Watch party ────────────────────────────────────────────────────────────
@@ -802,6 +821,12 @@ class WatchAnimeController extends GetxController
     final name = top?.settings.name;
     _ownRoute =
         name == Routes.WATCH_ANIME || name == Routes.PARTY_ROOM ? top : null;
+    final adultMode = AdultMode.loaded;
+    if (adultMode != null) {
+      _adultModeWorker = ever<bool>(adultMode.enabled, (on) {
+        if (!on) _onAdultModeOff();
+      });
+    }
     final args = Get.arguments;
     if (args is List &&
         args.length >= 2 &&
@@ -3123,6 +3148,7 @@ class WatchAnimeController extends GetxController
   @override
   void onClose() {
     WidgetsBinding.instance.removeObserver(this);
+    _adultModeWorker?.dispose();
     // Whatever the timer was still holding: the position must be on disk
     // when the page is gone.
     _global.saveProgressBar();
@@ -3245,7 +3271,9 @@ class WatchAnimeController extends GetxController
 
   @override
   void castSessionEnded(Duration at) {
-    if (isClosed) return;
+    // A cast stopped because 18+ mode went off on an 18+ title is not
+    // carried on here: this page is closing for the same reason.
+    if (isClosed || _adultLocked) return;
     _castSkipped.clear();
     // Carry on, on the phone, from where the TV was.
     if (at > Duration.zero) playheadSecondsRx.value = at.inSeconds;
@@ -3382,6 +3410,8 @@ class WatchAnimeController extends GetxController
           outro: info.outro,
           nextPath: (next?.episodeLink ?? '').toSiteRelativePath(),
           nextLabel: next?.order == null ? '' : 'E${next!.order}',
+          titlePath: shortAnimeDetail.detailUrl,
+          isAdult: mainAnime.isAdult,
         ),
         startAt: startAt,
         subtitlePref: prefs.subtitle,

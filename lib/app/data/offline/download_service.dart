@@ -271,11 +271,34 @@ class DownloadService extends GetxService {
       recordNonFatal(e, s, what: 'Rebuilding the download index from disk');
     }));
     // 18+ mode turned on: whatever the queue was passing over may run now.
+    // Turned off: what is queued or running for an 18+ title is paused.
     final mode = AdultMode.loaded;
     if (mode != null) {
       _adultModeWorker = ever<bool>(mode.enabled, (on) {
-        if (on) _pump();
+        if (on) {
+          _pump();
+        } else {
+          unawaited(pauseLocked());
+        }
       });
+    }
+  }
+
+  /// Pauses every download that is closed to this viewer ([isLocked]) and
+  /// still has work to do: the one being fetched or written, and those
+  /// waiting in the queue. Nothing is deleted, and a finished download is
+  /// left alone; each one is resumed by hand once 18+ mode is on again.
+  Future<void> pauseLocked() async {
+    final keys = [
+      for (final item in items)
+        if (isLocked(item) &&
+            (item.status == DownloadStatus.queued ||
+                item.status == DownloadStatus.fetching ||
+                item.status == DownloadStatus.downloading))
+          item.key,
+    ];
+    for (final key in keys) {
+      await pause(key);
     }
   }
 

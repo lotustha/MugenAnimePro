@@ -322,6 +322,124 @@ void main() {
     });
   });
 
+  group('18+ mode turned off with downloads in hand', () {
+    late DownloadService service;
+    late List<String> started;
+
+    DownloadStatus? statusOf(String key) =>
+        service.items.firstWhereOrNull((i) => i.key == key)?.status;
+
+    setUp(() async {
+      await emptyBox(box);
+      final downloads = Directory('$docs${sep}downloads');
+      if (downloads.existsSync()) downloads.deleteSync(recursive: true);
+      started = [];
+      mode.setEnabled(true);
+      // Registered, so it follows the mode the way the running app does.
+      service = Get.put(DownloadService())
+        ..anikotoWatch = (episodeId, type) async {
+          started.add(episodeId);
+          return const <Server>[];
+        };
+      // Its own first look at the disk is over before a test adds to it.
+      await service.rebuildIndexFromDisk();
+      await pumpEventQueue();
+    });
+
+    /// Puts [item] in the list (and on disk) without starting the queue.
+    void hold(DownloadItem item) {
+      putOnDisk(item);
+      service.items.add(item);
+    }
+
+    test(
+        'queued 18+ downloads are paused, not deleted; finished ones and '
+        'ordinary titles are left alone', () async {
+      hold(_item('a', status: DownloadStatus.queued, isAdult: true));
+      titles.mark(_adultPath, adult: true);
+      hold(_item('b',
+          status: DownloadStatus.queued, detailUrl: _adultPath, minute: 1));
+      hold(_item('c', isAdult: true, minute: 2)); // finished
+      hold(_item('d', status: DownloadStatus.failed, isAdult: true, minute: 3));
+      hold(_item('e', status: DownloadStatus.paused, minute: 4));
+
+      mode.turnOff();
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(statusOf('a'), DownloadStatus.paused);
+      expect(statusOf('b'), DownloadStatus.paused,
+          reason: 'a title on the known list counts the same');
+      expect(statusOf('c'), DownloadStatus.done);
+      expect(statusOf('d'), DownloadStatus.failed);
+      expect(statusOf('e'), DownloadStatus.paused);
+      expect(service.items, hasLength(5), reason: 'nothing was deleted');
+      for (final key in ['a', 'b', 'c', 'd', 'e']) {
+        expect(dirOf(key).existsSync(), isTrue, reason: key);
+      }
+      expect(started, isEmpty);
+    });
+
+    test('an ordinary queued download stays queued', () async {
+      // Held in the list only: the queue is not pumped, so its status is
+      // whatever turning the mode off leaves it as.
+      hold(_item('y', status: DownloadStatus.queued));
+      mode.turnOff();
+      await pumpEventQueue();
+      await service.pauseLocked();
+      expect(statusOf('y'), DownloadStatus.queued);
+    });
+
+    test('the one that is running stops and is not picked up again',
+        () async {
+      // Holds the running download inside its first step.
+      final gate = Completer<List<Server>>();
+      service.anikotoWatch = (episodeId, type) {
+        started.add(episodeId);
+        return gate.future;
+      };
+      await service.enqueue(
+          item: _item('x', status: DownloadStatus.queued, isAdult: true),
+          manifest: _manifest('x'));
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      while (started.isEmpty) {
+        if (DateTime.now().isAfter(deadline)) fail('the download never began');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(service.isDownloadActive, isTrue);
+
+      mode.turnOff();
+      await pumpEventQueue();
+      gate.complete(const <Server>[]);
+      while (service.isDownloadActive) {
+        if (DateTime.now().isAfter(deadline)) fail('the download never ended');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      // The stubbed download ends by itself here; a real one stops at its
+      // next segment. Either way it is no longer running or waiting.
+      expect(statusOf('x'),
+          anyOf(DownloadStatus.paused, DownloadStatus.failed));
+      expect(service.items, hasLength(1), reason: 'kept, to be resumed');
+
+      // It is not picked up again while the mode is off.
+      started.clear();
+      await service.resume('x');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(started, isEmpty);
+    });
+
+    test('turning the mode on pauses nothing', () async {
+      mode.turnOff();
+      await pumpEventQueue();
+      hold(_item('p', status: DownloadStatus.paused, isAdult: true));
+      mode.setEnabled(true);
+      await pumpEventQueue();
+      expect(statusOf('p'), DownloadStatus.paused,
+          reason: 'resumed by hand, never on its own');
+      expect(started, isEmpty);
+    });
+  });
+
   group('the Downloads page', () {
     late _Downloads downloads;
     late DownloadsController controller;
@@ -485,6 +603,64 @@ void main() {
       expect(downloads.opened, ['y']);
       expect(find.text('offline player'), findsOneWidget);
       expect(notices, isEmpty);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        '18+ mode turned off while an 18+ episode plays: the player is '
+        'taken out from under the page above it, with no "locked" notice',
+        (tester) async {
+      mode.setEnabled(true);
+      downloads.items.add(_item('x', isAdult: true));
+      await pumpApp(tester);
+      await open(tester, 'x');
+      expect(find.text('offline player'), findsOneWidget);
+      unawaited(Get.to<void>(() => const Scaffold(body: Text('settings'))));
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<OfflinePlayerController>(), isTrue);
+
+      mode.turnOff();
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<OfflinePlayerController>(), isFalse);
+      expect(find.text('settings'), findsOneWidget);
+      expect(notices, isEmpty);
+      expect(tester.takeException(), isNull);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('downloads page'), findsOneWidget);
+      expect(find.text('offline player'), findsNothing);
+    });
+
+    testWidgets('on screen when the mode goes off, it closes just the same',
+        (tester) async {
+      mode.setEnabled(true);
+      titles.mark(_adultPath, adult: true);
+      downloads.items.add(_item('x', detailUrl: _adultPath));
+      await pumpApp(tester);
+      await open(tester, 'x');
+      expect(find.text('offline player'), findsOneWidget);
+
+      mode.turnOff();
+      await tester.pumpAndSettle();
+      expect(find.text('offline player'), findsNothing);
+      expect(find.text('downloads page'), findsOneWidget);
+      expect(notices, isEmpty);
+    });
+
+    testWidgets('an ordinary episode plays on when the mode goes off',
+        (tester) async {
+      mode.setEnabled(true);
+      downloads.items.add(_item('y'));
+      await pumpApp(tester);
+      await open(tester, 'y');
+
+      mode.turnOff();
+      await tester.pumpAndSettle();
+      expect(find.text('offline player'), findsOneWidget);
+      expect(Get.isRegistered<OfflinePlayerController>(), isTrue);
 
       Get.key.currentState!.pop();
       await tester.pumpAndSettle();
