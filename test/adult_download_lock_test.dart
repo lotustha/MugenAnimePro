@@ -128,22 +128,26 @@ class _Downloads extends GetxService implements DownloadService {
   /// The titles asked about.
   final asked = <String>[];
 
-  /// The titles that were asked about and did not answer.
-  final unanswered = <String>{};
+  /// The titles a viewer waited on, and no answer came.
+  final waitedInVain = <String>{};
+
+  /// The titles the catalogue itself could not answer for.
+  final gone = <String>{};
 
   @override
-  bool adultAskedInVain(String detailUrl) => unanswered.contains(detailUrl);
+  bool adultAskedInVain(String detailUrl) =>
+      gone.contains(detailUrl) || waitedInVain.contains(detailUrl);
+
+  @override
+  void adultWaitedInVain(String detailUrl) => waitedInVain.add(detailUrl);
 
   @override
   Future<bool?> learnAdult(String detailUrl) async {
     asked.add(detailUrl);
     await adultGate?.future;
     final adult = adultAnswer;
-    if (adult == null) {
-      unanswered.add(detailUrl);
-      return null;
-    }
-    unanswered.remove(detailUrl);
+    if (adult == null) return null;
+    waitedInVain.remove(detailUrl);
     for (var i = 0; i < items.length; i++) {
       if (!items[i].adultKnown && items[i].animeDetailUrl == detailUrl) {
         items[i] = items[i].copyWith(isAdult: adult);
@@ -526,14 +530,176 @@ void main() {
           reason: 'a dead network ends the round after a couple of tries');
       expect(itemOf('a1').adultKnown, isFalse);
       expect(onDisk('a1').containsKey('isAdult'), isFalse);
-      expect(service.adultAskedInVain(subDubAdult), isTrue);
 
       online = true;
       await service.backfillAdultFlags();
       expect(itemOf('a1').isAdult, isTrue);
       expect(itemOf('n1').adultKnown, isTrue);
+    });
+
+    test(
+        'a title the background round could not reach is still worth a '
+        'wait when its episode is opened; one a viewer waited on is not',
+        () async {
+      var online = false;
+      service.adultOf = (detailUrl) async {
+        asked.add(detailUrl);
+        if (!online) throw TimeoutException('a slow line at launch');
+        return detailUrl == subDubAdult;
+      };
+      await service.backfillAdultFlags();
+      expect(asked, isNotEmpty);
+      for (final title in asked) {
+        expect(service.adultAskedInVain(title), isFalse,
+            reason: 'nobody has waited for $title yet: the round ran '
+                'behind the launch');
+      }
+
+      // The viewer opens an episode of it, sits through the wait, and no
+      // answer comes: that wait is not asked of them twice.
+      service.adultWaitedInVain(subDubAdult);
+      expect(service.adultAskedInVain(subDubAdult), isTrue);
+      expect(service.adultAskedInVain('  $subDubAdult '), isTrue,
+          reason: 'by title, however the id is spelled');
+      expect(service.adultAskedInVain('/series/naruto/'), isFalse);
+
+      online = true;
+      expect(await service.learnAdult(subDubAdult), isTrue);
       expect(service.adultAskedInVain(subDubAdult), isFalse,
-          reason: 'an answer takes the title off the list of misses');
+          reason: 'an answer takes the title off both lists');
+    });
+
+    group('back on screen', () {
+      late DateTime now;
+      late bool online;
+
+      setUp(() {
+        now = DateTime.utc(2026, 12, 23, 9);
+        online = false;
+        service
+          ..clock = (() => now)
+          ..adultOf = (detailUrl) async {
+            asked.add(detailUrl);
+            if (!online) throw TimeoutException('a slow line at launch');
+            return detailUrl == subDubAdult;
+          };
+      });
+
+      test(
+          'a round the connection cut short is run again, though the '
+          'network was never seen to go down', () async {
+        await service.backfillAdultFlags();
+        expect(asked, hasLength(DownloadService.adultBackfillNetworkMisses));
+        expect(itemOf('a1').adultKnown, isFalse);
+
+        // The connection has recovered; the viewer comes back to the app.
+        online = true;
+        asked.clear();
+        now = now.add(DownloadService.adultBackfillRetryGap);
+        service.backfillAdultFlagsOnResume();
+        await service.backfillAdultFlags();
+
+        expect(asked, unorderedEquals([subDubAdult, '/series/naruto/']));
+        for (final key in ['a1', 'a2']) {
+          expect(itemOf(key).isAdult, isTrue, reason: key);
+          expect(onDisk(key)['isAdult'], isTrue, reason: key);
+          expect(service.isLocked(itemOf(key)), isTrue, reason: key);
+        }
+        expect(itemOf('n1').adultKnown, isTrue);
+      });
+
+      test('not more than once a minute', () async {
+        await service.backfillAdultFlags();
+        asked.clear();
+
+        now = now.add(
+            DownloadService.adultBackfillRetryGap - const Duration(seconds: 1));
+        service.backfillAdultFlagsOnResume();
+        await pumpEventQueue();
+        expect(asked, isEmpty, reason: 'the last round is too recent');
+
+        now = now.add(const Duration(seconds: 1));
+        service.backfillAdultFlagsOnResume();
+        await pumpEventQueue();
+        expect(asked, hasLength(DownloadService.adultBackfillNetworkMisses));
+
+        // That round counts from its own start.
+        asked.clear();
+        now = now.add(const Duration(seconds: 30));
+        service.backfillAdultFlagsOnResume();
+        await pumpEventQueue();
+        expect(asked, isEmpty);
+      });
+
+      test('with every download answered nobody is asked', () async {
+        online = true;
+        await service.backfillAdultFlags();
+        asked.clear();
+        now = now.add(const Duration(hours: 1));
+        service.backfillAdultFlagsOnResume();
+        await pumpEventQueue();
+        expect(asked, isEmpty);
+      });
+
+      test(
+          'a title the catalogue itself cannot answer for does not start '
+          'a round of its own', () async {
+        const gone = '/series/gone-with-the-old-source/';
+        putOnDisk(_oldItem('g1', detailUrl: gone, minute: 30));
+        await service.rebuildIndexFromDisk();
+        service.adultOf = (detailUrl) async {
+          asked.add(detailUrl);
+          if (detailUrl == gone) throw const FormatException('not a title');
+          return detailUrl == subDubAdult;
+        };
+        await service.backfillAdultFlags();
+        expect(itemOf('g1').adultKnown, isFalse);
+        expect(itemOf('a1').adultKnown, isTrue);
+
+        asked.clear();
+        now = now.add(const Duration(hours: 1));
+        service.backfillAdultFlagsOnResume();
+        await pumpEventQueue();
+        expect(asked, isEmpty,
+            reason: 'it is asked again at the next launch, not at every '
+                'return to the app');
+      });
+
+      test('the running service follows the app coming back by itself',
+          () async {
+        // The launch round is started as the service is put, on the clock
+        // it is born with.
+        now = DateTime.now();
+        service = Get.put(DownloadService())
+          ..clock = (() => now)
+          ..adultOf = (detailUrl) async {
+            asked.add(detailUrl);
+            if (!online) throw TimeoutException('a slow line at launch');
+            return detailUrl == subDubAdult;
+          };
+        await service.backfillAdultFlags();
+        expect(asked, hasLength(DownloadService.adultBackfillNetworkMisses));
+        expect(itemOf('a1').adultKnown, isFalse);
+
+        online = true;
+        asked.clear();
+        now = DateTime.now().add(DownloadService.adultBackfillRetryGap);
+        final binding = TestWidgetsFlutterBinding.instance;
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await service.backfillAdultFlags();
+        expect(asked, unorderedEquals([subDubAdult, '/series/naruto/']));
+        expect(itemOf('a1').isAdult, isTrue);
+
+        // Closed, it no longer listens.
+        await Get.delete<DownloadService>(force: true);
+        asked.clear();
+        now = now.add(const Duration(hours: 1));
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await pumpEventQueue();
+        expect(asked, isEmpty);
+      });
     });
 
     group('a title the catalogue can no longer answer for', () {
@@ -1211,6 +1377,8 @@ void main() {
       await pumpApp(tester);
       await open(tester, 'x');
       expect(downloads.opened, ['x'], reason: 'no answer: it plays');
+      expect(downloads.waitedInVain, ['overflow-uncut-1a2b3'],
+          reason: 'the viewer sat through the wait');
       Get.key.currentState!.pop();
       await tester.pumpAndSettle();
 
@@ -1231,6 +1399,41 @@ void main() {
       expect(find.text('downloads page'), findsOneWidget);
       expect(notices, hasLength(1));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'a title the catalogue itself cannot answer for is not waited for '
+        'even the first time', (tester) async {
+      const path = '/series/gone-with-the-old-source/';
+      downloads.items.add(_oldItem('y', detailUrl: path));
+      downloads.gone.add(path);
+      downloads.adultGate = Completer<void>();
+      await pumpApp(tester);
+      unawaited(Get.toNamed<void>(Routes.OFFLINE_PLAYER, arguments: 'y'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(downloads.asked, [path], reason: 'asked again all the same');
+      expect(downloads.opened, ['y']);
+
+      downloads.adultGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('offline player'), findsOneWidget);
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'an answer that came in time is no wait in vain: a later download '
+        'of the title that does not say is waited for again', (tester) async {
+      downloads.items.add(_oldItem('y'));
+      downloads.adultAnswer = false;
+      await pumpApp(tester);
+      await open(tester, 'y');
+      expect(downloads.waitedInVain, isEmpty);
+      expect(downloads.adultAskedInVain('/series/naruto/'), isFalse);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
     });
 
     testWidgets(

@@ -188,7 +188,7 @@ class AdultTitles {
   static const Duration retryGap = Duration(minutes: 1);
 
   DateTime? _lastTry;
-  _OnResume? _resumeWatch;
+  OnAppResume? _resumeWatch;
 
   /// Whether the backend's list has been fetched this launch.
   bool get refreshed => _refreshed;
@@ -211,7 +211,7 @@ class AdultTitles {
   /// switch between apps. Without this a launch with no network left the
   /// list as the last launch stored it for the whole session.
   void retryOnResume() {
-    _resumeWatch ??= _OnResume(() {
+    _resumeWatch ??= OnAppResume(() {
       if (_refreshed) {
         _resumeWatch?.stop();
         return;
@@ -275,9 +275,11 @@ class AdultTitles {
   }
 }
 
-/// Runs [onResume] each time the app comes back on screen.
-class _OnResume with WidgetsBindingObserver {
-  _OnResume(this.onResume) {
+/// Runs [onResume] each time the app comes back on screen, until [stop].
+/// For work that failed for want of a network and has nothing else to tell
+/// it when to try again.
+class OnAppResume with WidgetsBindingObserver {
+  OnAppResume(this.onResume) {
     try {
       (_binding = WidgetsBinding.instance).addObserver(this);
     } catch (_) {

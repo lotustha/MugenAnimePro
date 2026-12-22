@@ -290,11 +290,31 @@ class DownloadService extends GetxService {
   /// title whose request hangs would end the round for all the others.
   static const adultBackfillNetworkMisses = 2;
 
-  /// Whether the title at [detailUrl] was asked about this launch and did
-  /// not answer. Whoever would wait for [learnAdult] before playing a file
-  /// that is already on the device has then waited once, and need not again.
-  bool adultAskedInVain(String detailUrl) =>
-      _adultMisses.containsKey(adultTitleKey(detailUrl));
+  /// The titles a viewer has waited on this launch, in front of a spinner,
+  /// without an answer coming ([adultWaitedInVain]), by title key.
+  final _adultWaits = <String>{};
+
+  /// Whether waiting for [learnAdult] before playing a file of the title at
+  /// [detailUrl] has already shown itself to be for nothing this launch:
+  /// the catalogue itself could not answer for the title (its path is gone),
+  /// or a viewer has waited on it once and no answer came.
+  ///
+  /// A miss that read as "no network" and that nobody waited on does not
+  /// count: the launch round asks in the background, on whatever connection
+  /// the phone had in its first seconds, and a title it could not reach then
+  /// is still worth one wait when its episode is opened.
+  bool adultAskedInVain(String detailUrl) {
+    final title = adultTitleKey(detailUrl);
+    return _adultMisses[title] == false || _adultWaits.contains(title);
+  }
+
+  /// A viewer waited for [learnAdult] on the title at [detailUrl] and no
+  /// answer came in time: the next open of it this launch does not wait
+  /// again ([adultAskedInVain]). An answer takes the title out again.
+  void adultWaitedInVain(String detailUrl) {
+    final title = adultTitleKey(detailUrl);
+    if (title.isNotEmpty) _adultWaits.add(title);
+  }
 
   /// The launch-time disk scan; what is learned about a download is written
   /// only after it, or the scan would put the older copy back.
@@ -303,6 +323,20 @@ class DownloadService extends GetxService {
   /// The round of [backfillAdultFlags] that is running, shared by whoever
   /// asks for one meanwhile.
   Future<void>? _backfill;
+
+  /// The least time between two rounds started because the app came back on
+  /// screen ([backfillAdultFlagsOnResume]).
+  static const adultBackfillRetryGap = Duration(minutes: 1);
+
+  /// When the last round of [backfillAdultFlags] was started.
+  DateTime? _backfillStarted;
+
+  /// The clock [adultBackfillRetryGap] is measured on. A field so a test
+  /// can move it.
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
+
+  OnAppResume? _resumeWatch;
 
   /// How long a subtitle file may take. Subtitles are best effort and are
   /// never allowed to hold the video up.
@@ -352,8 +386,10 @@ class DownloadService extends GetxService {
       recordNonFatal(e, s, what: 'Rebuilding the download index from disk');
     });
     // Downloads kept from before the app knew which titles are 18+: ask now,
-    // and again whenever the network comes back, until each one says.
+    // and again whenever the network comes back or the app comes back on
+    // screen, until each one says.
     unawaited(backfillAdultFlags());
+    _resumeWatch = OnAppResume(backfillAdultFlagsOnResume);
     // 18+ mode turned on: whatever the queue was passing over may run now.
     // Turned off: what is queued or running for an 18+ title is paused.
     final mode = AdultMode.loaded;
@@ -412,6 +448,7 @@ class DownloadService extends GetxService {
       return null;
     }
     _adultMisses.remove(title);
+    _adultWaits.remove(title);
     final stamped = <String>[];
     for (var i = 0; i < items.length; i++) {
       final item = items[i];
@@ -438,8 +475,9 @@ class DownloadService extends GetxService {
   /// Asks, one title at a time, about every download that does not say
   /// whether its title is 18+. Until a download says, only the known set can
   /// close it, and that set does not cover Sub/Dub titles nor survive a
-  /// cleared app storage. Run at launch and when the network comes back;
-  /// with nothing left to ask it does nothing.
+  /// cleared app storage. Run at launch, when the network comes back and
+  /// when the app comes back on screen ([backfillAdultFlagsOnResume]); with
+  /// nothing left to ask it does nothing.
   ///
   /// A title that cannot answer (its path is gone from the catalogue, its
   /// details come back unusable) is passed over and the round goes on: it
@@ -447,10 +485,41 @@ class DownloadService extends GetxService {
   /// launch. The round ends early only when the network is the problem: it
   /// is known to be down, or [adultBackfillNetworkMisses] titles in a row
   /// failed the way a dead connection fails.
-  Future<void> backfillAdultFlags() =>
-      _backfill ??= _backfillAdultFlags().whenComplete(() {
-        _backfill = null;
-      });
+  Future<void> backfillAdultFlags() {
+    final running = _backfill;
+    if (running != null) return running;
+    _backfillStarted = clock();
+    return _backfill = _backfillAdultFlags().whenComplete(() {
+      _backfill = null;
+    });
+  }
+
+  /// The app is back on screen: another round of [backfillAdultFlags], when
+  /// one could still learn something and the last one was started at least
+  /// [adultBackfillRetryGap] ago.
+  ///
+  /// The network coming back starts a round too, but only when the app had
+  /// seen it go down. A launch on a connection too slow to answer never
+  /// does: the round gives up after a couple of titles, the connection
+  /// recovers, and without this nothing would ask again until the next
+  /// launch.
+  ///
+  /// A title the catalogue itself could not answer for is not worth a round
+  /// of its own; it is asked again with the others, and at the next launch.
+  void backfillAdultFlagsOnResume() {
+    if (isClosed || OfflineModeService.noNetwork) return;
+    final worthAsking = items.any((item) {
+      if (item.adultKnown) return false;
+      final title = adultTitleKey(item.animeDetailUrl);
+      return title.isNotEmpty && _adultMisses[title] != false;
+    });
+    if (!worthAsking) return;
+    final last = _backfillStarted;
+    if (last != null && clock().difference(last) < adultBackfillRetryGap) {
+      return;
+    }
+    unawaited(backfillAdultFlags());
+  }
 
   Future<void> _backfillAdultFlags() async {
     await _scanned;
@@ -485,6 +554,7 @@ class DownloadService extends GetxService {
 
   @override
   void onClose() {
+    _resumeWatch?.stop();
     _adultModeWorker?.dispose();
     _server?.stop();
     super.onClose();

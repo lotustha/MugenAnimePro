@@ -203,9 +203,10 @@ class OfflinePlayerController extends GetxController
   /// it. With no answer in time the caller goes by what is known, as it
   /// would offline.
   ///
-  /// A title that already failed to answer this launch (its path is gone
-  /// from the catalogue, say) is asked again but not waited for: the viewer
-  /// has paid for that wait once, and the file is on the device. An 18+
+  /// A title that waiting has already shown to be for nothing this launch
+  /// ([DownloadService.adultAskedInVain]: its path is gone from the
+  /// catalogue, or the viewer has sat through this wait for it once) is
+  /// asked again but not waited for: the file is on the device. An 18+
   /// answer that does come closes the page through the download list
   /// ([_onItemsChanged]).
   ///
@@ -218,10 +219,12 @@ class OfflinePlayerController extends GetxController
       return;
     }
     try {
-      await answer.timeout(kAdultGuardFetchTimeout);
+      if (await answer.timeout(kAdultGuardFetchTimeout) != null) return;
     } catch (_) {
       // No answer: decided on what is known.
     }
+    // The viewer has paid for this wait once; the next open does not.
+    _downloads.adultWaitedInVain(d.animeDetailUrl);
   }
 
   /// [_askAdult], then opens the episode or turns it away.
