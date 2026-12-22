@@ -11,7 +11,9 @@ import 'package:suraj_anime/app/model/download_item.dart';
 import 'package:suraj_anime/app/modules/downloads/controllers/downloads_controller.dart'
     show confirmDeleteDownload;
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/app/views/views/download_poster.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
@@ -24,6 +26,23 @@ import 'package:suraj_anime/theme/kiro_tokens.dart';
 // image cache or are title tiles.
 
 const _border = BorderSide(color: KiroTokens.outlineVariant);
+
+/// Test seam: where a finished download opens from the offline home.
+@visibleForTesting
+void Function(DownloadItem item)? offlineHomePlayOverride;
+
+/// Plays a finished download from the offline home. One of an 18+ title
+/// stays closed while 18+ mode is off: said with the way to unlock, which
+/// then plays it.
+void playOfflineDownload(DownloadItem item) {
+  if (downloadLocked(item)) {
+    showAdultLockedNotice(onUnlocked: () => playOfflineDownload(item));
+    return;
+  }
+  final open = offlineHomePlayOverride;
+  if (open != null) return open(item);
+  Get.toNamed(Routes.OFFLINE_PLAYER, arguments: item.key);
+}
 
 /// `divide-outline-variant/60` and `surface-container-low/60`.
 const Color _divider = Color(0x99434655);
@@ -183,16 +202,13 @@ class _DownloadsLive extends StatelessWidget {
         query: query,
         banner: OfflineStatusLive(mode: mode),
         onFilter: onFilter,
-        onPlay: _play,
+        onPlay: playOfflineDownload,
         onUnfinished: (item) => _unfinished(mode, downloads, item),
         onRemove: (item) => confirmDeleteDownload(item, downloads: downloads),
         onOpenManga: _openManga,
       );
     });
   }
-
-  static void _play(DownloadItem item) =>
-      Get.toNamed(Routes.OFFLINE_PLAYER, arguments: item.key);
 
   /// A download that is not finished. Finishing it needs the network, which
   /// offline is either missing or switched off.
@@ -214,6 +230,10 @@ class _DownloadsLive extends StatelessWidget {
     }
     if (item.status == DownloadStatus.paused ||
         item.status == DownloadStatus.failed) {
+      if (downloadLocked(item)) {
+        showAdultLockedNotice(onUnlocked: () => downloads.resume(item.key));
+        return;
+      }
       downloads.resume(item.key);
     }
   }

@@ -5,6 +5,8 @@ import 'package:suraj_anime/app/data/offline/download_service.dart';
 import 'package:suraj_anime/app/data/offline/offline_mode_service.dart';
 import 'package:suraj_anime/app/model/download_item.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 
@@ -35,12 +37,29 @@ class DownloadsController extends GetxController {
     }
   }
 
+  /// Test seam: where a finished download opens.
+  @visibleForTesting
+  void Function(DownloadItem item)? openPlayerOverride;
+
+  /// Whether [item] may not be played or finished now: a download of an 18+
+  /// title while 18+ mode is off. Says so, with the way to unlock (which
+  /// then carries the tap out), and returns true.
+  bool _refusedByAdultLock(DownloadItem item) {
+    if (!downloadLocked(item)) return false;
+    showAdultLockedNotice(onUnlocked: () => open(item));
+    return true;
+  }
+
   void open(DownloadItem item) {
     switch (item.status) {
       case DownloadStatus.done:
+        if (_refusedByAdultLock(item)) return;
+        final openPlayer = openPlayerOverride;
+        if (openPlayer != null) return openPlayer(item);
         Get.toNamed(Routes.OFFLINE_PLAYER, arguments: item.key);
       case DownloadStatus.paused:
       case DownloadStatus.failed:
+        if (_refusedByAdultLock(item)) return;
         // Resuming needs the network; with none, say so instead of queueing
         // a download that would only fail.
         if (OfflineModeService.noNetwork) {

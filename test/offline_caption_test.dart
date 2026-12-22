@@ -45,6 +45,9 @@ class _Page extends GetxController implements OfflinePlayerController {
   void toggleControls() {}
 
   @override
+  void attachRoute(Route<dynamic>? route) {}
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

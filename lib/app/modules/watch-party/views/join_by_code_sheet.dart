@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/watch_party_service.dart';
-import 'package:suraj_anime/app/modules/watch-party/views/party_join_gate.dart';
 import 'package:suraj_anime/app/modules/watch-party/views/watch_party_navigation.dart';
 import 'package:suraj_anime/app/utils/watch_party_rules.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
@@ -81,19 +80,20 @@ class _JoinByCodeSheetState extends State<JoinByCodeSheet> {
       // host re-entering their own private room by code and dismissing the
       // ad sheet would have kicked everyone out. With the host skipped,
       // the leave below can only ever remove a plain member row.
+      //
+      // Before the gate, the title: a party on an 18+ title with 18+ mode
+      // off is refused with no ad shown, and so is one whose title cannot
+      // be fetched. [admitJoinedByCode] does all three in that order and
+      // undoes the join (members only) on every way out but "admitted".
       final host = isPartyHost(party);
-      if (!host && !await passPartyJoinGate(party)) {
-        try {
-          await service.leaveParty(party.id);
-        } catch (_) {
-          // Best-effort: an idle member row is reaped by the server anyway.
-        }
+      final (admission, title) = await admitJoinedByCode(party);
+      if (admission != PartyAdmission.admitted) {
         if (mounted) setState(() => _joining = false);
         return;
       }
       if (!mounted) return;
       Navigator.pop(context);
-      openWatchParty(party, asHost: host);
+      openWatchParty(party, asHost: host, title: title);
     } catch (e) {
       if (!mounted) return;
       setState(() => _joining = false);

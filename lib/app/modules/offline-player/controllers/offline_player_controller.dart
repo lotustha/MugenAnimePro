@@ -22,13 +22,18 @@ import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/model/download_item.dart';
 import 'package:suraj_anime/app/model/episode.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
+import 'package:suraj_anime/app/model/full_anime_detail.dart';
 import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/modules/watch-anime/views/download_picker_sheet.dart';
+import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
+import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/utils/orientation_policy.dart';
 import 'package:suraj_anime/app/utils/secure_screen.dart';
 import 'package:suraj_anime/app/utils/wakelock_policy.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:video_player/video_player.dart';
@@ -111,6 +116,43 @@ class OfflinePlayerController extends GetxController
   DownloadItem? get item =>
       _downloads.items.firstWhereOrNull((i) => i.key == downloadKey);
 
+  // ── 18+ lock ───────────────────────────────────────────────────────────────
+
+  /// This page's own route, so the page can close itself and nothing else.
+  /// The view hands it over when it builds ([attachRoute]); until then it
+  /// is the top route as the page was first built, if that is this page.
+  Route<dynamic>? _ownRoute;
+
+  /// Called by the page's view from its build with the route it sits in.
+  void attachRoute(Route<dynamic>? route) {
+    if (route != null) _ownRoute = route;
+  }
+
+  /// The episode this page was opened for is closed to this viewer: nothing
+  /// was opened for it, and [onReady] closes the page.
+  bool _lockedOut = false;
+
+  /// Whether the download [key] is closed to this viewer: an 18+ title (by
+  /// the flag saved with the download or by its title's path) while 18+
+  /// mode is off.
+  bool _locked(String key) {
+    final d = _downloads.items.firstWhereOrNull((i) => i.key == key);
+    return d != null && downloadLocked(d);
+  }
+
+  /// Stops whatever plays, closes this page and tells the viewer why, with
+  /// the way to unlock; unlocking from the notice opens the episode again.
+  void _turnAwayLocked() {
+    final key = downloadKey;
+    _openAttempt++;
+    player?.pause();
+    // Only this page's own route is ever closed.
+    closeRoute(_ownRoute);
+    showAdultLockedNotice(
+      onUnlocked: () => Get.toNamed(Routes.OFFLINE_PLAYER, arguments: key),
+    );
+  }
+
   /// Live per-key progress (0..1) for the drawer's in-flight rows.
   RxMap<String, double> get downloadProgress => _downloads.progress;
 
@@ -138,7 +180,21 @@ class OfflinePlayerController extends GetxController
     // coming back to a paused frame is expected; audio restarting on its
     // own is not.
     WidgetsBinding.instance.addObserver(this);
+    final top = topRouteOf(Get.key.currentState);
+    _ownRoute = top?.settings.name == Routes.OFFLINE_PLAYER ? top : null;
+    // Checked before a single file is opened: a locked episode never plays,
+    // not even for the moment it takes to close the page.
+    if (_locked(downloadKey)) {
+      _lockedOut = true;
+      return;
+    }
     _init();
+  }
+
+  @override
+  void onReady() {
+    super.onReady();
+    if (_lockedOut) _turnAwayLocked();
   }
 
   @override
@@ -411,6 +467,17 @@ class OfflinePlayerController extends GetxController
       }
       final api = Get.find<ApiServiceProvider>();
       final detail = await api.getHiAnimeDetails(current.animeDetailUrl);
+      // A download made before the app knew which titles are 18+ carries no
+      // flag, and offline there was nobody to ask. Online, this answer is
+      // the first to say: a title that turns out locked stops here.
+      final title = detail[0];
+      if (!isClosed &&
+          title is Anime &&
+          adultTitleLocked(
+              isAdult: title.isAdult, path: current.animeDetailUrl)) {
+        _turnAwayLocked();
+        return;
+      }
       final seasons = (detail[1] as List).cast<Season>();
       // The season this download came from, else the only/first one. With no
       // season data at all we can still show what's on the device.
@@ -481,6 +548,10 @@ class OfflinePlayerController extends GetxController
           if (OfflineModeService.noNetwork) {
             OfflineModeService.needsInternet(
                 'Connect to the internet to finish this download.');
+            return;
+          }
+          if (downloadLocked(d)) {
+            showAdultLockedNotice();
             return;
           }
           // Same rule as the watch page: the gate was passed when this
@@ -578,6 +649,8 @@ class OfflinePlayerController extends GetxController
                 audioSegmentCount: 0,
                 status: DownloadStatus.queued,
                 createdAt: DateTime.now(),
+                isAdult: adultTitleKnown(
+                    isAdult: current.isAdult, path: current.animeDetailUrl),
               ),
               manifest: DownloadManifest(
                 embedUrl: embedUrl,
@@ -688,6 +761,8 @@ class OfflinePlayerController extends GetxController
               audioSegmentCount: 0,
               status: DownloadStatus.queued,
               createdAt: DateTime.now(),
+              isAdult: adultTitleKnown(
+                  isAdult: current.isAdult, path: current.animeDetailUrl),
             ),
             manifest: manifest,
           );
@@ -721,6 +796,12 @@ class OfflinePlayerController extends GetxController
   }
 
   Future<void> _swapTo(String key) async {
+    // The next episode is asked like the first was: a locked one does not
+    // replace what is playing.
+    if (_locked(key)) {
+      showAdultLockedNotice();
+      return;
+    }
     // Whatever is still opening is no longer the episode on screen; its
     // result, good or bad, is dropped ([_init]).
     _openAttempt++;

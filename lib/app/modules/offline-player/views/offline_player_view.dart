@@ -26,6 +26,7 @@ class OfflinePlayerView extends GetView<OfflinePlayerController> {
 
   @override
   Widget build(BuildContext context) {
+    controller.attachRoute(ModalRoute.of(context));
     return Scaffold(
       // Pure black behind the video.
       backgroundColor: Colors.black,

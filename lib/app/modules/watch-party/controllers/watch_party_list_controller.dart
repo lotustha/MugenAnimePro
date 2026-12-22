@@ -3,6 +3,9 @@ import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/data/watch_party_service.dart';
 import 'package:suraj_anime/app/model/server_config.dart';
 import 'package:suraj_anime/app/model/watch_party.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
+import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/watch_party_rules.dart';
 
 /// Drives the home-screen watch-party strip and the View-all page: the live
@@ -37,13 +40,24 @@ class WatchPartyListController extends GetxController {
   /// View-all page search text; matched against title, anime and host.
   final RxString query = ''.obs;
 
+  /// The live rooms this viewer is shown at all: [parties] without the
+  /// rooms on a title known to be 18+ while 18+ mode is off. Read in an Obx
+  /// it follows the mode and the known set, so the rooms come and go with
+  /// the switch.
+  List<WatchParty> get openParties {
+    AdultMode.loaded?.enabled.value;
+    AdultTitles.loaded?.revision.value;
+    return partiesOpenTo(parties,
+        locked: (detailUrl) => adultTitleLocked(path: detailUrl));
+  }
+
   /// What the home strip shows: public rooms only, most viewers first.
-  List<WatchParty> get stripParties => publicParties(parties);
+  List<WatchParty> get stripParties => publicParties(openParties);
 
   /// What the View-all page shows: every live room (private ones badged),
   /// most viewers first, narrowed by [query].
   List<WatchParty> get visibleParties =>
-      filterParties(sortPartiesByViewers(parties), query.value);
+      filterParties(sortPartiesByViewers(openParties), query.value);
 
   /// Read fresh off the cached `serverConfig` on every access rather than
   /// frozen once at `onInit` — same source `AdsService` reads (see

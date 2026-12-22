@@ -24,6 +24,8 @@ import 'package:suraj_anime/app/model/episode_info.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart'
     show preferredAudioLanguage, sessionAudioPick;
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
+import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -214,6 +216,13 @@ class DownloadService extends GetxService {
     return source.watchServers(episodeId, type);
   }
 
+  /// Whether a download is closed to this viewer: an 18+ title while 18+
+  /// mode is off ([downloadLocked]). Such a download is neither queued nor
+  /// resumed, and the queue passes over it. A field so a test can decide.
+  bool Function(DownloadItem item) isLocked = downloadLocked;
+
+  Worker? _adultModeWorker;
+
   /// How long a subtitle file may take. Subtitles are best effort and are
   /// never allowed to hold the video up.
   Duration subtitleTimeout = const Duration(seconds: 8);
@@ -261,10 +270,18 @@ class DownloadService extends GetxService {
     unawaited(_rebuildFromDisk().catchError((Object e, StackTrace s) {
       recordNonFatal(e, s, what: 'Rebuilding the download index from disk');
     }));
+    // 18+ mode turned on: whatever the queue was passing over may run now.
+    final mode = AdultMode.loaded;
+    if (mode != null) {
+      _adultModeWorker = ever<bool>(mode.enabled, (on) {
+        if (on) _pump();
+      });
+    }
   }
 
   @override
   void onClose() {
+    _adultModeWorker?.dispose();
     _server?.stop();
     super.onClose();
   }
@@ -435,10 +452,14 @@ class DownloadService extends GetxService {
 
   // ---------------------------------------------------------------- actions
 
+  /// Queues [item]. Does nothing for a download that is closed to this
+  /// viewer ([isLocked]); the pages that offer downloads say why before
+  /// they get here.
   Future<void> enqueue({
     required DownloadItem item,
     required DownloadManifest manifest,
   }) async {
+    if (isLocked(item)) return;
     final existing = items.firstWhereOrNull((i) => i.key == item.key);
     if (existing != null &&
         existing.status != DownloadStatus.failed &&
@@ -478,9 +499,11 @@ class DownloadService extends GetxService {
     }
   }
 
+  /// Puts a paused or failed download back in the queue; one that is closed
+  /// to this viewer ([isLocked]) stays as it is.
   Future<void> resume(String key) async {
     final item = items.firstWhereOrNull((i) => i.key == key);
-    if (item == null) return;
+    if (item == null || isLocked(item)) return;
     if (item.status == DownloadStatus.paused ||
         item.status == DownloadStatus.failed) {
       await _setStatus(key, DownloadStatus.queued, clearFailReason: true);
@@ -527,8 +550,10 @@ class DownloadService extends GetxService {
 
   Future<void> _pump() async {
     if (_activeKey != null) return;
-    final next =
-        items.firstWhereOrNull((i) => i.status == DownloadStatus.queued);
+    // A queued download of a title that has since been locked waits where
+    // it is; the rest of the queue goes on past it.
+    final next = items.firstWhereOrNull(
+        (i) => i.status == DownloadStatus.queued && !isLocked(i));
     if (next == null) {
       _updateWakelock(false);
       return;

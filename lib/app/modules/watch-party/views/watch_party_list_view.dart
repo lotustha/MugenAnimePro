@@ -96,7 +96,9 @@ class _WatchPartyListViewState extends State<WatchPartyListView> {
               child: Obx(() {
                 final loading = controller.loading.value;
                 final query = controller.query.value;
-                final all = controller.parties;
+                // Rooms this viewer is not shown at all (a locked 18+
+                // title) do not count as live for the empty state either.
+                final all = controller.openParties;
                 final visible = controller.visibleParties;
 
                 if (loading && all.isEmpty) return _ShimmerRows(inset: inset);
