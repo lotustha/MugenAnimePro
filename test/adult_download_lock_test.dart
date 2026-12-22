@@ -2,12 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart' as dio;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/data/offline/download_service.dart';
+import 'package:suraj_anime/app/data/offline/offline_episode_rows.dart';
+import 'package:suraj_anime/app/data/offline/offline_mode_policy.dart';
+import 'package:suraj_anime/app/data/sources/catalogue.dart';
+import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
+import 'package:suraj_anime/app/model/episode.dart';
 import 'package:suraj_anime/app/model/download_item.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
 import 'package:suraj_anime/app/modules/downloads/controllers/downloads_controller.dart';
@@ -122,12 +128,22 @@ class _Downloads extends GetxService implements DownloadService {
   /// The titles asked about.
   final asked = <String>[];
 
+  /// The titles that were asked about and did not answer.
+  final unanswered = <String>{};
+
+  @override
+  bool adultAskedInVain(String detailUrl) => unanswered.contains(detailUrl);
+
   @override
   Future<bool?> learnAdult(String detailUrl) async {
     asked.add(detailUrl);
     await adultGate?.future;
     final adult = adultAnswer;
-    if (adult == null) return null;
+    if (adult == null) {
+      unanswered.add(detailUrl);
+      return null;
+    }
+    unanswered.remove(detailUrl);
     for (var i = 0; i < items.length; i++) {
       if (!items[i].adultKnown && items[i].animeDetailUrl == detailUrl) {
         items[i] = items[i].copyWith(isAdult: adult);
@@ -144,6 +160,35 @@ class _Downloads extends GetxService implements DownloadService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The Sub/Dub catalogue, counting the episode lists it was asked for.
+class _Source implements CatalogueSource {
+  final episodesAsked = <String>[];
+
+  @override
+  CatalogueId get id => CatalogueId.anikoto;
+
+  @override
+  Future<List<Episode>> episodes(String ref) async {
+    episodesAsked.add(ref);
+    return [Episode(title: 'Episode 1', episodeLink: '$ref\$ep=1\$id=1')];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Catalogue extends Catalogue {
+  final source = _Source();
+
+  @override
+  // The real one builds its sources from the server config.
+  // ignore: must_call_super
+  void onInit() {}
+
+  @override
+  CatalogueSource sourceById(CatalogueId id) => source;
 }
 
 /// The offline player's route for these tests: the real controller, no
@@ -453,18 +498,144 @@ void main() {
       var online = false;
       service.adultOf = (detailUrl) async {
         asked.add(detailUrl);
-        if (!online) throw StateError('offline');
+        if (!online) throw const SocketException('no route to host');
         return detailUrl == subDubAdult;
       };
       await service.backfillAdultFlags();
-      expect(asked, hasLength(1), reason: 'the first failure ends the round');
+      expect(asked, hasLength(DownloadService.adultBackfillNetworkMisses),
+          reason: 'a dead network ends the round after a couple of tries');
       expect(itemOf('a1').adultKnown, isFalse);
       expect(onDisk('a1').containsKey('isAdult'), isFalse);
+      expect(service.adultAskedInVain(subDubAdult), isTrue);
 
       online = true;
       await service.backfillAdultFlags();
       expect(itemOf('a1').isAdult, isTrue);
       expect(itemOf('n1').adultKnown, isTrue);
+      expect(service.adultAskedInVain(subDubAdult), isFalse,
+          reason: 'an answer takes the title off the list of misses');
+    });
+
+    group('a title the catalogue can no longer answer for', () {
+      const gone = '/series/gone-with-the-old-source/';
+      const hung = '/series/never-answers/';
+
+      // Newest first is the order the round asks in: the dead title is the
+      // first one asked, at every launch.
+      setUp(() async {
+        putOnDisk(_oldItem('g1', detailUrl: gone, minute: 30));
+        await service.rebuildIndexFromDisk();
+      });
+
+      test(
+          'does not end the round: every title behind it is still asked, '
+          'and an 18+ one among them is closed', () async {
+        service.adultOf = (detailUrl) async {
+          asked.add(detailUrl);
+          if (detailUrl == gone) {
+            throw const FormatException('the details answer is not a title');
+          }
+          return detailUrl == subDubAdult;
+        };
+        await service.backfillAdultFlags();
+
+        expect(asked.first, gone, reason: 'it is the first one asked');
+        expect(asked, unorderedEquals([gone, subDubAdult, '/series/naruto/']));
+        expect(itemOf('g1').adultKnown, isFalse);
+        expect(onDisk('g1').containsKey('isAdult'), isFalse);
+        for (final key in ['a1', 'a2']) {
+          expect(itemOf(key).isAdult, isTrue, reason: key);
+          expect(onDisk(key)['isAdult'], isTrue, reason: key);
+          expect(service.isLocked(itemOf(key)), isTrue, reason: key);
+        }
+        expect(itemOf('n1').adultKnown, isTrue);
+        expect(service.adultAskedInVain(gone), isTrue);
+        expect(service.adultAskedInVain(subDubAdult), isFalse);
+      });
+
+      test('a refusal the server itself sent is the title\'s, not the '
+          'network\'s', () async {
+        final request = dio.RequestOptions(path: gone);
+        service.adultOf = (detailUrl) async {
+          asked.add(detailUrl);
+          if (detailUrl == gone) {
+            throw dio.DioException(
+              requestOptions: request,
+              type: dio.DioExceptionType.badResponse,
+              response:
+                  dio.Response<void>(requestOptions: request, statusCode: 404),
+            );
+          }
+          return false;
+        };
+        await service.backfillAdultFlags();
+        expect(asked, hasLength(3));
+        expect(itemOf('a1').adultKnown, isTrue);
+        expect(itemOf('n1').adultKnown, isTrue);
+      });
+
+      test('one title whose request hangs does not end the round either',
+          () async {
+        putOnDisk(_oldItem('h1', detailUrl: hung, minute: 40));
+        await service.rebuildIndexFromDisk();
+        service.adultOf = (detailUrl) async {
+          asked.add(detailUrl);
+          if (detailUrl == hung) throw TimeoutException('no answer');
+          if (detailUrl == gone) throw StateError('names no title');
+          return detailUrl == subDubAdult;
+        };
+        await service.backfillAdultFlags();
+        expect(asked, hasLength(4), reason: 'hung, gone, and the two others');
+        expect(itemOf('a1').isAdult, isTrue);
+        expect(itemOf('n1').adultKnown, isTrue);
+      });
+
+      test('the next round asks it last, behind what was never asked',
+          () async {
+        service.adultOf = (detailUrl) async {
+          asked.add(detailUrl);
+          if (detailUrl == gone) throw const FormatException('not a title');
+          return detailUrl == subDubAdult;
+        };
+        await service.backfillAdultFlags();
+        expect(asked.first, gone);
+
+        // An older download turns up (the oldest: it would be asked last).
+        putOnDisk(_oldItem('z1', detailUrl: '/series/zeta/', minute: 0));
+        await service.rebuildIndexFromDisk();
+        asked.clear();
+        await service.backfillAdultFlags();
+        expect(asked, ['/series/zeta/', gone],
+            reason: 'never asked before, so asked first');
+        expect(itemOf('z1').adultKnown, isTrue);
+      });
+    });
+
+    test(
+        'a download that finishes while its 18+ answer is being written '
+        'keeps its finished status on disk', () async {
+      putOnDisk(_oldItem('r1',
+          status: DownloadStatus.paused, detailUrl: subDubAdult, minute: 9));
+      await service.rebuildIndexFromDisk();
+      mode.setEnabled(true);
+      // The answer lands on the download in memory; before its file is
+      // written the download finishes, as its own run would make it.
+      var finished = false;
+      final sub = service.items.listen((list) {
+        if (finished) return;
+        final at = list.indexWhere((i) => i.key == 'r1');
+        if (at < 0 || !list[at].adultKnown) return;
+        finished = true;
+        service.items[at] = list[at].copyWith(status: DownloadStatus.done);
+      });
+      addTearDown(sub.cancel);
+
+      await service.backfillAdultFlags();
+      expect(finished, isTrue);
+      expect(itemOf('r1').status, DownloadStatus.done);
+      expect(onDisk('r1')['isAdult'], isTrue);
+      expect(DownloadItem.fromJson(onDisk('r1')).status, DownloadStatus.done,
+          reason: 'the older status must not be written over the newer one');
     });
 
     test('a queued download of a title that turns out 18+ is paused',
@@ -687,6 +858,54 @@ void main() {
       expect(played, [item]);
       expect(notices, isEmpty);
     });
+
+    group('an unfinished download, with the network back', () {
+      // Offline home still showing, the network reachable again: the one
+      // state in which its unfinished rows can be picked up.
+      const backOnline = OfflineModeState(
+        offline: true,
+        manual: false,
+        net: NetReach.up,
+        backOnline: true,
+      );
+      late _Downloads downloads;
+
+      setUp(() => downloads = _Downloads());
+
+      test('of an 18+ title is not resumed; unlocking resumes it', () {
+        for (final status in [DownloadStatus.paused, DownloadStatus.failed]) {
+          notices.clear();
+          downloads.resumed.clear();
+          mode.turnOff();
+          finishOfflineDownload(backOnline, downloads,
+              _item('x', status: status, isAdult: true));
+          expect(downloads.resumed, isEmpty, reason: '$status');
+          expect(notices, hasLength(1), reason: '$status');
+
+          mode.setEnabled(true);
+          notices.single.$2!();
+          expect(downloads.resumed, ['x'], reason: '$status');
+        }
+      });
+
+      test('of a title on the known list is closed the same', () {
+        titles.mark(_adultPath, adult: true);
+        finishOfflineDownload(backOnline, downloads,
+            _item('x', status: DownloadStatus.paused, detailUrl: _adultPath));
+        expect(downloads.resumed, isEmpty);
+        expect(notices, hasLength(1));
+      });
+
+      test('of an ordinary title, or with the mode on, is resumed', () {
+        finishOfflineDownload(
+            backOnline, downloads, _item('y', status: DownloadStatus.paused));
+        mode.setEnabled(true);
+        finishOfflineDownload(backOnline, downloads,
+            _item('x', status: DownloadStatus.failed, isAdult: true));
+        expect(downloads.resumed, ['y', 'x']);
+        expect(notices, isEmpty);
+      });
+    });
   });
 
   group('the offline player', () {
@@ -890,6 +1109,85 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets(
+        'a title that gave no answer once is not waited for again: the '
+        'episode opens at once, it is asked behind it, and a late 18+ '
+        'answer still closes the player', (tester) async {
+      downloads.items.add(_oldItem('x', detailUrl: 'overflow-uncut-1a2b3'));
+      await pumpApp(tester);
+      await open(tester, 'x');
+      expect(downloads.opened, ['x'], reason: 'no answer: it plays');
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      // This time the catalogue takes its time.
+      downloads.adultGate = Completer<void>();
+      downloads.adultAnswer = true;
+      unawaited(Get.toNamed<void>(Routes.OFFLINE_PLAYER, arguments: 'x'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(downloads.opened, ['x', 'x'],
+          reason: 'the file is on the device; nothing holds it back twice');
+      expect(downloads.asked, hasLength(2), reason: 'asked again all the same');
+      expect(find.text('offline player'), findsOneWidget);
+
+      downloads.adultGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('offline player'), findsNothing);
+      expect(find.text('downloads page'), findsOneWidget);
+      expect(notices, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'the episode drawer of a Sub/Dub download that does not say asks '
+        'first: an 18+ title closes the player and no episode list is '
+        'fetched', (tester) async {
+      final catalogue = Get.put<Catalogue>(_Catalogue()) as _Catalogue;
+      // Opened while nothing could be locked, so nobody was asked then.
+      mode.setEnabled(true);
+      downloads.items.add(_oldItem('x', detailUrl: 'overflow-uncut-1a2b3'));
+      downloads.adultAnswer = true;
+      await pumpApp(tester);
+      await open(tester, 'x');
+      expect(downloads.asked, isEmpty);
+      mode.turnOff();
+      await tester.pumpAndSettle();
+      expect(find.text('offline player'), findsOneWidget,
+          reason: 'nothing says it is 18+ yet');
+
+      Get.find<OfflinePlayerController>().toggleEpisodesPanel();
+      await tester.pumpAndSettle();
+      expect(downloads.asked, ['overflow-uncut-1a2b3']);
+      expect(catalogue.source.episodesAsked, isEmpty);
+      expect(find.text('offline player'), findsNothing);
+      expect(find.text('downloads page'), findsOneWidget);
+      expect(notices, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('that drawer lists the episodes of a title that is not 18+',
+        (tester) async {
+      final catalogue = Get.put<Catalogue>(_Catalogue()) as _Catalogue;
+      mode.setEnabled(true);
+      downloads.items.add(_oldItem('y', detailUrl: 'frieren-9z8y7'));
+      downloads.adultAnswer = false;
+      await pumpApp(tester);
+      await open(tester, 'y');
+      mode.turnOff();
+      await tester.pumpAndSettle();
+
+      Get.find<OfflinePlayerController>().toggleEpisodesPanel();
+      await tester.pumpAndSettle();
+      expect(downloads.asked, ['frieren-9z8y7']);
+      expect(catalogue.source.episodesAsked, ['frieren-9z8y7']);
+      expect(find.text('offline player'), findsOneWidget);
+      expect(notices, isEmpty);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('with 18+ mode on nobody is asked before it plays',
         (tester) async {
       mode.setEnabled(true);
@@ -965,6 +1263,39 @@ void main() {
       expect(c.downloadKey, 'y');
       expect(downloads.opened, ['y'], reason: 'the locked one was not opened');
       expect(notices, hasLength(1));
+
+      // Unlock on that notice moves on to the episode it refused.
+      mode.setEnabled(true);
+      notices.single.$2!();
+      await tester.pump();
+      await tester.pump();
+      expect(c.downloadKey, 'x');
+      expect(downloads.opened, ['y', 'x']);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'an unfinished 18+ episode in the drawer is not resumed; '
+        'unlocking from the notice resumes it', (tester) async {
+      final locked = _item('x',
+          status: DownloadStatus.paused, isAdult: true, minute: 1);
+      downloads.items.addAll([_item('y'), locked]);
+      await pumpApp(tester);
+      await open(tester, 'y');
+      final c = Get.find<OfflinePlayerController>();
+
+      await c.onEpisodeRowTap(OfflineEpisodeRow(
+        episode: Episode(title: 'E x', episodeLink: locked.episodeLink),
+        download: locked,
+      ));
+      expect(downloads.resumed, isEmpty);
+      expect(notices, hasLength(1));
+
+      mode.setEnabled(true);
+      notices.single.$2!();
+      expect(downloads.resumed, ['x']);
 
       Get.key.currentState!.pop();
       await tester.pumpAndSettle();

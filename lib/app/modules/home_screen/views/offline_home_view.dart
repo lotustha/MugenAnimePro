@@ -44,6 +44,36 @@ void playOfflineDownload(DownloadItem item) {
   Get.toNamed(Routes.OFFLINE_PLAYER, arguments: item.key);
 }
 
+/// A tap on a download that is not finished, on the offline home, while
+/// the network stands as [s]. Finishing it needs the network, which offline
+/// is either missing or switched off; with one, a paused or failed download
+/// is picked up again. One of an 18+ title stays where it is while 18+ mode
+/// is off: said with the way to unlock, which then picks it up.
+void finishOfflineDownload(
+    OfflineModeState s, DownloadService downloads, DownloadItem item) {
+  if (s.net == NetReach.down || (!s.manual && !s.backOnline)) {
+    OfflineModeService.needsInternet(
+        'Connect to the internet to finish this download.');
+    return;
+  }
+  if (s.manual) {
+    AppNotice.show(
+      title: 'Offline mode is on',
+      message: 'Turn it off to finish this download.',
+      icon: Icons.cloud_off_outlined,
+    );
+    return;
+  }
+  if (item.status == DownloadStatus.paused ||
+      item.status == DownloadStatus.failed) {
+    if (downloadLocked(item)) {
+      showAdultLockedNotice(onUnlocked: () => downloads.resume(item.key));
+      return;
+    }
+    downloads.resume(item.key);
+  }
+}
+
 /// `divide-outline-variant/60` and `surface-container-low/60`.
 const Color _divider = Color(0x99434655);
 const Color _panel = Color(0x99181C22);
@@ -203,39 +233,12 @@ class _DownloadsLive extends StatelessWidget {
         banner: OfflineStatusLive(mode: mode),
         onFilter: onFilter,
         onPlay: playOfflineDownload,
-        onUnfinished: (item) => _unfinished(mode, downloads, item),
+        onUnfinished: (item) =>
+            finishOfflineDownload(mode.state.value, downloads, item),
         onRemove: (item) => confirmDeleteDownload(item, downloads: downloads),
         onOpenManga: _openManga,
       );
     });
-  }
-
-  /// A download that is not finished. Finishing it needs the network, which
-  /// offline is either missing or switched off.
-  static void _unfinished(
-      OfflineModeService mode, DownloadService downloads, DownloadItem item) {
-    final s = mode.state.value;
-    if (s.net == NetReach.down || (!s.manual && !s.backOnline)) {
-      OfflineModeService.needsInternet(
-          'Connect to the internet to finish this download.');
-      return;
-    }
-    if (s.manual) {
-      AppNotice.show(
-        title: 'Offline mode is on',
-        message: 'Turn it off to finish this download.',
-        icon: Icons.cloud_off_outlined,
-      );
-      return;
-    }
-    if (item.status == DownloadStatus.paused ||
-        item.status == DownloadStatus.failed) {
-      if (downloadLocked(item)) {
-        showAdultLockedNotice(onUnlocked: () => downloads.resume(item.key));
-        return;
-      }
-      downloads.resume(item.key);
-    }
   }
 
   static void _openManga(OfflineManga m) {

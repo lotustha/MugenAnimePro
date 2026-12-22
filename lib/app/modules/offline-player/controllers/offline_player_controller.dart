@@ -199,17 +199,34 @@ class OfflinePlayerController extends GetxController
       !OfflineModeService.noNetwork;
 
   /// Asks whether [d]'s title is 18+ (the answer is saved with the download,
-  /// so this happens once), then opens the episode or turns it away. Bounded
-  /// by [kAdultGuardFetchTimeout]: with no answer in time it plays, as it
+  /// so this happens once), waiting at most [kAdultGuardFetchTimeout] for
+  /// it. With no answer in time the caller goes by what is known, as it
   /// would offline.
-  Future<void> _askThenOpen(DownloadItem d) async {
+  ///
+  /// A title that already failed to answer this launch (its path is gone
+  /// from the catalogue, say) is asked again but not waited for: the viewer
+  /// has paid for that wait once, and the file is on the device. An 18+
+  /// answer that does come closes the page through the download list
+  /// ([_onItemsChanged]).
+  ///
+  /// [wait] false asks without waiting at all.
+  Future<void> _askAdult(DownloadItem d, {bool wait = true}) async {
+    final behind = !wait || _downloads.adultAskedInVain(d.animeDetailUrl);
+    final answer = _downloads.learnAdult(d.animeDetailUrl);
+    if (behind) {
+      unawaited(answer.then<void>((_) {}, onError: (_) {}));
+      return;
+    }
     try {
-      await _downloads
-          .learnAdult(d.animeDetailUrl)
-          .timeout(kAdultGuardFetchTimeout);
+      await answer.timeout(kAdultGuardFetchTimeout);
     } catch (_) {
       // No answer: decided on what is known.
     }
+  }
+
+  /// [_askAdult], then opens the episode or turns it away.
+  Future<void> _askThenOpen(DownloadItem d) async {
+    await _askAdult(d);
     if (isClosed || _turnedAway) return;
     if (_locked(downloadKey)) return _turnAwayLocked();
     unawaited(_init());
@@ -536,9 +553,11 @@ class OfflinePlayerController extends GetxController
         // A download that does not say whether its title is 18+: the Hindi
         // branch below learns it from the details it fetches anyway, this
         // one has to ask. A title that turns out locked stops here.
+        // With 18+ mode on nothing can be locked, so the answer is only
+        // written down and the list does not wait for it.
         if (!current.adultKnown) {
-          await _downloads.learnAdult(current.animeDetailUrl);
-          if (isClosed) return;
+          await _askAdult(current, wait: _unanswered(current));
+          if (isClosed || _turnedAway) return;
           if (_locked(downloadKey)) return _turnAwayLocked();
         }
         // One list per Sub/Dub title, no seasons: the catalogue that owns it.
@@ -639,13 +658,13 @@ class OfflinePlayerController extends GetxController
             return;
           }
           if (downloadLocked(d)) {
-            showAdultLockedNotice();
+            // Unlocking from the notice carries the tap out after all.
+            showAdultLockedNotice(onUnlocked: () {
+              if (!isClosed) _resumeFromDrawer(d.key);
+            });
             return;
           }
-          // Same rule as the watch page: the gate was passed when this
-          // download first started, so resume skips it.
-          _autoPlayKey = d.key;
-          _downloads.resume(d.key);
+          _resumeFromDrawer(d.key);
           return;
       }
     }
@@ -655,6 +674,14 @@ class OfflinePlayerController extends GetxController
       return;
     }
     await _startDrawerDownload(row.episode);
+  }
+
+  /// Finishes the unfinished download [key] and plays it when it is done.
+  /// Same rule as the watch page: the gate was passed when this download
+  /// first started, so resume skips it.
+  void _resumeFromDrawer(String key) {
+    _autoPlayKey = key;
+    _downloads.resume(key);
   }
 
   /// How long the drawer waits for the backend's servers before treating the
@@ -895,7 +922,10 @@ class OfflinePlayerController extends GetxController
     // The next episode is asked like the first was: a locked one does not
     // replace what is playing.
     if (_locked(key)) {
-      showAdultLockedNotice();
+      // Unlocking from the notice moves on to it after all.
+      showAdultLockedNotice(onUnlocked: () {
+        if (!isClosed && !_turnedAway) unawaited(_swapTo(key));
+      });
       return;
     }
     // Whatever is still opening is no longer the episode on screen; its

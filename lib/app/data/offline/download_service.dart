@@ -14,6 +14,7 @@ import 'package:suraj_anime/app/data/offline/download_index.dart';
 import 'package:suraj_anime/app/data/offline/fireplayer_client.dart';
 import 'package:suraj_anime/app/data/offline/hls_playlists.dart';
 import 'package:suraj_anime/app/data/offline/offline_media_server.dart';
+import 'package:suraj_anime/app/data/offline/offline_mode_service.dart';
 import 'package:suraj_anime/app/data/offline/offline_play_failure.dart';
 import 'package:suraj_anime/app/data/offline/pinned_http_client.dart';
 import 'package:suraj_anime/app/data/sources/anikoto_source.dart';
@@ -51,6 +52,36 @@ Future<void> deleteDirIfPresent(Directory dir) async {
     // it arrived across an async gap. The user asked for this to be gone; it
     // is gone or it is going.
     recordNonFatal(e, s, what: 'Deleting the download directory ${dir.path}');
+  }
+}
+
+/// Whether [error], from asking a catalogue about a title, reads as "there
+/// is no network" rather than "this title could not answer": the request
+/// never connected, or ran out of time. A refusal the server itself sent
+/// (a 404 for a path it no longer has), or an answer that could not be
+/// read, is the title's own.
+bool adultAskLooksOffline(Object error) {
+  if (error is TimeoutException ||
+      error is SocketException ||
+      error is HandshakeException) {
+    return true;
+  }
+  if (error is! DioException) return false;
+  switch (error.type) {
+    case DioExceptionType.connectionTimeout:
+    case DioExceptionType.sendTimeout:
+    case DioExceptionType.receiveTimeout:
+    case DioExceptionType.connectionError:
+      return true;
+    case DioExceptionType.unknown:
+      final cause = error.error;
+      return cause is SocketException ||
+          cause is HandshakeException ||
+          cause is TimeoutException;
+    case DioExceptionType.badCertificate:
+    case DioExceptionType.badResponse:
+    case DioExceptionType.cancel:
+      return false;
   }
 }
 
@@ -248,6 +279,23 @@ class DownloadService extends GetxService {
   /// The titles being asked about right now, so two askers share one request.
   final _adultAsks = <String, Future<bool?>>{};
 
+  /// The titles asked about this launch that did not answer, by title key:
+  /// true where the failure read as "no network" ([adultAskLooksOffline]),
+  /// false where the network answered and the title could not (a path the
+  /// catalogue no longer serves). An answer takes the title out again.
+  final _adultMisses = <String, bool>{};
+
+  /// How many titles in a row may fail the way a dead network fails before
+  /// a round of [backfillAdultFlags] gives up. One is not enough: a single
+  /// title whose request hangs would end the round for all the others.
+  static const adultBackfillNetworkMisses = 2;
+
+  /// Whether the title at [detailUrl] was asked about this launch and did
+  /// not answer. Whoever would wait for [learnAdult] before playing a file
+  /// that is already on the device has then waited once, and need not again.
+  bool adultAskedInVain(String detailUrl) =>
+      _adultMisses.containsKey(adultTitleKey(detailUrl));
+
   /// The launch-time disk scan; what is learned about a download is written
   /// only after it, or the scan would put the older copy back.
   Future<void> _scanned = Future<void>.value();
@@ -359,24 +407,27 @@ class DownloadService extends GetxService {
     try {
       adult = await adultOf(detailUrl).timeout(adultAskBudget);
       await _scanned;
-    } catch (_) {
+    } catch (e) {
+      _adultMisses[title] = adultAskLooksOffline(e);
       return null;
     }
-    final stamped = <DownloadItem>[];
+    _adultMisses.remove(title);
+    final stamped = <String>[];
     for (var i = 0; i < items.length; i++) {
       final item = items[i];
       if (item.adultKnown || adultTitleKey(item.animeDetailUrl) != title) {
         continue;
       }
-      stamped.add(items[i] = item.copyWith(isAdult: adult));
+      items[i] = item.copyWith(isAdult: adult);
+      stamped.add(item.key);
     }
     if (stamped.isEmpty) return adult;
     _saveIndex();
-    for (final item in stamped) {
+    for (final key in stamped) {
       try {
-        await _writeItemJson(item);
+        await _writeLiveItemJson(key);
       } catch (e, s) {
-        recordNonFatal(e, s, what: 'Saving the 18+ flag of ${item.key}');
+        recordNonFatal(e, s, what: 'Saving the 18+ flag of $key');
       }
     }
     // One of them may be queued or running for a title that is closed.
@@ -388,8 +439,14 @@ class DownloadService extends GetxService {
   /// whether its title is 18+. Until a download says, only the known set can
   /// close it, and that set does not cover Sub/Dub titles nor survive a
   /// cleared app storage. Run at launch and when the network comes back;
-  /// with nothing left to ask it does nothing. Stops at the first title
-  /// that does not answer: the network is most likely down.
+  /// with nothing left to ask it does nothing.
+  ///
+  /// A title that cannot answer (its path is gone from the catalogue, its
+  /// details come back unusable) is passed over and the round goes on: it
+  /// must not keep every title behind it from being asked, launch after
+  /// launch. The round ends early only when the network is the problem: it
+  /// is known to be down, or [adultBackfillNetworkMisses] titles in a row
+  /// failed the way a dead connection fails.
   Future<void> backfillAdultFlags() =>
       _backfill ??= _backfillAdultFlags().whenComplete(() {
         _backfill = null;
@@ -402,8 +459,27 @@ class DownloadService extends GetxService {
         if (!item.adultKnown && adultTitleKey(item.animeDetailUrl).isNotEmpty)
           adultTitleKey(item.animeDetailUrl): item.animeDetailUrl,
     };
-    for (final detailUrl in titles.values) {
-      if (isClosed || await learnAdult(detailUrl) == null) return;
+    // Titles that did not answer earlier this launch are asked last, so the
+    // ones never asked yet do not wait behind them.
+    final order = [
+      for (final title in titles.keys)
+        if (!_adultMisses.containsKey(title)) title,
+      for (final title in titles.keys)
+        if (_adultMisses.containsKey(title)) title,
+    ];
+    var networkMisses = 0;
+    for (final title in order) {
+      if (isClosed || OfflineModeService.noNetwork) return;
+      if (await learnAdult(titles[title]!) != null) {
+        networkMisses = 0;
+        continue;
+      }
+      // The network answered and this title could not: on to the next.
+      if (_adultMisses[title] != true) {
+        networkMisses = 0;
+        continue;
+      }
+      if (++networkMisses >= adultBackfillNetworkMisses) return;
     }
   }
 
@@ -1116,6 +1192,20 @@ class DownloadService extends GetxService {
     if (!await dir.exists()) return;
     await File('${dir.path}${Platform.pathSeparator}item.json')
         .writeAsString(jsonEncode(item.toJson()));
+  }
+
+  /// Writes [key]'s `item.json` from the download as [items] holds it at
+  /// the moment of writing. For a writer that changed one field some awaits
+  /// ago: the copy it made then may be behind by now (the download finished
+  /// meanwhile), and writing that copy would put the older status back on
+  /// disk, where the next launch reads it.
+  Future<void> _writeLiveItemJson(String key) async {
+    final dir = await _dirFor(key);
+    if (!await dir.exists()) return;
+    final live = items.firstWhereOrNull((i) => i.key == key);
+    if (live == null) return;
+    await File('${dir.path}${Platform.pathSeparator}item.json')
+        .writeAsString(jsonEncode(live.toJson()));
   }
 
   // ------------------------------------------------------------------ misc
