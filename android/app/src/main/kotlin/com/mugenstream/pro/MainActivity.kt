@@ -1,6 +1,7 @@
 package com.mugenstream.pro
 
 import android.app.WallpaperManager
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.os.Build
@@ -64,6 +65,8 @@ class MainActivity : FlutterActivity() {
         AdEnvChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
         // Google Cast; the SDK starts only when Dart asks (CastBridge.kt).
         CastBridge.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        // 18+ unlock: the phone's own lock (DeviceLockChannel.kt).
+        DeviceLockChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.mugenstream.pro/secure_screen",
@@ -207,6 +210,13 @@ class MainActivity : FlutterActivity() {
         interceptVolumeKeys = false
         volumeKeySink = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    // Android 7-10 confirm the lock on a system screen that answers here.
+    // Everything else still goes to the plugins (sign-in, share).
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (DeviceLockChannel.onActivityResult(requestCode, resultCode)) return
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     // dispatchKeyEvent, not onKeyDown: FlutterView consumes key events before
