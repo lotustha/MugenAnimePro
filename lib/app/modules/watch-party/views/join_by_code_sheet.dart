@@ -66,6 +66,12 @@ class _JoinByCodeSheetState extends State<JoinByCodeSheet> {
       _formatError = null;
       _joining = true;
     });
+    // The code is on its way, so the keyboard goes: every answer from here
+    // that is not the room itself is a notice at the bottom of the screen
+    // (the title is 18+, the party is full or over), exactly where the
+    // keyboard stands. Behind it, all the viewer saw was the button stop
+    // spinning.
+    FocusManager.instance.primaryFocus?.unfocus();
     try {
       final service = Get.find<WatchPartyService>();
       final party = await service.joinByCode(code);
@@ -86,7 +92,11 @@ class _JoinByCodeSheetState extends State<JoinByCodeSheet> {
       // be fetched. [admitJoinedByCode] does all three in that order and
       // undoes the join (members only) on every way out but "admitted".
       final host = isPartyHost(party);
-      final (admission, title) = await admitJoinedByCode(party);
+      // Refused for the lock, the member is out of the room again:
+      // unlocking from the notice sends the same code once more.
+      final (admission, title) = await admitJoinedByCode(party, onUnlocked: () {
+        if (mounted) _submit();
+      });
       if (admission != PartyAdmission.admitted) {
         if (mounted) setState(() => _joining = false);
         return;

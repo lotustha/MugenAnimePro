@@ -8,6 +8,7 @@ import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/model/watch_party.dart';
 import 'package:suraj_anime/app/modules/watch-party/controllers/watch_party_list_controller.dart';
+import 'package:suraj_anime/app/modules/watch-party/views/join_by_code_sheet.dart';
 import 'package:suraj_anime/app/modules/watch-party/views/watch_party_navigation.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
@@ -16,6 +17,7 @@ import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/watch_party_rules.dart';
 import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
+import 'package:suraj_anime/widget/kiro/kiro_page_parts.dart';
 
 import 'support/storage_probe.dart';
 
@@ -134,8 +136,14 @@ class _Port implements PartyJoinPort {
     openedAsHost = asHost;
   }
 
+  /// What Unlock on the last locked notice would run.
+  VoidCallback? unlocked;
+
   @override
-  void sayLocked() => calls.add('say:locked');
+  void sayLocked({VoidCallback? onUnlocked}) {
+    calls.add('say:locked');
+    unlocked = onUnlocked;
+  }
 
   @override
   void sayCouldNotOpen() => calls.add('say:unavailable');
@@ -146,6 +154,18 @@ class _Port implements PartyJoinPort {
 
 class _Service extends GetxService implements WatchPartyService {
   final left = <int>[];
+
+  /// The invite codes sent, and what the server makes of them.
+  final codes = <String>[];
+  Object? joinError;
+
+  @override
+  Future<WatchParty> joinByCode(String code) async {
+    codes.add(code);
+    final error = joinError;
+    if (error != null) throw error;
+    return _party(isPrivate: true);
+  }
 
   @override
   Future<void> leaveParty(int id) async => left.add(id);
@@ -257,6 +277,139 @@ void main() {
           title: _title(), joinError: WatchPartyException('Party is full'));
       await joinAndOpenParty(_party(), port: port);
       expect(port.calls, ['resolve', 'ad', 'join', 'say:failed']);
+    });
+
+    test(
+        'Unlock on the refusal carries the tap out: the party is joined '
+        'and opened once the mode is on', () async {
+      final port = _Port(title: _title(isAdult: true));
+      await joinAndOpenParty(_party(), port: port);
+      expect(port.calls, ['resolve', 'say:locked']);
+      expect(port.unlocked, isNotNull);
+
+      // What the notice runs after the phone has confirmed the viewer.
+      mode.setEnabled(true);
+      port.calls.clear();
+      port.unlocked!();
+      await pumpEventQueue();
+      expect(port.calls, ['resolve', 'ad', 'join', 'open']);
+      expect(port.openedAsHost, isFalse);
+    });
+  });
+
+  group('the join-by-code sheet', () {
+    late _Service service;
+    late List<(String, List<dynamic>)> opened;
+    late bool titleIsAdult;
+
+    setUp(() {
+      service = Get.put<WatchPartyService>(_Service()) as _Service;
+      opened = [];
+      titleIsAdult = true;
+      partyRoomNavigateOverride = (route, args) => opened.add((route, args));
+      partyTitleFetchOverride =
+          (party) async => _title(isAdult: titleIsAdult);
+    });
+
+    tearDown(() => partyViewerUidOverride = null);
+
+    Future<void> submit(WidgetTester tester) async {
+      await tester.pumpWidget(GetMaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+                onPressed: () => JoinByCodeSheet.show(context),
+                child: const Text('enter a code')),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('enter a code'));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue,
+          reason: 'the field takes the keyboard as the sheet opens');
+      await tester.enterText(find.byType(TextField), 'abc234');
+      await tester.tap(find.text('Join party'));
+      await tester.pumpAndSettle();
+    }
+
+    bool spinning(WidgetTester tester) =>
+        tester.widget<KiroPrimaryButton>(find.byType(KiroPrimaryButton)).loading;
+
+    testWidgets(
+        'a member on an 18+ party: taken out again, told with Unlock, and '
+        'the keyboard is out of the notice\'s way', (tester) async {
+      partyViewerUidOverride = () => 'someone-else';
+      await submit(tester);
+
+      expect(service.codes, ['ABC234']);
+      expect(service.left, [7], reason: 'the join is undone');
+      expect(notices.single.$1, kPartyLockedMessage);
+      expect(notices.single.$2, isNotNull);
+      expect(opened, isEmpty);
+      expect(find.byType(JoinByCodeSheet), findsOneWidget,
+          reason: 'the sheet stays, with the code in it');
+      expect(spinning(tester), isFalse, reason: 'ready for another try');
+      expect(tester.testTextInput.isVisible, isFalse,
+          reason: 'the notice sits where the keyboard was');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'Unlock on that notice sends the code again, and the room opens',
+        (tester) async {
+      // The room's own host re-entering by code: refused the same, never
+      // made to leave, and past the join ad once the title is open.
+      partyViewerUidOverride = () => 'host';
+      await submit(tester);
+      expect(service.left, isEmpty);
+      expect(notices, hasLength(1));
+      expect(spinning(tester), isFalse);
+
+      mode.setEnabled(true);
+      notices.single.$2!();
+      await tester.pumpAndSettle();
+      expect(service.codes, ['ABC234', 'ABC234']);
+      expect(find.byType(JoinByCodeSheet), findsNothing);
+      expect(opened.single.$1, Routes.WATCH_ANIME);
+      expect(service.left, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a code the server turns down keeps the sheet ready',
+        (tester) async {
+      partyViewerUidOverride = () => 'someone-else';
+      service.joinError = WatchPartyException('Party is full');
+      await submit(tester);
+
+      expect(service.codes, ['ABC234']);
+      expect(find.text('Could not join'), findsOneWidget);
+      expect(spinning(tester), isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(opened, isEmpty);
+      // AppNotice's timer.
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('something that is not a code is said under the field, with '
+        'the keyboard left up', (tester) async {
+      await tester.pumpWidget(GetMaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+                onPressed: () => JoinByCodeSheet.show(context),
+                child: const Text('enter a code')),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('enter a code'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'abc');
+      await tester.tap(find.text('Join party'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter the 6-character invite code'), findsOneWidget);
+      expect(service.codes, isEmpty);
+      expect(tester.testTextInput.isVisible, isTrue);
     });
   });
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -36,9 +38,11 @@ class PartyTitle {
   final List<Season> seasons;
 }
 
-/// Test seams: the details fetch and the route.
+/// Test seams: the details fetch, the route and who is signed in.
 @visibleForTesting
 Future<PartyTitle?> Function(WatchParty party)? partyTitleFetchOverride;
+@visibleForTesting
+String? Function()? partyViewerUidOverride;
 @visibleForTesting
 void Function(String route, List<dynamic> arguments)?
     partyRoomNavigateOverride;
@@ -134,7 +138,15 @@ Future<void> openWatchParty(WatchParty party,
   final anime = resolved.anime;
   if (adultTitleLocked(isAdult: anime.isAdult, path: party.detailUrl)) {
     if (turnedAwayLeavesParty(isHost: asHost)) await _leaveQuietly(party);
-    showAdultLockedNotice(message: kPartyLockedMessage);
+    // A host is still in the room, so unlocking opens it after all. A
+    // member has just been taken out and joins again from where they came.
+    showAdultLockedNotice(
+      message: kPartyLockedMessage,
+      onUnlocked: asHost
+          ? () => unawaited(
+              openWatchParty(party, asHost: true, title: resolved))
+          : null,
+    );
     return;
   }
   anime.seasonList = resolved.seasons.map((s) => s as Season?).toList();
@@ -186,8 +198,11 @@ bool watchPartyFeatureEnabled() {
 /// through the same taps a member uses. Hosting never needs a pass (spec
 /// 2.3) and the host belongs on the full watch page (spec 6.1), so every
 /// join path checks this before gating or routing.
-bool isPartyHost(WatchParty party) =>
-    partyHostedBy(party, FirebaseAuth.instance.currentUser?.uid);
+bool isPartyHost(WatchParty party) {
+  final uid = partyViewerUidOverride;
+  return partyHostedBy(
+      party, uid != null ? uid() : FirebaseAuth.instance.currentUser?.uid);
+}
 
 /// How [admitToParty] ended.
 enum PartyAdmission {
@@ -227,7 +242,9 @@ abstract class PartyJoinPort {
   Future<void> open(WatchParty joined,
       {required bool asHost, PartyTitle? title});
 
-  void sayLocked();
+  /// Says the party's title is closed, with Unlock on the notice;
+  /// [onUnlocked] runs once 18+ mode is on, to carry the refused tap out.
+  void sayLocked({VoidCallback? onUnlocked});
   void sayCouldNotOpen();
   void sayJoinFailed(Object error);
 }
@@ -265,7 +282,8 @@ class _LivePartyJoin implements PartyJoinPort {
       openWatchParty(joined, asHost: asHost, title: title);
 
   @override
-  void sayLocked() => showAdultLockedNotice(message: kPartyLockedMessage);
+  void sayLocked({VoidCallback? onUnlocked}) => showAdultLockedNotice(
+      message: kPartyLockedMessage, onUnlocked: onUnlocked);
 
   @override
   void sayCouldNotOpen() => _sayPartyCouldNotOpen();
@@ -295,10 +313,14 @@ class _LivePartyJoin implements PartyJoinPort {
 /// by code resolves the code by joining). Every way out but `admitted` then
 /// takes a member out again; never a host, whose leave ends the room for
 /// everybody in it.
+///
+/// [onUnlocked] is what the refusal notice's Unlock runs once 18+ mode is
+/// on: the caller's way of doing the refused tap again.
 Future<(PartyAdmission, PartyTitle?)> admitToParty(
   WatchParty party,
   PartyJoinPort port, {
   required bool joined,
+  VoidCallback? onUnlocked,
 }) async {
   final host = port.isHost(party);
   Future<void> undo() async {
@@ -307,7 +329,7 @@ Future<(PartyAdmission, PartyTitle?)> admitToParty(
 
   if (port.locked(party.detailUrl, null)) {
     await undo();
-    port.sayLocked();
+    port.sayLocked(onUnlocked: onUnlocked);
     return (PartyAdmission.locked, null);
   }
   final title = await port.resolve(party);
@@ -318,7 +340,7 @@ Future<(PartyAdmission, PartyTitle?)> admitToParty(
   }
   if (port.locked(party.detailUrl, title)) {
     await undo();
-    port.sayLocked();
+    port.sayLocked(onUnlocked: onUnlocked);
     return (PartyAdmission.locked, null);
   }
   if (!host && !await port.passGate(party)) {
@@ -329,9 +351,13 @@ Future<(PartyAdmission, PartyTitle?)> admitToParty(
 }
 
 /// [admitToParty] for a party just joined by its invite code, with the real
-/// network, ad and notices. The caller shows its own progress.
-Future<(PartyAdmission, PartyTitle?)> admitJoinedByCode(WatchParty party) =>
-    admitToParty(party, const _LivePartyJoin(spinner: false), joined: true);
+/// network, ad and notices. The caller shows its own progress. A refused
+/// member is out of the room again by the time the notice shows, so
+/// [onUnlocked] is the caller submitting the code once more.
+Future<(PartyAdmission, PartyTitle?)> admitJoinedByCode(WatchParty party,
+        {VoidCallback? onUnlocked}) =>
+    admitToParty(party, const _LivePartyJoin(spinner: false),
+        joined: true, onUnlocked: onUnlocked);
 
 /// Joins a public [party] and opens its room — the one tap path shared by
 /// the home strip's circles and the View-all page's rows, so a join failure
@@ -340,10 +366,16 @@ Future<(PartyAdmission, PartyTitle?)> admitJoinedByCode(WatchParty party) =>
 /// gate is a silent no-op (the gate already showed its own notice where one
 /// is due). The party's own host skips the gate and lands back on the watch
 /// page. Never throws: errors surface as an [AppNotice] and the caller
-/// stays where it was.
+/// stays where it was. Unlocking from the refusal notice runs the tap
+/// again, as it does everywhere else a title is refused.
 Future<void> joinAndOpenParty(WatchParty party, {PartyJoinPort? port}) async {
   final p = port ?? const _LivePartyJoin();
-  final (admission, title) = await admitToParty(party, p, joined: false);
+  final (admission, title) = await admitToParty(
+    party,
+    p,
+    joined: false,
+    onUnlocked: () => unawaited(joinAndOpenParty(party, port: port)),
+  );
   if (admission != PartyAdmission.admitted) return;
   try {
     final joined = await p.join(party);
