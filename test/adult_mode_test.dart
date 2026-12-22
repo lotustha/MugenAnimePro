@@ -14,8 +14,10 @@ import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/controllers/hi_anime_home_controller.dart';
 import 'package:suraj_anime/app/modules/onboarding/controllers/onboarding_controller.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/device_lock.dart';
 import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 
+import 'support/fake_device_lock.dart';
 import 'support/storage_probe.dart';
 
 /// Answers every request with `{}` and remembers the uri it was asked for.
@@ -71,6 +73,13 @@ void main() {
   // catalogue, a sibling host with no adult filter.
   const backend = 'https://hindianime.mugenstream.fun';
   const anikoto = 'https://api.mugenstream.fun/anime/anikoto';
+
+  // Turning the mode on drops the lists cached under the old mode, so every
+  // group that turns it on needs a box to drop them from.
+  setUpAll(() async {
+    useTempStorageDir('gs_adult_mode');
+    await GetStorage.init();
+  });
 
   group('AdultMode flag', () {
     test('is OFF by default and not yet asked', () {
@@ -210,9 +219,17 @@ void main() {
   group('onboarding asks on the way out', () {
     test('Yes is stored and the question marked asked', () async {
       final box = <String, Object?>{};
+      var prompts = 0;
       final controller = OnboardingController(
-          adultMode: memoryMode(box), askAdultMode: () async => true);
+          adultMode: memoryMode(box),
+          askAdultMode: () async => true,
+          // Yes alone no longer turns the mode on: the phone confirms it.
+          unlock: () async {
+            prompts++;
+            return DeviceLockResult.success;
+          });
       await controller.askAdultModeIfNeeded();
+      expect(prompts, 1);
       expect(box[kAdultModeKey], true);
       expect(box[kAdultModeAskedKey], true);
       controller.pageController.dispose();
@@ -343,12 +360,18 @@ void main() {
       await GetStorage.init();
     });
 
+    late FakeDeviceLock phone;
+
     setUp(() {
       box = {};
       AdultMode.debugInstance = memoryMode(box);
+      // The phone's lock, confirming whoever asks.
+      phone = FakeDeviceLock(DeviceLockResult.success);
+      DeviceLock.debugInstance = phone;
     });
     tearDown(() {
       AdultMode.debugInstance = null;
+      DeviceLock.debugInstance = null;
       Get.reset();
     });
 
@@ -393,6 +416,9 @@ void main() {
 
       await tester.tap(find.byType(Switch));
       await tester.pump();
+      // The phone's answer arrives a beat after the tap.
+      await tester.pump();
+      expect(phone.prompts, 1);
       expect(box[kAdultModeKey], true);
       expect(box[kAdultModeAskedKey], true);
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
@@ -400,6 +426,7 @@ void main() {
 
       await tester.tap(find.text('18+ mode'));
       await tester.pump();
+      expect(phone.prompts, 1, reason: 'turning off asks nothing');
       expect(box[kAdultModeKey], false);
       expect(find.text('18+ mode off'), findsOneWidget);
       // Let the notices time out.
@@ -556,7 +583,12 @@ void main() {
     test('turning ON offline keeps the shelves as they are', () async {
       hindi.fail = true;
       bestFails = true;
-      await applyAdultMode(true, mode: mode, box: box, home: () => home);
+      final changed = await applyAdultMode(true,
+          mode: mode,
+          box: box,
+          home: () => home,
+          unlock: () async => DeviceLockResult.success);
+      expect(changed, isTrue);
       expect(home.hinHero, isNotEmpty);
       expect(home.bestWeek, isNotEmpty);
       expect(mode.isOn, isTrue);

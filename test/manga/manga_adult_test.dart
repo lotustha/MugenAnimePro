@@ -1,7 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/data/manga/manga_adult.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/device_lock.dart';
+
+import '../support/storage_probe.dart';
 
 AdultMode _mode(bool on) {
   final box = <String, Object?>{kAdultModeKey: on};
@@ -86,13 +90,27 @@ void main() {
     late MangaAdultGate gate;
     var asked = 0;
     var answer = false;
+    var prompts = 0;
+
+    // Turning the mode on drops the lists cached under the old mode.
+    setUpAll(() async {
+      useTempStorageDir('gs_manga_adult');
+      await GetStorage.init();
+    });
+
     setUp(() {
       asked = 0;
       answer = false;
+      prompts = 0;
       gate = MangaAdultGate.memory(ask: () async {
         asked++;
         return answer;
-      });
+      })
+        // The phone's lock, confirming whoever asks.
+        ..unlock = () async {
+          prompts++;
+          return DeviceLockResult.success;
+        };
     });
 
     test('a title not marked adult is never asked about', () async {
@@ -108,6 +126,7 @@ void main() {
       expect(gate.blocks('h'), isTrue);
       expect(await gate.allow('h'), isFalse);
       expect(asked, 1);
+      expect(prompts, 0);
     });
 
     test('Yes turns 18+ mode on and lets it through', () async {
@@ -116,6 +135,7 @@ void main() {
       gate.mark('h', adult: true);
       answer = true;
       expect(await gate.allow('h'), isTrue);
+      expect(prompts, 1, reason: 'Yes is confirmed by the phone');
       expect(mode.isOn, isTrue);
       expect(gate.blocks('h'), isFalse);
     });
@@ -125,6 +145,7 @@ void main() {
       gate.mark('h', adult: true);
       expect(await gate.allow('h'), isTrue);
       expect(asked, 0);
+      expect(prompts, 0);
     });
 
     test('a later load that finds it safe clears the mark', () {

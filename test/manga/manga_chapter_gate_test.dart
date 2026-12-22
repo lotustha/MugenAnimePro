@@ -10,6 +10,7 @@ import 'package:suraj_anime/app/controllers/ads_service.dart';
 import 'package:suraj_anime/app/data/manga/chapter_gate.dart';
 import 'package:suraj_anime/app/data/manga/manga_adult.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/device_lock.dart';
 import 'package:suraj_anime/app/data/manga/manga_api.dart';
 import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
 import 'package:suraj_anime/app/data/manga/manga_local.dart';
@@ -258,6 +259,8 @@ void main() {
           return answer;
         })
           ..mode = AdultMode(read: (k) => box[k], write: (k, v) => box[k] = v)
+          // The phone's lock, confirming whoever asks.
+          ..unlock = (() async => DeviceLockResult.success)
           ..mark('frieren', adult: true);
         MangaAdultGate.debugInstance = g;
         return g;

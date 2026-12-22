@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/adult_mode_actions.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_parts.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/device_lock.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 
@@ -18,9 +19,11 @@ const String kAdultModeSummary =
     'Shows adult (18+) anime titles. Off keeps them hidden everywhere in '
     'the app.';
 
-/// What the mode does, for the question: the summary plus where to change it.
+/// What the mode does, for the question: the summary, where to change it,
+/// and what saying Yes leads to.
 const String kAdultModeExplainer =
-    '$kAdultModeSummary You can change this anytime in Settings.';
+    '$kAdultModeSummary You can change this anytime in Settings. '
+    "Turning it on asks for this phone's screen lock.";
 
 /// The two answers, in the order the question lists them. No is first: it is
 /// the preselected answer.
@@ -29,6 +32,26 @@ const String kAdultModeYesLabel = 'Yes, show 18+ titles';
 
 /// The button that confirms the chosen answer.
 const String kAdultModeContinueLabel = 'Continue';
+
+/// Said when the phone asked for its lock and did not accept the answer.
+/// Title and message read as one line: "Could not confirm it's you. 18+
+/// mode stays off."
+const String kAdultUnlockFailedTitle = "Could not confirm it's you";
+const String kAdultUnlockFailedMessage = '18+ mode stays off.';
+
+/// Said when the phone could not ask for its lock at all.
+const String kAdultUnlockUnavailableTitle =
+    "Could not check this phone's lock";
+const String kAdultUnlockUnavailableMessage = 'Try again.';
+
+/// The sheet for a phone with no PIN, pattern or password.
+const String kAdultNoLockTitle = 'Set a screen lock first';
+const String kAdultNoLockBody =
+    "18+ mode is unlocked with this phone's fingerprint, face, PIN, pattern "
+    "or password. Set one in your phone's security settings, then turn 18+ "
+    'mode on again.';
+const String kAdultNoLockSettingsLabel = 'Open security settings';
+const String kAdultNoLockLaterLabel = 'Not now';
 
 /// Confirms a change of 18+ mode with an [AppNotice].
 void showAdultModeNotice(bool on) {
@@ -80,8 +103,212 @@ Future<void> maybeAskAdultModeOnce(BuildContext context) async {
   if (ModalRoute.of(context)?.isCurrent == false) return;
 
   final on = await askAdultModeQuestion(context);
-  final changed = await applyAdultMode(on, answered: true);
-  if (changed) showAdultModeNotice(on);
+  if (on) {
+    // Yes is a request, not the switch: the phone's lock decides. Whatever
+    // it says, the question has been answered and does not come back.
+    await requestAdultModeOn(context.mounted ? context : null);
+    return;
+  }
+  final changed = await applyAdultMode(false, answered: true);
+  if (changed) showAdultModeNotice(false);
+}
+
+/// Turns 18+ mode on for the viewer, if the phone's own lock confirms them,
+/// and tells them how it went. Every place that offers to turn the mode on
+/// (the Settings switch, the 18+ question, a locked title's "Unlock 18+")
+/// calls this; true means the mode is on when it returns.
+///
+///  * confirmed: the "18+ mode on" notice;
+///  * prompt closed by the viewer: nothing at all;
+///  * not accepted, or the phone could not ask: a notice, the mode stays off;
+///  * no screen lock on the phone: a sheet that explains and leads to the
+///    phone's security settings.
+///
+/// [context] is where the sheet is drawn; null, or a page that has gone
+/// meanwhile, falls back to the app's own. With [answered] the attempt
+/// counts as the one-time 18+ question's answer, whichever way it ends.
+/// [mode] and [unlock] replace the app's flag and the phone's prompt (tests).
+Future<bool> requestAdultModeOn(
+  BuildContext? context, {
+  bool answered = true,
+  AdultMode? mode,
+  AdultUnlock? unlock,
+}) async {
+  final outcome = await unlockAdultMode(
+    answered: answered,
+    mode: mode,
+    unlock: unlock,
+    // The caller's page follows the flag; it need not wait for home.
+    waitForLists: false,
+  );
+  switch (outcome) {
+    case AdultUnlockOutcome.alreadyOn:
+      return true;
+    case AdultUnlockOutcome.unlocked:
+      showAdultModeNotice(true);
+      return true;
+    case AdultUnlockOutcome.cancelled:
+      return false;
+    case AdultUnlockOutcome.failed:
+      AppNotice.show(
+        title: kAdultUnlockFailedTitle,
+        message: kAdultUnlockFailedMessage,
+      );
+      return false;
+    case AdultUnlockOutcome.unavailable:
+      AppNotice.show(
+        title: kAdultUnlockUnavailableTitle,
+        message: kAdultUnlockUnavailableMessage,
+      );
+      return false;
+    case AdultUnlockOutcome.noLock:
+      // On the caller's page while it is still there, else on the app's
+      // top context; with neither (no window yet) there is nowhere to draw.
+      if (context != null && context.mounted) {
+        await showAdultNoLockSheet(context);
+      } else {
+        final app = Get.overlayContext ?? Get.context;
+        if (app != null && app.mounted) await showAdultNoLockSheet(app);
+      }
+      return false;
+  }
+}
+
+/// Tells a viewer whose phone has no screen lock why 18+ mode cannot be
+/// turned on, and offers the phone's security settings. The mode is not
+/// turned on from here: with a lock set, the viewer turns it on again.
+Future<void> showAdultNoLockSheet(BuildContext context) async {
+  final open = await showAdultLockedSheet(
+    context,
+    icon: Icons.phonelink_lock_outlined,
+    title: kAdultNoLockTitle,
+    body: kAdultNoLockBody,
+    primaryLabel: kAdultNoLockSettingsLabel,
+    primaryIcon: Icons.settings_outlined,
+    secondaryLabel: kAdultNoLockLaterLabel,
+  );
+  if (!open) return;
+  if (await DeviceLock.instance.openSecuritySettings()) return;
+  AppNotice.show(
+    title: 'Could not open Settings',
+    message: "Open your phone's Settings and set a screen lock under "
+        'Security.',
+    icon: Icons.settings_outlined,
+  );
+}
+
+/// Shows an [AdultLockedSheet] with the 18+ question's chrome. Resolves true
+/// when the viewer took the main button, false for the other button, back, a
+/// tap outside or a swipe down. The sheet only reports the choice; the
+/// caller acts on it.
+Future<bool> showAdultLockedSheet(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String primaryLabel,
+  required IconData primaryIcon,
+  String secondaryLabel = kAdultNoLockLaterLabel,
+  IconData icon = Icons.lock_outline_rounded,
+}) async {
+  final taken = await showModalBottomSheet<bool>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    backgroundColor: KiroTokens.surfaceContainerLow,
+    barrierColor: Colors.black.withValues(alpha: 0.65),
+    shape: const RoundedRectangleBorder(
+      borderRadius:
+          BorderRadius.vertical(top: Radius.circular(KiroTokens.radiusLg)),
+      side: BorderSide(color: KiroTokens.outlineVariant),
+    ),
+    builder: (_) => AdultLockedSheet(
+      icon: icon,
+      title: title,
+      body: body,
+      primaryLabel: primaryLabel,
+      primaryIcon: primaryIcon,
+      secondaryLabel: secondaryLabel,
+    ),
+  );
+  return taken ?? false;
+}
+
+/// "This is closed, here is why, here is the way on": a badge, a headline,
+/// a sentence, one main button and a quiet way out. Laid out like the 18+
+/// question so the two read as one family. Pops true for the main button
+/// and false for the other.
+class AdultLockedSheet extends StatelessWidget {
+  const AdultLockedSheet({
+    super.key,
+    required this.title,
+    required this.body,
+    required this.primaryLabel,
+    required this.primaryIcon,
+    this.secondaryLabel = kAdultNoLockLaterLabel,
+    this.icon = Icons.lock_outline_rounded,
+  });
+
+  final IconData icon;
+  final String title;
+  final String body;
+  final String primaryLabel;
+  final IconData primaryIcon;
+  final String secondaryLabel;
+
+  static const Key primaryKey = ValueKey('adult-locked-primary');
+  static const Key secondaryKey = ValueKey('adult-locked-secondary');
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(KiroTokens.gutterLg,
+            KiroTokens.gutterSm, KiroTokens.gutterLg, KiroTokens.gutterLg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The sheet theme draws the drag handle (showDragHandle).
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _AdultBadge(icon: icon),
+            ),
+            const SizedBox(height: KiroTokens.gutterMd),
+            Semantics(
+              header: true,
+              child: Text(title, style: KiroText.headlineMd),
+            ),
+            const SizedBox(height: KiroTokens.gutterSm),
+            Text(
+              body,
+              style:
+                  KiroText.bodyMd.copyWith(color: KiroTokens.onSurfaceVariant),
+            ),
+            const SizedBox(height: KiroTokens.gutterLg),
+            KiroButton(
+              key: primaryKey,
+              label: primaryLabel,
+              icon: primaryIcon,
+              large: true,
+              expand: true,
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+            const SizedBox(height: KiroTokens.gutterSm),
+            KiroButton(
+              key: secondaryKey,
+              label: secondaryLabel,
+              icon: Icons.close_rounded,
+              primary: false,
+              large: true,
+              expand: true,
+              onPressed: () => Navigator.of(context).pop(false),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// The question: an 18+ badge, the question and what it means, the two
@@ -151,7 +378,9 @@ class _AdultModeQuestionSheetState extends State<AdultModeQuestionSheet> {
 }
 
 class _AdultBadge extends StatelessWidget {
-  const _AdultBadge();
+  const _AdultBadge({this.icon = Icons.eighteen_up_rating_outlined});
+
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -163,8 +392,7 @@ class _AdultBadge extends StatelessWidget {
         borderRadius: KiroTokens.borderMd,
         border: Border.all(color: KiroTokens.outlineVariant),
       ),
-      child: const Icon(Icons.eighteen_up_rating_outlined,
-          color: KiroTokens.tertiary, size: 22),
+      child: Icon(icon, color: KiroTokens.tertiary, size: 22),
     );
   }
 }
@@ -286,9 +514,23 @@ class _AdultModeRowState extends State<AdultModeRow> {
     super.dispose();
   }
 
-  static void _set(bool on) {
-    unawaited(applyAdultMode(on, answered: true));
-    showAdultModeNotice(on);
+  /// True while the phone is asking for its lock, so a second tap on the
+  /// row does not start a second request.
+  bool _unlocking = false;
+
+  /// Off is applied and confirmed at once. On is only a request: the switch
+  /// is drawn from the flag, so it moves, and the notice shows, only once
+  /// the phone has confirmed the viewer.
+  void _set(bool on) {
+    if (!on) {
+      unawaited(applyAdultMode(false, answered: true));
+      showAdultModeNotice(false);
+      return;
+    }
+    if (_unlocking) return;
+    _unlocking = true;
+    unawaited(
+        requestAdultModeOn(context).whenComplete(() => _unlocking = false));
   }
 
   @override

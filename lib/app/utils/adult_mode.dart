@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/model/server_config.dart';
+import 'package:suraj_anime/app/utils/device_lock.dart';
 
 /// GetStorage key for the viewer's 18+ mode choice. Absent means OFF.
 const String kAdultModeKey = 'adultModeEnabled';
@@ -16,6 +17,12 @@ const String kAdultModeAskedKey = 'adultModeAsked';
 const String kAdultQueryParam = 'adult';
 
 /// The 18+ mode flag: one GetStorage key, OFF by default.
+///
+/// Turning it OFF is free ([turnOff]). Turning it ON has one door,
+/// [turnOnWith], which stores ON only after the phone's own lock confirmed
+/// the viewer; the app reaches it through `unlockAdultMode`
+/// (adult_mode_actions.dart) and nothing else may. The plain setters are for
+/// tests.
 ///
 /// Storage is injected so the rules can be tested without GetStorage's
 /// platform channel; the app uses [AdultMode.instance].
@@ -63,16 +70,44 @@ class AdultMode {
   /// Whether the viewer has already answered the 18+ question.
   bool get asked => _read(kAdultModeAskedKey) == true;
 
-  void setEnabled(bool on) {
+  void _store(bool on) {
     enabled.value = on;
     _write(kAdultModeKey, on);
   }
 
-  /// Records the viewer's answer to the 18+ question: the choice and the
-  /// fact that it was asked, so the question never comes back.
+  /// Turns the mode off. Needs no confirming.
+  void turnOff() => _store(false);
+
+  /// Records that the viewer has answered the 18+ question, so it never
+  /// comes back. Says nothing about which answer it was.
+  void markAsked() => _write(kAdultModeAskedKey, true);
+
+  /// Turns the mode on if, and only if, [unlock] answers
+  /// [DeviceLockResult.success]. The flag is stored the moment it does,
+  /// before the caller gets the answer back. Any other answer, or a throw
+  /// (told as [DeviceLockResult.unavailable]), leaves the mode as it was.
+  Future<DeviceLockResult> turnOnWith(
+      Future<DeviceLockResult> Function() unlock) async {
+    DeviceLockResult result;
+    try {
+      result = await unlock();
+    } catch (_) {
+      result = DeviceLockResult.unavailable;
+    }
+    if (result == DeviceLockResult.success) _store(true);
+    return result;
+  }
+
+  /// Sets the flag with no confirming. Tests only: app code turns the mode
+  /// on through `unlockAdultMode` and off through [turnOff].
+  @visibleForTesting
+  void setEnabled(bool on) => _store(on);
+
+  /// The choice plus "asked", with no confirming. Tests only.
+  @visibleForTesting
   void answer(bool on) {
-    setEnabled(on);
-    _write(kAdultModeAskedKey, true);
+    _store(on);
+    markAsked();
   }
 }
 

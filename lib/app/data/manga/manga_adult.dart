@@ -61,8 +61,9 @@ bool mangaLooksAdult({
 /// The detail page marks each title it loads ([mark]); every chapter open
 /// (detail, history, downloads, the reader's next chapter) and every
 /// download asks [allow] first. With 18+ off that asks the 18+ question:
-/// Yes turns the mode on and goes ahead, No stops. Marks persist, so a title
-/// seen once stays closed from history and downloads too.
+/// Yes asks the phone's own lock and, once it confirms the viewer, turns the
+/// mode on and goes ahead; No, or a refused unlock, stops. Marks persist, so
+/// a title seen once stays closed from history and downloads too.
 class MangaAdultGate {
   MangaAdultGate._(this._read, this._write, this._ask);
 
@@ -102,6 +103,9 @@ class MangaAdultGate {
   AdultMode? mode;
   AdultMode get _mode => mode ?? AdultMode.instance;
 
+  /// The phone's lock prompt; the system one when null (tests replace it).
+  AdultUnlock? unlock;
+
   Set<String>? _slugs;
   Set<String> get _set => _slugs ??= {
         for (final s in (_read(storageKey) as List?) ?? const []) s.toString()
@@ -123,13 +127,9 @@ class MangaAdultGate {
     if (!blocks(slug)) return true;
     final yes = await _ask();
     if (!yes) return false;
-    if (mode != null) {
-      mode!.setEnabled(true);
-    } else {
-      final changed = await applyAdultMode(true, answered: true);
-      if (changed) showAdultModeNotice(true);
-    }
-    return true;
+    // Yes is a request: the mode comes on only if the phone confirms the
+    // viewer, and the title stays closed otherwise.
+    return requestAdultModeOn(null, mode: mode, unlock: unlock);
   }
 
   static Future<bool> _askWithSheet() async {
