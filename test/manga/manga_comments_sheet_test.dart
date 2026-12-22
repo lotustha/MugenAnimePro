@@ -14,6 +14,7 @@ import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 import 'package:suraj_anime/app/views/views/comments_sheet.dart';
 import 'package:suraj_anime/theme/app_color.dart';
+import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/filter_pill.dart';
 import 'package:suraj_anime/widget/ui/app_sheet.dart';
 
@@ -509,6 +510,198 @@ void main() {
       expect(find.text('Sign in to join the conversation.'), findsNothing);
       expect(service.listed, hasLength(1));
       expect(tester.takeException(), isNull);
+
+      // Drawn straight on the sheet: no card of the page's darker shade
+      // inside it.
+      final boxes = tester.widgetList<DecoratedBox>(
+          find.descendant(of: panel, matching: find.byType(DecoratedBox)));
+      expect(
+          boxes.where((b) =>
+              b.decoration is BoxDecoration &&
+              (b.decoration as BoxDecoration).color ==
+                  KiroTokens.surfaceContainer),
+          isEmpty);
+      expect(tester.getSize(find.byKey(AdultLockedPanel.unlockKey)).height,
+          greaterThanOrEqualTo(44));
+    });
+
+    group('an open thread follows the lock', () {
+      Future<_SignedOutComments> openThread(WidgetTester tester) async {
+        mode.setEnabled(true);
+        titles.mark(path, adult: true);
+        final service = await pumpPage(tester);
+        await tapOpen(tester);
+        expect(find.text('zed words'), findsOneWidget);
+        return service;
+      }
+
+      testWidgets(
+          '18+ mode turned off under it: the thread, the sort bar and the '
+          'composer give way to the locked panel at once', (tester) async {
+        await openThread(tester);
+        mode.turnOff();
+        await tester.pumpAndSettle();
+
+        expect(panel, findsOneWidget);
+        expect(find.text('zed words'), findsNothing);
+        expect(find.byType(FilterPill), findsNothing);
+        expect(find.byType(TextField), findsNothing);
+        expect(notices, isEmpty,
+            reason: 'the viewer turned it off themselves');
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('the mode coming back on loads the thread again',
+          (tester) async {
+        final service = await openThread(tester);
+        mode.turnOff();
+        await tester.pumpAndSettle();
+        mode.setEnabled(true);
+        await tester.pumpAndSettle();
+
+        expect(panel, findsNothing);
+        expect(find.text('zed words'), findsOneWidget);
+        expect(service.listed, hasLength(2));
+      });
+
+      testWidgets('its title turning out 18+ with the mode off closes it too',
+          (tester) async {
+        await pumpPage(tester);
+        await tapOpen(tester);
+        expect(find.text('zed words'), findsOneWidget);
+        titles.mark(path, adult: true);
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+        expect(find.text('zed words'), findsNothing);
+      });
+
+      testWidgets('an ordinary title\'s thread is untouched by the mode',
+          (tester) async {
+        mode.setEnabled(true);
+        final service = await pumpPage(tester);
+        await tapOpen(tester);
+        mode.turnOff();
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(find.text('zed words'), findsOneWidget);
+        expect(service.listed, hasLength(1));
+      });
+
+      testWidgets(
+          'a manga thread closes the same, and nothing more is sent from it',
+          (tester) async {
+        mode.setEnabled(true);
+        final gate = MangaAdultGate.memory(ask: () async => true)
+          ..mode = mode
+          ..mark('solo-leveling', adult: true);
+        MangaAdultGate.debugInstance = gate;
+        final service = _SignedOutComments()
+          ..signedIn = true
+          ..uid = 'me'
+          ..thread = thread;
+        Get.put<CommentService>(service);
+        await tester.pumpWidget(GetMaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                  onPressed: () => showMangaComments(context,
+                      slug: 'solo-leveling', title: 'SL'),
+                  child: const Text('open')),
+            ),
+          ),
+        ));
+        await tapOpen(tester);
+        expect(find.text('zed words'), findsOneWidget);
+
+        mode.turnOff();
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+        expect(find.text('zed words'), findsNothing);
+        expect(service.posted, isEmpty);
+        expect(service.reacted, isEmpty);
+      });
+    });
+
+    // The backend refuses only the threads it can tell are 18+; a manga
+    // (like a Sub/Dub title) has nobody else to refuse it, so the sheet
+    // checks before it sends anything. The manga is marked 18+ behind the
+    // open sheet here, which stands in for the moment between the lock
+    // changing and the panel being drawn.
+    group('nothing is sent from a thread that is closed', () {
+      late MangaAdultGate gate;
+
+      Future<_SignedOutComments> pumpSheet(WidgetTester tester) async {
+        gate = MangaAdultGate.memory(ask: () async => true)..mode = mode;
+        MangaAdultGate.debugInstance = gate;
+        final service = _SignedOutComments()
+          ..signedIn = true
+          ..uid = 'me'
+          ..thread = thread;
+        Get.put<CommentService>(service);
+        await tester.pumpWidget(GetMaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                  onPressed: () => showMangaComments(context,
+                      slug: 'solo-leveling', title: 'SL'),
+                  child: const Text('open')),
+            ),
+          ),
+        ));
+        await tapOpen(tester);
+        expect(find.text('zed words'), findsOneWidget);
+        gate.mark('solo-leveling', adult: true);
+        return service;
+      }
+
+      testWidgets('a comment is not posted, and stays in the box',
+          (tester) async {
+        final service = await pumpSheet(tester);
+        await tester.enterText(find.byType(TextField), 'first!');
+        await tester.tap(find.byIcon(Icons.send_rounded));
+        await tester.pumpAndSettle();
+
+        expect(service.posted, isEmpty);
+        expect(panel, findsOneWidget);
+        expect(notices.single.$1, kCommentsLockedNoticeMessage);
+
+        mode.setEnabled(true);
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(find.text('first!'), findsOneWidget);
+      });
+
+      testWidgets('a like is not sent', (tester) async {
+        final service = await pumpSheet(tester);
+        await tester.tap(find.text('4'));
+        await tester.pumpAndSettle();
+        expect(service.reacted, isEmpty);
+        expect(panel, findsOneWidget);
+        expect(notices.single.$1, kCommentsLockedNoticeMessage);
+      });
+
+      testWidgets('replies are not asked for', (tester) async {
+        final service = await pumpSheet(tester);
+        final before = service.paths.length;
+        await tester.tap(find.text('2 replies'));
+        await tester.pumpAndSettle();
+        expect(service.paths, hasLength(before));
+        expect(panel, findsOneWidget);
+      });
+    });
+
+    testWidgets('the page\'s own locked panel keeps its card', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+          home: Scaffold(body: AdultLockedPanel(key: ValueKey('page-panel')))));
+      final boxes = tester.widgetList<DecoratedBox>(find.descendant(
+          of: find.byKey(const ValueKey('page-panel')),
+          matching: find.byType(DecoratedBox)));
+      expect(
+          boxes.where((b) =>
+              b.decoration is BoxDecoration &&
+              (b.decoration as BoxDecoration).color ==
+                  KiroTokens.surfaceContainer),
+          hasLength(1));
     });
 
     testWidgets('Unlock 18+ on that panel loads the thread in place',

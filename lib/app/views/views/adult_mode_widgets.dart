@@ -353,12 +353,19 @@ class AdultLockedPanel extends StatefulWidget {
     super.key,
     this.title = kAdultLockedTitle,
     this.body = kAdultLockedBody,
+    this.framed = true,
     this.onUnlock,
   });
 
   /// The headline and the sentence under it.
   final String title;
   final String body;
+
+  /// Whether the panel is its own card: filled, outlined and padded, as it
+  /// stands on a page. False draws the badge, the words and the button
+  /// straight on whatever surface it is given: a sheet that is one surface
+  /// already, where a second card of another shade would read as a hole.
+  final bool framed;
 
   /// What the button does in place of asking the phone's lock itself: a
   /// thread that reloads once the mode is on, a test. Completes when the
@@ -392,6 +399,50 @@ class _AdultLockedPanelState extends State<AdultLockedPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _AdultBadge(
+                icon: Icons.lock_outline_rounded, tinted: !widget.framed),
+            const SizedBox(width: KiroTokens.gutterMd),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(widget.title, style: KiroText.titleLg),
+                  ),
+                  const SizedBox(height: KiroTokens.gutterXs),
+                  Text(
+                    widget.body,
+                    style: KiroText.bodyMd
+                        .copyWith(color: KiroTokens.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: KiroTokens.gutterLg),
+        KiroButton(
+          key: AdultLockedPanel.unlockKey,
+          label: kAdultUnlockLabel,
+          semanticLabel: 'Unlock 18+ mode',
+          icon: Icons.lock_open_rounded,
+          large: true,
+          expand: true,
+          loading: _busy,
+          onPressed: _unlock,
+        ),
+      ],
+    );
+    if (!widget.framed) return content;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: KiroTokens.surfaceContainer,
@@ -400,48 +451,7 @@ class _AdultLockedPanelState extends State<AdultLockedPanel> {
       ),
       child: Padding(
         padding: const EdgeInsets.all(KiroTokens.gutterLg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const _AdultBadge(icon: Icons.lock_outline_rounded),
-                const SizedBox(width: KiroTokens.gutterMd),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(widget.title, style: KiroText.titleLg),
-                      ),
-                      const SizedBox(height: KiroTokens.gutterXs),
-                      Text(
-                        widget.body,
-                        style: KiroText.bodyMd
-                            .copyWith(color: KiroTokens.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: KiroTokens.gutterLg),
-            KiroButton(
-              key: AdultLockedPanel.unlockKey,
-              label: kAdultUnlockLabel,
-              semanticLabel: 'Unlock 18+ mode',
-              icon: Icons.lock_open_rounded,
-              large: true,
-              expand: true,
-              loading: _busy,
-              onPressed: _unlock,
-            ),
-          ],
-        ),
+        child: content,
       ),
     );
   }
@@ -514,9 +524,17 @@ class _AdultModeQuestionSheetState extends State<AdultModeQuestionSheet> {
 }
 
 class _AdultBadge extends StatelessWidget {
-  const _AdultBadge({this.icon = Icons.eighteen_up_rating_outlined});
+  const _AdultBadge({
+    this.icon = Icons.eighteen_up_rating_outlined,
+    this.tinted = false,
+  });
 
   final IconData icon;
+
+  /// A wash of the icon's own colour in place of the opaque tile: for a
+  /// surface that is not one of this design's, which the tile's fixed shade
+  /// would not sit on.
+  final bool tinted;
 
   @override
   Widget build(BuildContext context) {
@@ -524,9 +542,14 @@ class _AdultBadge extends StatelessWidget {
       width: 40,
       height: 40,
       decoration: BoxDecoration(
-        color: KiroTokens.surfaceContainerHigh,
+        color: tinted
+            ? KiroTokens.tertiary.withValues(alpha: 0.10)
+            : KiroTokens.surfaceContainerHigh,
         borderRadius: KiroTokens.borderMd,
-        border: Border.all(color: KiroTokens.outlineVariant),
+        border: Border.all(
+            color: tinted
+                ? KiroTokens.tertiary.withValues(alpha: 0.28)
+                : KiroTokens.outlineVariant),
       ),
       child: Icon(icon, color: KiroTokens.tertiary, size: 22),
     );

@@ -6,6 +6,8 @@ import 'package:get/get.dart';
 import '../../data/comment_service.dart';
 import '../../data/manga/manga_adult.dart';
 import '../../utils/adult_lock.dart';
+import '../../utils/adult_mode.dart';
+import '../../utils/adult_titles.dart';
 import '../../utils/relative_time.dart';
 import '../../../theme/app_color.dart';
 import '../../../theme/kiro_tokens.dart';
@@ -201,8 +203,36 @@ class _CommentsSheetState extends State<CommentsSheet> {
   String? get _animePath =>
       widget.targetType == _kMangaTarget ? null : widget.titlePath;
 
-  /// A call came back refused for the 18+ lock: nothing of the thread stays
-  /// on screen.
+  Worker? _adultModeWorker;
+  Worker? _adultTitlesWorker;
+
+  /// Whether the thread is closed to this viewer by what the app itself
+  /// knows: an 18+ title (or manga) while 18+ mode is off. The backend
+  /// refuses only the threads it can tell are 18+, which leaves out Sub/Dub
+  /// titles and manga: for those this is the only thing that says no.
+  bool get _closedHere => commentsLockedFor(
+      targetType: widget.targetType, titlePath: widget.titlePath);
+
+  /// 18+ mode was turned off, or the title became known as 18+, while the
+  /// sheet is open (from a page pushed over it): the thread goes at once,
+  /// as the page under the sheet does.
+  void _followLock() {
+    if (mounted && _closedHere) _onLocked();
+  }
+
+  /// A tap that would send something (a comment, a like) on a thread that
+  /// is closed: nothing is sent, the thread comes down and the viewer is
+  /// told, with the way to unlock. True when the tap was refused.
+  bool _refusedHere() {
+    if (!_closedHere) return false;
+    _onLocked();
+    showAdultLockedNotice(
+        message: kCommentsLockedNoticeMessage, onUnlocked: _reopen);
+    return true;
+  }
+
+  /// A call came back refused for the 18+ lock, or the app itself knows the
+  /// thread is closed: nothing of it stays on screen.
   void _onLocked() {
     if (!mounted || _locked) return;
     // The composer is about to go: the keyboard goes with it.
@@ -240,6 +270,23 @@ class _CommentsSheetState extends State<CommentsSheet> {
     // In parallel with the thread: a banned viewer sees the banner and the
     // locked composer as soon as the answer lands, without delaying comments.
     _service.refreshBanStatus();
+    // The sheet follows the lock while it is open: closed the moment 18+
+    // mode goes off or its title turns out 18+, and asked for again the
+    // moment the mode comes on under a locked panel.
+    final mode = AdultMode.loaded;
+    if (mode != null) {
+      _adultModeWorker = ever<bool>(mode.enabled, (on) {
+        if (on) {
+          _reopen();
+        } else {
+          _followLock();
+        }
+      });
+    }
+    final titles = AdultTitles.loaded;
+    if (titles != null) {
+      _adultTitlesWorker = ever<int>(titles.revision, (_) => _followLock());
+    }
   }
 
   /// Opens the ban sheet and returns true when the viewer is banned.
@@ -253,6 +300,8 @@ class _CommentsSheetState extends State<CommentsSheet> {
 
   @override
   void dispose() {
+    _adultModeWorker?.dispose();
+    _adultTitlesWorker?.dispose();
     _input.dispose();
     _inputFocus.dispose();
     _scroll.dispose();
@@ -267,7 +316,8 @@ class _CommentsSheetState extends State<CommentsSheet> {
       titlePath: _animePath,
       onLocked: _onLocked,
     );
-    if (!mounted) return;
+    // Closed while it was on its way: it is not kept.
+    if (!mounted || _locked) return;
     setState(() {
       _comments = list;
       _loading = false;
@@ -293,6 +343,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
       setState(() => _expanded.remove(c.id));
       return;
     }
+    if (_closedHere) return _onLocked();
     setState(() => _expanded.add(c.id));
     if (_replies.containsKey(c.id)) return;
     final list = await _service.replies(
@@ -307,6 +358,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
           title: 'Sign in', message: 'Sign in to react to comments.');
       return;
     }
+    if (_refusedHere()) return;
     // Optimistic: a like that waits for a round trip feels broken. The server's
     // answer is authoritative and overwrites this either way.
     final optimistic = c.copyWith(
@@ -358,6 +410,8 @@ class _CommentsSheetState extends State<CommentsSheet> {
 
   Future<void> _post() async {
     if (_posting || _blockedByBan()) return;
+    // What was typed stays in the box, which comes back with the thread.
+    if (_refusedHere()) return;
     setState(() => _posting = true);
     final replyingTo = _replyingTo;
     final result = await _service.post(
@@ -566,10 +620,13 @@ class _CommentsSheetState extends State<CommentsSheet> {
       return Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(KiroTokens.gutterLg),
+          // Straight on the sheet: the page's card is cut for the page's
+          // darker background and would sit here as a dark inset.
           child: AdultLockedPanel(
             key: CommentsSheet.lockedKey,
             title: kCommentsLockedTitle,
             body: kCommentsLockedBody,
+            framed: false,
             onUnlock: _unlock,
           ),
         ),
