@@ -1453,8 +1453,16 @@ class WatchAnimeController extends GetxController
     episodeList.assignAll(list);
     applyFilters();
     isLoadingEpisodes.value = false;
+    if (_nobodyToStartFor) return;
     if (list.isNotEmpty && autoPlay) _autoPlay(list);
   }
+
+  /// Whether an episode list that has just answered has no page left to
+  /// start an episode on: the page has gone, or was closed for the 18+
+  /// lock, while the list was on its way. Nothing starts by itself on a
+  /// page nobody is on. A start there would cost the viewer an ad, or tell
+  /// them "locked" a second time, for an episode that cannot play.
+  bool get _nobodyToStartFor => isClosed || _turnedAway;
 
   Future<void> _loadEpisodesFromSeason(Season season,
       {bool autoPlay = true}) async {
@@ -1468,6 +1476,7 @@ class WatchAnimeController extends GetxController
     episodeList.assignAll(list);
     applyFilters();
     isLoadingEpisodes.value = false;
+    if (_nobodyToStartFor) return;
     if (list.isNotEmpty && autoPlay) _autoPlay(list);
   }
 
@@ -2263,11 +2272,18 @@ class WatchAnimeController extends GetxController
   /// see [retryEpisode].
   Future<void> _startEpisode(Episode episode,
       {bool automatic = false, bool retry = false}) async {
+    // A page already closed for the 18+ lock starts nothing more and says
+    // nothing more: the viewer was told once, as it closed.
+    if (_turnedAway) return;
     // Every start comes through here, "Try again" included: an 18+ title
     // with 18+ mode off starts nothing, and no server is asked for.
     if (_adultLocked) {
-      showAdultLockedNotice(
-          onUnlocked: () => getEpisodeInfo(episode: episode));
+      showAdultLockedNotice(onUnlocked: () {
+        // The notice outlives the page: unlocked after the page has gone,
+        // there is nothing left to start the episode on.
+        if (isClosed || _turnedAway) return;
+        getEpisodeInfo(episode: episode);
+      });
       return;
     }
     // Per episode, not per order number: this decides whether the unlock gate

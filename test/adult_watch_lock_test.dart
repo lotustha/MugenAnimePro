@@ -114,9 +114,16 @@ class _Storage extends GetxService implements LocalStorageService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// The ads: nothing may be asked of them here. Whatever is asked is written
+/// down, and throws.
 class _Ads extends GetxService implements AdsService {
+  final asked = <Symbol>[];
+
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  dynamic noSuchMethod(Invocation invocation) {
+    asked.add(invocation.memberName);
+    return super.noSuchMethod(invocation);
+  }
 }
 
 class _Downloads extends GetxService implements DownloadService {
@@ -145,6 +152,10 @@ class _Source implements CatalogueSource {
   final asked = <String>[];
   final episodesAsked = <String>[];
 
+  /// When set, an episode list is these, and only once it completes: the
+  /// round trip a page can be closed during.
+  Completer<List<Episode>>? episodesHeld;
+
   @override
   CatalogueId get id => CatalogueId.hindi;
 
@@ -158,7 +169,8 @@ class _Source implements CatalogueSource {
   @override
   Future<List<Episode>> episodes(String ref) async {
     episodesAsked.add(ref);
-    return const [];
+    final held = episodesHeld;
+    return held == null ? const [] : await held.future;
   }
 
   @override
@@ -241,6 +253,7 @@ class _WatchPageState extends State<_WatchPage> {
 void main() {
   late _Settings settings;
   late _Source source;
+  late _Ads ads;
   late Map<String, Object?> flags;
   late AdultMode mode;
   late AdultTitles titles;
@@ -270,7 +283,7 @@ void main() {
     settings = Get.put<GlobalSettingsProvider>(_Settings()) as _Settings;
     Get.put<ApiServiceProvider>(_Api());
     Get.put<LocalStorageService>(_Storage());
-    Get.put<AdsService>(_Ads());
+    ads = Get.put<AdsService>(_Ads()) as _Ads;
     Get.put<DownloadService>(_Downloads());
     Get.put(CastService(platform: _QuietCast()), permanent: true);
     source = _Source((id) => _anime());
@@ -417,6 +430,78 @@ void main() {
       expect(notices.single.$1, kAdultLockedNoticeMessage);
       expect(tester.takeException(), isNull);
     });
+
+    /// Opens the page on a title whose episode list has not answered yet;
+    /// [episodes] answers it. With [seasons] the list is its first
+    /// season's, without it the title's own.
+    Future<WatchAnimeController> openWhileEpisodesLoad(
+      WidgetTester tester,
+      Completer<List<Episode>> episodes, {
+      required bool seasons,
+    }) async {
+      source.episodesHeld = episodes;
+      await pumpApp(tester);
+      unawaited(Get.toNamed<void>(Routes.WATCH_ANIME, arguments: [
+        _short(),
+        _anime()
+          ..seasonList = [if (seasons) Season(season: '1', link: '/s1')],
+      ]));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('watch page'), findsOneWidget);
+      expect(source.episodesAsked, hasLength(1));
+      return Get.find<WatchAnimeController>();
+    }
+
+    final firstEpisode =
+        Episode(id: 1, order: 1, episodeLink: '/episode/overflow-1x1/');
+
+    for (final seasons in [true, false]) {
+      final list = seasons ? "the season's episodes" : "the title's episodes";
+
+      testWidgets(
+          '$list answering after the page was closed start nothing, and '
+          'the viewer is not told a second time', (tester) async {
+        final episodes = Completer<List<Episode>>();
+        final c =
+            await openWhileEpisodesLoad(tester, episodes, seasons: seasons);
+
+        titles.mark(_path, adult: true);
+        expect(notices, hasLength(1));
+        episodes.complete([firstEpisode]);
+        await tester.pumpAndSettle();
+
+        expect(Get.isRegistered<WatchAnimeController>(), isFalse);
+        expect(notices, hasLength(1),
+            reason: 'a second notice would offer to start an episode on a '
+                'page that is gone');
+        expect(c.currentPlayingEpisode.value, isNull);
+        expect(ads.asked, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets(
+          '$list answering after the viewer unlocked from the notice: the '
+          'closed page still starts nothing, and no ad is shown for it',
+          (tester) async {
+        final episodes = Completer<List<Episode>>();
+        final c =
+            await openWhileEpisodesLoad(tester, episodes, seasons: seasons);
+
+        titles.mark(_path, adult: true);
+        // The viewer takes Unlock on the notice and the phone confirms.
+        mode.setEnabled(true);
+        episodes.complete([firstEpisode]);
+        await tester.pumpAndSettle();
+
+        expect(Get.isRegistered<WatchAnimeController>(), isFalse);
+        expect(c.currentPlayingEpisode.value, isNull);
+        expect(ads.asked, isEmpty,
+            reason: 'an ad for a page the viewer is no longer on');
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('with the mode on the page stays', (tester) async {
       mode.setEnabled(true);
@@ -629,6 +714,35 @@ void main() {
       await c.getEpisodeInfo(episode: episode);
       expect(notices, hasLength(1));
       expect(c.currentPlayingEpisode.value, isNull);
+    });
+
+    test(
+        'a page already turned away for the lock is not explained again by '
+        'a start that comes after', () async {
+      final c = onTitle(_anime(isAdult: true));
+      c.onReady();
+      expect(notices, hasLength(1), reason: 'turned away at the door');
+
+      c.currentPlayingEpisode.value = episode;
+      await c.retryEpisode();
+      await c.getEpisodeInfo(episode: episode);
+      expect(notices, hasLength(1));
+    });
+
+    test(
+        'Unlock on a notice whose page was since turned away starts '
+        'nothing on it', () async {
+      final c = onTitle(_anime(isAdult: true));
+      c.currentPlayingEpisode.value = episode;
+      await c.retryEpisode();
+      final unlocked = notices.single.$2!;
+
+      c.onReady();
+      mode.setEnabled(true);
+      unlocked();
+      await pumpEventQueue();
+      expect(ads.asked, isEmpty);
+      expect(c.currentPlayingEpisodeVideoSource.value, isNull);
     });
   });
 
