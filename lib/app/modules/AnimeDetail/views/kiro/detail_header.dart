@@ -146,6 +146,7 @@ class KiroDetailSummary extends StatelessWidget {
     required this.loading,
     required this.rating,
     this.ratingLoading = false,
+    this.showRating = true,
     this.onGenre,
   });
 
@@ -162,6 +163,10 @@ class KiroDetailSummary extends StatelessWidget {
   /// The rating is still on its way: a chip-shaped placeholder, not
   /// "Not rated" turning into a score.
   final bool ratingLoading;
+
+  /// False leaves the rating chip out altogether: a title whose ratings
+  /// are not shown to this viewer must not read "Not rated" either.
+  final bool showRating;
 
   /// Test seam for a genre tap (search by default).
   final ValueChanged<String?>? onGenre;
@@ -244,12 +249,14 @@ class KiroDetailSummary extends StatelessWidget {
                           ],
                         ],
                       ),
-                      const SizedBox(height: KiroTokens.gutterSm),
-                      KiroFadeSwap(
-                        ready: !ratingLoading,
-                        placeholder: const _RatingChipSkeleton(),
-                        child: KiroRatingChip(rating: rating),
-                      ),
+                      if (showRating) ...[
+                        const SizedBox(height: KiroTokens.gutterSm),
+                        KiroFadeSwap(
+                          ready: !ratingLoading,
+                          placeholder: const _RatingChipSkeleton(),
+                          child: KiroRatingChip(rating: rating),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -435,6 +442,7 @@ class KiroDetailActions extends StatelessWidget {
     required this.saved,
     required this.onToggleList,
     required this.onDownload,
+    this.showDownload = true,
   });
 
   final String title;
@@ -442,6 +450,10 @@ class KiroDetailActions extends StatelessWidget {
 
   /// False once the details say there is nothing to play.
   final bool showPlay;
+
+  /// False where there is nothing to download from (a title that is closed
+  /// to this viewer): the row is then Play and List, or List alone.
+  final bool showDownload;
   final bool playLoading;
   final VoidCallback onPlay;
   final bool saved;
@@ -484,15 +496,17 @@ class KiroDetailActions extends StatelessWidget {
           list,
         ] else
           Expanded(child: list),
-        const SizedBox(width: KiroTokens.gutterSm),
-        KiroIconButton(
-          key: downloadKey,
-          icon: Icons.download,
-          tooltip: 'Download episodes for offline viewing',
-          faceSize: 44,
-          fill: KiroTokens.surfaceContainerHigh,
-          onPressed: onDownload,
-        ),
+        if (showDownload) ...[
+          const SizedBox(width: KiroTokens.gutterSm),
+          KiroIconButton(
+            key: downloadKey,
+            icon: Icons.download,
+            tooltip: 'Download episodes for offline viewing',
+            faceSize: 44,
+            fill: KiroTokens.surfaceContainerHigh,
+            onPressed: onDownload,
+          ),
+        ],
       ],
     );
   }

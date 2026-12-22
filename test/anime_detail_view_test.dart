@@ -21,9 +21,15 @@ import 'package:suraj_anime/app/modules/AnimeDetail/views/kiro/detail_overview.d
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_trending.dart';
 import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart'
     show WatchOpenIntent, watchOpenIntentOf;
+import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
+import 'package:suraj_anime/app/utils/device_lock.dart';
 import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
+
+import 'support/fake_device_lock.dart';
+import 'support/storage_probe.dart';
 
 // The detail page of the Kiro redesign ("Kiro — Naruto Shippuden
 // (Compact)"): header card, action row, the three sections, and that none
@@ -71,10 +77,12 @@ class _FakeRatings extends GetxService implements RatingService {
   RatingSummary summary =
       const RatingSummary(average: 4.3, count: 2306, myScore: null);
   final rated = <int>[];
+  int summaries = 0;
 
   @override
   Future<RatingSummary> summaryFor(
       {required String targetType, required String targetId}) async {
+    summaries++;
     await _ratingsGate?.future;
     return summary;
   }
@@ -104,13 +112,18 @@ final _comment = AnimeComment.fromJson({
 })!;
 
 class _FakeComments extends GetxService implements CommentService {
+  /// Every call that asks the server about this title's comments.
+  int asked = 0;
+
   @override
   bool get isSignedIn => true;
 
   @override
   Future<CommentSummary> summary(
-          {required String targetType, required String targetId}) async =>
-      CommentSummary(total: 264, latest: _comment);
+      {required String targetType, required String targetId}) async {
+    asked++;
+    return CommentSummary(total: 264, latest: _comment);
+  }
 
   @override
   Future<List<AnimeComment>> list({
@@ -118,8 +131,10 @@ class _FakeComments extends GetxService implements CommentService {
     required String targetId,
     int page = 1,
     CommentSort sort = CommentSort.latest,
-  }) async =>
-      [_comment, _comment];
+  }) async {
+    asked++;
+    return [_comment, _comment];
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -235,6 +250,7 @@ class _Controller extends AnimeDetailController {
 
 late _FakeStorage _storage;
 late _FakeRatings _ratings;
+late _FakeComments _comments;
 late _FakeDownloads _downloads;
 final _navigations = <List<dynamic>>[];
 var _downloadsOpened = 0;
@@ -255,7 +271,8 @@ Future<_Controller> _pump(
   Get.put<LocalStorageService>(_storage);
   _ratings = _FakeRatings();
   Get.put<RatingService>(_ratings);
-  Get.put<CommentService>(_FakeComments());
+  _comments = _FakeComments();
+  Get.put<CommentService>(_comments);
   _downloads = _FakeDownloads();
   Get.put<DownloadService>(_downloads);
   Get.routing.args = _item;
@@ -307,6 +324,8 @@ void main() {
     detailOpenRelatedOverride = null;
     detailOpenAdultSettingsOverride = null;
     AdultMode.debugInstance = null;
+    AdultTitles.debugInstance = null;
+    DeviceLock.debugInstance = null;
     _ratingsGate = null;
     _detailsGate = null;
     Get.routing.args = null;
@@ -353,6 +372,7 @@ void main() {
 
     testWidgets('shown under the header, above the tabs, for an adult title',
         (t) async {
+      mode.setEnabled(true);
       await _pump(t, details: _details(isAdult: true));
       _expectClean(t);
       expect(banner, findsOneWidget);
@@ -389,6 +409,235 @@ void main() {
       await _pump(t, details: _details(isAdult: true), textScale: 2);
       _expectClean(t);
       expect(banner, findsOneWidget);
+    });
+
+    test('with 18+ mode off the subline says the title is locked', () {
+      expect(kAdultBannerOffLine, contains('locked while 18+ mode is off'));
+    });
+  });
+
+  group('an 18+ title while 18+ mode is off', () {
+    late Map<String, Object?> flags;
+    late AdultMode mode;
+    late FakeDeviceLock lock;
+
+    setUpAll(() async {
+      // Turning the mode on drops cached lists from the default box.
+      useTempStorageDir('gs_detail_locked');
+      await GetStorage.init();
+    });
+
+    setUp(() {
+      flags = {};
+      mode = AdultMode(read: (k) => flags[k], write: (k, v) => flags[k] = v);
+      AdultMode.debugInstance = mode;
+      AdultTitles.debugInstance = AdultTitles.memory(mode: mode);
+      lock = FakeDeviceLock(DeviceLockResult.success);
+      DeviceLock.debugInstance = lock;
+    });
+
+    final panel = find.byKey(AnimeDetailView.lockedPanelKey);
+    final unlock = find.byKey(AdultLockedPanel.unlockKey);
+    final banner = find.byKey(AnimeDetailView.adultBannerKey);
+
+    void expectClosed() {
+      expect(panel, findsOneWidget);
+      expect(find.byKey(KiroDetailActions.playKey), findsNothing);
+      expect(find.byKey(KiroDetailActions.downloadKey), findsNothing);
+      expect(find.byType(KiroDetailTabs), findsNothing);
+      expect(find.byType(KiroRateCard), findsNothing);
+      expect(find.byKey(const ValueKey('detail-comment-preview')), findsNothing);
+      expect(find.byType(KiroRatingChip), findsNothing);
+      expect(find.text('Not rated'), findsNothing);
+      expect(find.text('Homecoming'), findsNothing);
+    }
+
+    void expectOpen() {
+      expect(panel, findsNothing);
+      expect(find.byKey(KiroDetailActions.playKey), findsOneWidget);
+      expect(find.byKey(KiroDetailActions.downloadKey), findsOneWidget);
+      expect(find.byType(KiroDetailTabs), findsOneWidget);
+      expect(find.byType(KiroRateCard), findsOneWidget);
+    }
+
+    testWidgets(
+        'one locked panel stands in for Play, downloads, episodes, '
+        'ratings and comments', (t) async {
+      await _pump(t, details: _details(isAdult: true));
+      _expectClean(t);
+      expectClosed();
+      expect(_textIn(panel, kAdultLockedTitle), findsOneWidget);
+      expect(_textIn(panel, kAdultLockedBody), findsOneWidget);
+      expect(_textIn(unlock, kAdultUnlockLabel), findsOneWidget);
+      expect(t.getSize(unlock).height, greaterThanOrEqualTo(44));
+      // What the title is stays readable, and it can still be saved.
+      expect(find.byType(KiroDetailSummary), findsOneWidget);
+      expect(find.byKey(KiroDetailActions.listKey), findsOneWidget);
+      expect(find.text(kAdultBannerOffLine), findsOneWidget);
+      expect(t.getRect(banner).bottom, lessThanOrEqualTo(t.getRect(panel).top));
+      // Nothing was asked of the comments or the ratings.
+      expect(_comments.asked, 0);
+      expect(_ratings.summaries, 0);
+      expect(find.text('4.3'), findsNothing);
+      expect(_navigations, isEmpty);
+    });
+
+    testWidgets('the panel reads as a heading and an Unlock button',
+        (t) async {
+      final handle = t.ensureSemantics();
+      await _pump(t, details: _details(isAdult: true));
+      expect(find.bySemanticsLabel('Unlock 18+ mode'), findsOneWidget);
+      expect(
+          t.getSemantics(find.text(kAdultLockedTitle)),
+          matchesSemantics(label: kAdultLockedTitle, isHeader: true));
+      handle.dispose();
+    });
+
+    testWidgets('a title the app already knows is 18+ is locked the same',
+        (t) async {
+      AdultTitles.instance.mark('/series/naruto', adult: true);
+      await _pump(t);
+      expectClosed();
+      expect(banner, findsOneWidget);
+      expect(_comments.asked, 0);
+      expect(_ratings.summaries, 0);
+    });
+
+    testWidgets('with 18+ mode on the page is the usual one', (t) async {
+      mode.setEnabled(true);
+      await _pump(t, details: _details(isAdult: true));
+      _expectClean(t);
+      expectOpen();
+      expect(find.text(kAdultBannerOnLine), findsOneWidget);
+      expect(_comments.asked, greaterThan(0));
+      expect(_ratings.summaries, 1);
+    });
+
+    testWidgets('turning 18+ mode off on an open page locks it', (t) async {
+      mode.setEnabled(true);
+      await _pump(t, details: _details(isAdult: true));
+      expectOpen();
+      mode.turnOff();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      _expectClean(t);
+      expectClosed();
+    });
+
+    testWidgets(
+        'Unlock 18+ asks the phone; once it confirms the page opens and '
+        'the ratings and comments load', (t) async {
+      await _pump(t, details: _details(isAdult: true));
+      expectClosed();
+      await t.tap(unlock);
+      await t.pump();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(lock.prompts, 1);
+      expect(mode.isOn, isTrue);
+      _expectClean(t);
+      expectOpen();
+      expect(_ratings.summaries, 1);
+      expect(_comments.asked, greaterThan(0));
+      expect(find.text('4.3'), findsOneWidget);
+      // AppNotice's timer.
+      await t.pumpAndSettle(const Duration(seconds: 7));
+    });
+
+    testWidgets('the phone not confirming leaves the page locked', (t) async {
+      lock.answer = DeviceLockResult.cancelled;
+      await _pump(t, details: _details(isAdult: true));
+      await t.tap(unlock);
+      await t.pump();
+      await t.pump();
+      expect(lock.prompts, 1);
+      expect(mode.isOn, isFalse);
+      expectClosed();
+      expect(_comments.asked, 0);
+      expect(_ratings.summaries, 0);
+    });
+
+    testWidgets('while the phone is asking, a second tap asks nothing more',
+        (t) async {
+      lock.hold = Completer<void>();
+      await _pump(t, details: _details(isAdult: true));
+      await t.tap(unlock);
+      await t.pump();
+      await t.tap(unlock, warnIfMissed: false);
+      await t.pump();
+      expect(lock.prompts, 1);
+      lock.answer = DeviceLockResult.cancelled;
+      lock.hold!.complete();
+      await t.pump();
+      await t.pump();
+    });
+
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('360 wide at $scale: the locked page does not overflow',
+          (t) async {
+        await _pump(t,
+            size: const Size(360, 800),
+            textScale: scale,
+            details: _details(isAdult: true));
+        _expectClean(t, 'locked at $scale');
+        // Large text pushes the panel under the fold; it is still there.
+        await t.scrollUntilVisible(panel, 200);
+        await t.ensureVisible(unlock);
+        await t.pump();
+        _expectClean(t, 'locked at $scale, scrolled');
+        expect(t.getSize(unlock).height, greaterThanOrEqualTo(44));
+      });
+    }
+
+    testWidgets(
+        'the comments and ratings wait for the details: nothing is asked '
+        'about a title before it is known not to be 18+', (t) async {
+      _detailsGate = Completer<void>();
+      await _pump(t);
+      expect(_comments.asked, 0);
+      expect(_ratings.summaries, 0);
+      _detailsGate!.complete();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(_ratings.summaries, 1);
+      expect(_comments.asked, greaterThan(0));
+      expectOpen();
+    });
+
+    testWidgets(
+        'the details answering 18+ after the wait: still nothing asked',
+        (t) async {
+      _detailsGate = Completer<void>();
+      await _pump(t, details: _details(isAdult: true));
+      expect(panel, findsNothing, reason: 'not known to be 18+ yet');
+      _detailsGate!.complete();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expectClosed();
+      expect(_comments.asked, 0);
+      expect(_ratings.summaries, 0);
+    });
+
+    testWidgets('with 18+ mode on they load alongside the details',
+        (t) async {
+      mode.setEnabled(true);
+      _detailsGate = Completer<void>();
+      await _pump(t);
+      expect(_ratings.summaries, 1);
+      expect(_comments.asked, greaterThan(0));
+      _detailsGate!.complete();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(_ratings.summaries, 1, reason: 'asked once, not again');
+    });
+
+    testWidgets('details that never came: nothing is asked with the mode off',
+        (t) async {
+      await _pump(t, fail: true);
+      expect(_comments.asked, 0);
+      expect(_ratings.summaries, 0);
+      // AppNotice's timer.
+      await t.pump(const Duration(seconds: 5));
     });
   });
 

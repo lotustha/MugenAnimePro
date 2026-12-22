@@ -53,6 +53,13 @@ const String kAdultNoLockBody =
 const String kAdultNoLockSettingsLabel = 'Open security settings';
 const String kAdultNoLockLaterLabel = 'Not now';
 
+/// A title that is closed while 18+ mode is off: the headline, what turning
+/// the mode on gives, and the button that asks for it.
+const String kAdultLockedTitle = 'This title is 18+';
+const String kAdultLockedBody =
+    'Turn on 18+ mode to watch it and see its comments.';
+const String kAdultUnlockLabel = 'Unlock 18+';
+
 /// Confirms a change of 18+ mode with an [AppNotice].
 void showAdultModeNotice(bool on) {
   AppNotice.show(
@@ -303,6 +310,100 @@ class AdultLockedSheet extends StatelessWidget {
               large: true,
               expand: true,
               onPressed: () => Navigator.of(context).pop(false),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What a locked title's page shows in place of everything that would
+/// expose it: a lock badge, [kAdultLockedTitle], [kAdultLockedBody] and
+/// "Unlock 18+". The button asks the phone's lock ([requestAdultModeOn]);
+/// the page around it follows the flag, so the panel goes away by itself
+/// the moment the mode is on.
+class AdultLockedPanel extends StatefulWidget {
+  const AdultLockedPanel({super.key, this.onUnlock});
+
+  /// Replaces the unlock (tests). Completes when the attempt is over.
+  final Future<void> Function()? onUnlock;
+
+  static const Key unlockKey = ValueKey('adult-locked-unlock');
+
+  @override
+  State<AdultLockedPanel> createState() => _AdultLockedPanelState();
+}
+
+class _AdultLockedPanelState extends State<AdultLockedPanel> {
+  /// True while the phone is asking, so a second tap starts nothing.
+  bool _busy = false;
+
+  Future<void> _unlock() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final unlock = widget.onUnlock;
+      if (unlock != null) {
+        await unlock();
+      } else {
+        await requestAdultModeOn(context);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: KiroTokens.surfaceContainer,
+        borderRadius: KiroTokens.borderMd,
+        border: Border.all(color: KiroTokens.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(KiroTokens.gutterLg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _AdultBadge(icon: Icons.lock_outline_rounded),
+                const SizedBox(width: KiroTokens.gutterMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: const Text(kAdultLockedTitle,
+                            style: KiroText.titleLg),
+                      ),
+                      const SizedBox(height: KiroTokens.gutterXs),
+                      Text(
+                        kAdultLockedBody,
+                        style: KiroText.bodyMd
+                            .copyWith(color: KiroTokens.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: KiroTokens.gutterLg),
+            KiroButton(
+              key: AdultLockedPanel.unlockKey,
+              label: kAdultUnlockLabel,
+              semanticLabel: 'Unlock 18+ mode',
+              icon: Icons.lock_open_rounded,
+              large: true,
+              expand: true,
+              loading: _busy,
+              onPressed: _unlock,
             ),
           ],
         ),
@@ -570,8 +671,8 @@ const String kAdultBannerOnLine =
 
 /// The banner's subline while 18+ mode is off.
 const String kAdultBannerOffLine =
-    'This title is for adults only and is hidden in lists while 18+ mode '
-    'is off. Tap to change.';
+    'This title is for adults only and is locked while 18+ mode is off. '
+    'Tap to change.';
 
 /// The warning tone of the banner: `error` text on a dark tint of its hue,
 /// distinct from the saffron Hindi tag. Text on fill is well over 4.5:1.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:get/get.dart';
@@ -61,6 +63,9 @@ class AnimeDetailView extends StatefulWidget {
   /// The adult-content banner, for tests.
   static const adultBannerKey = ValueKey('detail-adult-banner');
 
+  /// The panel a locked 18+ title shows in place of its sections, for tests.
+  static const lockedPanelKey = ValueKey('detail-adult-locked');
+
   @override
   State<AnimeDetailView> createState() => _AnimeDetailViewState();
 }
@@ -99,6 +104,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   /// [download] asks it to start that episode's download once it plays.
   /// Every unlock, ad and VIP rule is the watch page's own, unchanged.
   Future<void> _openWatch(Episode? episode, {bool download = false}) async {
+    if (_closedByAdultLock()) return;
     if (OfflineModeService.noNetwork) {
       OfflineModeService.needsInternet(download
           ? 'Connect to the internet to download this episode.'
@@ -132,7 +138,18 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     Get.toNamed(Routes.DOWNLOADS);
   }
 
+  /// A locked 18+ title shows nothing that leads to an episode, a download
+  /// or a comment, so no tap should get here while it is locked. If one does
+  /// (a screen reader's action on a row that is on its way out), it is
+  /// answered with the unlock prompt, never with what it asked for.
+  bool _closedByAdultLock() {
+    if (!c.locked) return false;
+    unawaited(requestAdultModeOn(context));
+    return true;
+  }
+
   void _onEpisodeDownload(Episode ep, DownloadItem? item) {
+    if (_closedByAdultLock()) return;
     switch (item?.status) {
       case DownloadStatus.done:
       case DownloadStatus.queued:
@@ -153,6 +170,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   }
 
   Future<void> _openComments() async {
+    if (_closedByAdultLock()) return;
     final open = detailOpenCommentsOverride;
     if (open != null) return open();
     if (OfflineModeService.noNetwork) {
@@ -234,11 +252,18 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             ),
             SliverPadding(
               padding: EdgeInsets.symmetric(horizontal: side),
-              sliver: Obx(() => switch (controller.selectedTab.value) {
-                    DetailTab.overview => _overview(controller, width),
-                    DetailTab.episodes => _episodes(controller),
-                    DetailTab.reviews => _reviews(controller),
-                  }),
+              sliver: Obx(() {
+                // An 18+ title with 18+ mode off: one panel stands in for
+                // the sections, whatever the controller already holds.
+                if (controller.locked) {
+                  return _overview(controller, width, locked: true);
+                }
+                return switch (controller.selectedTab.value) {
+                  DetailTab.overview => _overview(controller, width),
+                  DetailTab.episodes => _episodes(controller),
+                  DetailTab.reviews => _reviews(controller),
+                };
+              }),
             ),
             SliverToBoxAdapter(
               child:
@@ -265,11 +290,14 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             loading: controller.isLoadingDetails.value,
             rating: controller.rating.value,
             ratingLoading: controller.ratingLoading.value,
+            showRating: !controller.locked,
           );
         }),
         const SizedBox(height: KiroTokens.gutterMd),
         Obx(() {
           final loading = controller.isLoadingDetails.value;
+          // Locked, the row is My List alone: no Play, no downloads.
+          final locked = controller.locked;
           // Read so the label follows the episodes and the watched ticks.
           controller.episodeList.length;
           controller.watchedKeys.length;
@@ -277,7 +305,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           return KiroDetailActions(
             title: controller.anime.value.title,
             playLabel: loading ? 'Play' : controller.playLabel,
-            showPlay: loading || controller.playable,
+            showPlay: !locked && (loading || controller.playable),
+            showDownload: !locked,
             playLoading: loading,
             onPlay: () => _openWatch(controller.playTarget),
             saved: controller.isFavorite.value,
@@ -287,7 +316,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         }),
         // Titles the backend marks adult carry a warning, under the header
         // and above the tabs and episodes.
-        Obx(() => controller.animeDetails.value.isAdult
+        Obx(() => controller.adult
             ? Padding(
                 padding: const EdgeInsets.only(top: KiroTokens.gutterLg),
                 child: AdultTitleBanner(
@@ -299,23 +328,33 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         const SizedBox(height: KiroTokens.gutterXl),
         Obx(() {
           final total = controller.commentSummary.value.total;
-          return KiroDetailTabs(
-            key: _tabsAnchor,
-            selected: controller.selectedTab.value,
-            reviewsLabel: controller.commentsLoading.value
-                ? 'Reviews'
-                : 'Reviews (${detailCount(total)})',
-            onSelect: _selectTab,
+          final selected = controller.selectedTab.value;
+          final counting = controller.commentsLoading.value;
+          // No sections to switch between while locked, and the Reviews
+          // label would give the comment count away.
+          if (controller.locked) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(bottom: KiroTokens.gutterXl),
+            child: KiroDetailTabs(
+              key: _tabsAnchor,
+              selected: selected,
+              reviewsLabel:
+                  counting ? 'Reviews' : 'Reviews (${detailCount(total)})',
+              onSelect: _selectTab,
+            ),
           );
         }),
-        const SizedBox(height: KiroTokens.gutterXl),
       ],
     );
   }
 
   // ── Overview ──────────────────────────────────────────────────────────────
 
-  Widget _overview(AnimeDetailController controller, double width) {
+  /// [locked] is the page of an 18+ title while 18+ mode is off: the locked
+  /// panel first, then only what does not open the title (the synopsis, the
+  /// facts, "More like this"). No rating, no comment, no schedule.
+  Widget _overview(AnimeDetailController controller, double width,
+      {bool locked = false}) {
     final anime = controller.animeDetails.value;
     final loading = controller.isLoadingDetails.value;
     final next = controller.nextReleaseEpisodeDate.value;
@@ -340,6 +379,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           message: 'Check your connection, then try again.',
           onRetry: controller.retry,
         ),
+      if (locked) const AdultLockedPanel(key: AnimeDetailView.lockedPanelKey),
 
       if (loading || anime.synopsis.trim().isNotEmpty)
         KiroFadeSwap(
@@ -348,14 +388,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           placeholder: const KiroSynopsisSkeleton(),
           child: KiroSynopsis(anime.synopsis, key: ValueKey(anime.synopsis)),
         ),
-      KiroRateCard(
-        title: controller.anime.value.title,
-        rating: controller.rating.value,
-        onRate: controller.rate,
-        latest: controller.commentSummary.value.latest,
-        loadingComments: controller.commentsLoading.value,
-        onOpenComments: _openComments,
-      ),
+      if (!locked)
+        KiroRateCard(
+          title: controller.anime.value.title,
+          rating: controller.rating.value,
+          onRate: controller.rate,
+          latest: controller.commentSummary.value.latest,
+          loadingComments: controller.commentsLoading.value,
+          onOpenComments: _openComments,
+        ),
       if (facts.isNotEmpty || producers.isNotEmpty)
         KiroDetailsCard(facts: facts, producers: producers),
     ];
@@ -369,10 +410,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             // opens up instead of pushing everything down in one jump. Its
             // gap travels with it.
             KiroFadeSwap(
-              ready: next.title != null,
+              ready: !locked && next.title != null,
               animateSize: true,
               placeholder: const SizedBox(width: double.infinity),
-              child: next.title != null
+              child: !locked && next.title != null
                   ? Padding(
                       padding:
                           const EdgeInsets.only(bottom: KiroTokens.gutterXl),

@@ -82,6 +82,11 @@ class DownloadItem {
   final DateTime createdAt;
   final String? failReason;
 
+  /// The title was known to be 18+ when this download was started. Kept
+  /// with the download because the files outlive everything else the app
+  /// knows about the title, and offline there is nobody to ask.
+  final bool isAdult;
+
   const DownloadItem({
     required this.key,
     required this.animeTitle,
@@ -100,6 +105,7 @@ class DownloadItem {
     required this.status,
     required this.createdAt,
     this.failReason,
+    this.isAdult = false,
   });
 
   /// [resolution] is written back by a run that had to take another rung
@@ -112,6 +118,7 @@ class DownloadItem {
     String? failReason,
     bool clearFailReason = false,
     String? resolution,
+    bool? isAdult,
   }) {
     return DownloadItem(
       key: key,
@@ -131,6 +138,7 @@ class DownloadItem {
       status: status ?? this.status,
       createdAt: createdAt,
       failReason: clearFailReason ? null : (failReason ?? this.failReason),
+      isAdult: isAdult ?? this.isAdult,
     );
   }
 
@@ -152,6 +160,7 @@ class DownloadItem {
         'status': status.name,
         'createdAt': createdAt.toIso8601String(),
         'failReason': failReason,
+        'isAdult': isAdult,
       };
 
   factory DownloadItem.fromJson(Map<String, dynamic> json) {
@@ -177,6 +186,16 @@ class DownloadItem {
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       failReason: json['failReason'] as String?,
+      isAdult: _adultFlag(json['isAdult']),
     );
   }
 }
+
+/// A stored 18+ flag: true, 1, "true" or "1" are adult; anything else, a
+/// download saved before the flag existed included, is not.
+bool _adultFlag(Object? raw) => switch (raw) {
+      bool b => b,
+      num n => n == 1,
+      String s => const {'true', '1'}.contains(s.trim().toLowerCase()),
+      _ => false,
+    };

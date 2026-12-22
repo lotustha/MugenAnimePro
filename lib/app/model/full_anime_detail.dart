@@ -30,9 +30,14 @@ class Anime {
   final int shareCount;
   final String watch2getherUrl;
 
-  /// The backend marks adult (18+) titles. Absent (the anikoto catalogue,
-  /// older servers) or malformed means false.
+  /// The backend marks adult (18+) titles. Absent (older servers) or
+  /// malformed means false.
   final bool isAdult;
+
+  /// Whether [isAdult] is an answer at all. False only for a copy read back
+  /// from storage that was saved before the flag existed: its `false` says
+  /// nothing, so whoever opens such a copy asks the catalogue first.
+  final bool adultKnown;
 
   Anime({
     required this.title,
@@ -60,6 +65,7 @@ class Anime {
     required this.shareCount,
     required this.watch2getherUrl,
     this.isAdult = false,
+    this.adultKnown = true,
   });
 
   /// Reads the backend's `isAdult`: true, 1, "true" or "1" are adult;
@@ -114,6 +120,7 @@ class Anime {
       synopsis: json['synopsis'] ?? '',
       watch2getherUrl: json['watch2gether_url'] ?? '',
       isAdult: parseIsAdult(json['isAdult']),
+      adultKnown: json.containsKey('isAdult'),
 
       // For numeric types, default to 0 or 0.0
       subbedEpisodes: json['subbed_episodes'] ?? 0,
@@ -176,9 +183,40 @@ class Anime {
       'synopsis': synopsis,
       'share_count': shareCount,
       'watch2gether_url': watch2getherUrl,
-      'isAdult': isAdult,
+      // Left out while unknown, so a stored copy stays "never asked".
+      if (adultKnown) 'isAdult': isAdult,
     };
   }
+
+  /// This title with [isAdult] as the catalogue just answered it. The lists
+  /// are shared with the original, not copied.
+  Anime withAdult(bool isAdult) => Anime(
+        title: title,
+        japaneseTitle: japaneseTitle,
+        imageUrl: imageUrl,
+        watchUrl: watchUrl,
+        ageRating: ageRating,
+        quality: quality,
+        subbedEpisodes: subbedEpisodes,
+        dubbedEpisodes: dubbedEpisodes,
+        totalEpisodes: totalEpisodes,
+        type: type,
+        duration: duration,
+        status: status,
+        aired: aired,
+        premiered: premiered,
+        malScore: malScore,
+        genres: genres,
+        studio: studio,
+        producers: producers,
+        watchedEpisode: watchedEpisode,
+        serverList: serverList,
+        seasonList: seasonList,
+        synopsis: synopsis,
+        shareCount: shareCount,
+        watch2getherUrl: watch2getherUrl,
+        isAdult: isAdult,
+      );
 
   @override
   String toString() => jsonEncode(toJson());

@@ -9,6 +9,9 @@ import 'package:suraj_anime/app/model/full_anime_detail.dart';
 import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
+import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 
 import '../../../data/storage_service_provider.dart';
@@ -136,6 +139,58 @@ class AnimeDetailController extends GetxController {
   /// not the title (sequels and dub/sub variants share a title string).
   String get targetId => ratingTargetId(anime.value.detailUrl);
 
+  // ── 18+ lock ───────────────────────────────────────────────────────────────
+
+  /// Whether the details have answered. Until they have, nobody knows if
+  /// this title is 18+.
+  bool _detailsAnswered = false;
+
+  /// Whether the rating and the comment count have been asked for.
+  bool _socialAsked = false;
+
+  Worker? _adultModeWorker;
+
+  /// Whether this title is 18+: its details said so, or its path is already
+  /// known to be. Follows the details and the known set when read in an Obx.
+  bool get adult {
+    AdultTitles.loaded?.revision.value;
+    return adultTitleKnown(
+      isAdult: animeDetails.value.isAdult,
+      path: anime.value.detailUrl,
+    );
+  }
+
+  /// Whether the page is closed to this viewer: an 18+ title while 18+ mode
+  /// is off. Read in an Obx it follows the mode at once, so the page opens
+  /// the moment the viewer unlocks and closes the moment they turn it off.
+  bool get locked {
+    final on = AdultMode.instance.enabled.value;
+    return adult && !on;
+  }
+
+  /// Whether the rating and the comments of this title may be asked for.
+  /// With 18+ mode on nothing is closed, so they are; with it off, only once
+  /// the details have said the title is not 18+.
+  bool get _socialOpen =>
+      AdultMode.instance.isOn || (_detailsAnswered && !adult);
+
+  /// Asks for the rating and the comment count, once, as soon as that is
+  /// allowed; while it is not, the placeholders are taken down so nothing
+  /// spins on a page that shows neither.
+  void _loadSocialWhenOpen() {
+    if (!_socialOpen) {
+      ratingLoading.value = false;
+      commentsLoading.value = false;
+      return;
+    }
+    if (_socialAsked) return;
+    _socialAsked = true;
+    ratingLoading.value = true;
+    commentsLoading.value = true;
+    loadRating();
+    loadComments();
+  }
+
   checkNotificationSubscription() {
     bool isSubscribed =
         localStorageService.isNotificationSubscribed(anime.value.title);
@@ -188,8 +243,15 @@ class AnimeDetailController extends GetxController {
       getAnimeDetails();
       isMyFavorite();
       checkNotificationSubscription();
-      loadRating();
-      loadComments();
+      // With 18+ mode on nothing is closed: rating and comments load beside
+      // the details as they always did. With it off they wait for the
+      // details, which say whether this title may show them at all.
+      if (AdultMode.instance.isOn) _loadSocialWhenOpen();
+      // Unlocked from this page (or from Settings on top of it): what was
+      // held back loads now.
+      _adultModeWorker = ever<bool>(AdultMode.instance.enabled, (on) {
+        if (on) _loadSocialWhenOpen();
+      });
     } else {
       isLoadingDetails.value = false;
     }
@@ -231,6 +293,9 @@ class AnimeDetailController extends GetxController {
     } catch (error, stack) {
       isLoadingDetails.value = false;
       loadFailed.value = true;
+      // Still unknown whether this title is 18+: its rating and comments
+      // stay unasked, and their placeholders come down.
+      _loadSocialWhenOpen();
       // Reported, because catching it hid it. The notice below blames the
       // connection, and the time it was wrong nobody could tell: a favourite
       // with an absolute detailUrl fetched the source site's html, the parser
@@ -260,6 +325,8 @@ class AnimeDetailController extends GetxController {
     // opened from My List while browsing Sub still loads from hindianime.
     var response = await fetchDetails();
     animeDetails.value = response[0];
+    _detailsAnswered = true;
+    _loadSocialWhenOpen();
     anime.value = SmallAnimeDetail(
         title: animeDetails.value.title,
         imageUrl: animeDetails.value.imageUrl,
@@ -321,9 +388,11 @@ class AnimeDetailController extends GetxController {
           'Connect to the internet to load this title.');
       return;
     }
+    // The rating and the comments follow the details (see onInit); a retry
+    // asks for them again.
+    _socialAsked = false;
     getAnimeDetails();
-    loadRating();
-    loadComments();
+    if (AdultMode.instance.isOn) _loadSocialWhenOpen();
   }
 
   // ── Episodes ──────────────────────────────────────────────────────────────
@@ -454,7 +523,7 @@ class AnimeDetailController extends GetxController {
 
   Future<void> loadRating() async {
     final id = targetId;
-    if (id.isEmpty || !Get.isRegistered<RatingService>()) {
+    if (id.isEmpty || !_socialOpen || !Get.isRegistered<RatingService>()) {
       ratingLoading.value = false;
       return;
     }
@@ -511,7 +580,7 @@ class AnimeDetailController extends GetxController {
 
   Future<void> loadComments() async {
     final id = targetId;
-    if (id.isEmpty || !Get.isRegistered<CommentService>()) {
+    if (id.isEmpty || !_socialOpen || !Get.isRegistered<CommentService>()) {
       commentsLoading.value = false;
       return;
     }
@@ -527,7 +596,9 @@ class AnimeDetailController extends GetxController {
   /// the first time the tab is opened, not with the page.
   Future<void> loadCommentList() async {
     final id = targetId;
-    if (id.isEmpty || !Get.isRegistered<CommentService>()) return;
+    if (id.isEmpty || !_socialOpen || !Get.isRegistered<CommentService>()) {
+      return;
+    }
     commentListLoading.value = true;
     final list = await Get.find<CommentService>()
         .list(targetType: 'anime', targetId: id);
@@ -568,6 +639,7 @@ class AnimeDetailController extends GetxController {
 
   @override
   void onClose() {
+    _adultModeWorker?.dispose();
     // Dispose the scroll controller when the controller is removed
     scrollController.dispose();
     super.onClose();

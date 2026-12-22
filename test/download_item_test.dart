@@ -110,6 +110,47 @@ void main() {
       expect(item.copyWith(status: DownloadStatus.done).resolution,
           item.resolution);
     });
+
+    test('isAdult is false unless said, and round-trips when it is', () {
+      expect(item.isAdult, isFalse);
+      expect(item.toJson()['isAdult'], isFalse);
+      expect(DownloadItem.fromJson(item.toJson()).isAdult, isFalse);
+
+      final adult = item.copyWith(isAdult: true);
+      expect(adult.isAdult, isTrue);
+      expect(adult.toJson()['isAdult'], isTrue);
+      final back = DownloadItem.fromJson(adult.toJson());
+      expect(back.isAdult, isTrue);
+      expect(back.key, item.key);
+      expect(back.animeDetailUrl, item.animeDetailUrl);
+    });
+
+    test('a download saved before the flag existed reads as not 18+', () {
+      final json = item.toJson()..remove('isAdult');
+      expect(DownloadItem.fromJson(json).isAdult, isFalse);
+    });
+
+    test('isAdult is read tolerantly from what a file may hold', () {
+      bool parse(Object? raw) =>
+          DownloadItem.fromJson(item.toJson()..['isAdult'] = raw).isAdult;
+      expect(parse(true), isTrue);
+      expect(parse(1), isTrue);
+      expect(parse('true'), isTrue);
+      expect(parse('1'), isTrue);
+      expect(parse(false), isFalse);
+      expect(parse(0), isFalse);
+      expect(parse(null), isFalse);
+      expect(parse('yes please'), isFalse);
+      expect(parse(const {'a': 1}), isFalse);
+      expect(parse(const [true]), isFalse);
+    });
+
+    test('copyWith keeps isAdult through a status change', () {
+      final adult = item.copyWith(isAdult: true);
+      expect(adult.copyWith(status: DownloadStatus.done).isAdult, isTrue);
+      expect(adult.copyWith(resolution: '360p').isAdult, isTrue);
+      expect(adult.copyWith(isAdult: false).isAdult, isFalse);
+    });
   });
 
   test('a Sub/Dub episode id makes a stable, distinct key', () {
