@@ -130,6 +130,27 @@ void main() {
       expect(DownloadItem.fromJson(json).isAdult, isFalse);
     });
 
+    test(
+        'a download saved before the flag existed does not say either way, '
+        'and stays that way until it is told', () {
+      expect(item.adultKnown, isTrue, reason: 'a new download always says');
+      expect(DownloadItem.fromJson(item.toJson()).adultKnown, isTrue);
+
+      final old = DownloadItem.fromJson(item.toJson()..remove('isAdult'));
+      expect(old.adultKnown, isFalse);
+      expect(old.toJson().containsKey('isAdult'), isFalse,
+          reason: 'written back as it was: still unanswered next launch');
+      final moved = old.copyWith(status: DownloadStatus.paused);
+      expect(moved.adultKnown, isFalse);
+      expect(moved.toJson().containsKey('isAdult'), isFalse);
+
+      final answered = old.copyWith(isAdult: false);
+      expect(answered.adultKnown, isTrue);
+      expect(answered.toJson()['isAdult'], isFalse);
+      expect(old.copyWith(isAdult: true).toJson()['isAdult'], isTrue);
+      expect(DownloadItem.fromJson(answered.toJson()).adultKnown, isTrue);
+    });
+
     test('isAdult is read tolerantly from what a file may hold', () {
       bool parse(Object? raw) =>
           DownloadItem.fromJson(item.toJson()..['isAdult'] = raw).isAdult;

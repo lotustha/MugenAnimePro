@@ -87,6 +87,13 @@ class DownloadItem {
   /// knows about the title, and offline there is nobody to ask.
   final bool isAdult;
 
+  /// Whether [isAdult] is an answer. False only for a download read back
+  /// from a file saved before the flag existed: nobody has said yet whether
+  /// its title is 18+, and `false` there means "not asked". Such an item is
+  /// written back without the flag, so it stays unanswered until the title's
+  /// details have been asked and [copyWith] is handed the answer.
+  final bool adultKnown;
+
   const DownloadItem({
     required this.key,
     required this.animeTitle,
@@ -106,10 +113,12 @@ class DownloadItem {
     required this.createdAt,
     this.failReason,
     this.isAdult = false,
+    this.adultKnown = true,
   });
 
   /// [resolution] is written back by a run that had to take another rung
-  /// than the one picked: the row describes the file on disk.
+  /// than the one picked: the row describes the file on disk. Handing
+  /// [isAdult] is an answer: the copy is [adultKnown].
   DownloadItem copyWith({
     DownloadStatus? status,
     int? totalBytes,
@@ -139,6 +148,7 @@ class DownloadItem {
       createdAt: createdAt,
       failReason: clearFailReason ? null : (failReason ?? this.failReason),
       isAdult: isAdult ?? this.isAdult,
+      adultKnown: isAdult != null || adultKnown,
     );
   }
 
@@ -160,7 +170,7 @@ class DownloadItem {
         'status': status.name,
         'createdAt': createdAt.toIso8601String(),
         'failReason': failReason,
-        'isAdult': isAdult,
+        if (adultKnown) 'isAdult': isAdult,
       };
 
   factory DownloadItem.fromJson(Map<String, dynamic> json) {
@@ -187,6 +197,7 @@ class DownloadItem {
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       failReason: json['failReason'] as String?,
       isAdult: _adultFlag(json['isAdult']),
+      adultKnown: json['isAdult'] != null,
     );
   }
 }

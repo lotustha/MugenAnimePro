@@ -28,6 +28,7 @@ import 'package:suraj_anime/app/modules/watch-anime/views/download_picker_sheet.
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/utils/orientation_policy.dart';
 import 'package:suraj_anime/app/utils/secure_screen.dart';
@@ -141,12 +142,18 @@ class OfflinePlayerController extends GetxController
     return d != null && downloadLocked(d);
   }
 
+  /// Set once this page has been closed for the lock, so it is closed and
+  /// explained once however many things report the lock after that.
+  bool _turnedAway = false;
+
   /// Stops whatever plays, closes this page and tells the viewer why, with
   /// the way to unlock; unlocking from the notice opens the episode again.
   ///
   /// [notice] false closes the page without the notice: the viewer has just
   /// turned 18+ mode off themselves and is being told that.
   void _turnAwayLocked({bool notice = true}) {
+    if (_turnedAway) return;
+    _turnedAway = true;
     final key = downloadKey;
     _openAttempt++;
     player?.pause();
@@ -159,12 +166,53 @@ class OfflinePlayerController extends GetxController
   }
 
   Worker? _adultModeWorker;
+  Worker? _adultTitlesWorker;
 
   /// 18+ mode was turned off while this page is open on an 18+ episode
   /// (from a page pushed over it): it stops and goes, at once.
   void _onAdultModeOff() {
     if (isClosed || _lockedOut || !_locked(downloadKey)) return;
     _turnAwayLocked(notice: false);
+  }
+
+  /// The title became known as 18+ while its episode is open (the backend's
+  /// list landed, or the title's details were asked for a download that did
+  /// not say): it stops and goes, with the way to unlock.
+  void _onAdultLearned() {
+    if (isClosed || _lockedOut || !_locked(downloadKey)) return;
+    _turnAwayLocked();
+  }
+
+  /// Whether anything has said if [d]'s title is 18+: the download itself,
+  /// or the known set. An episode queued from the drawer of a download that
+  /// does not say is left unanswered like it, to be asked about with it.
+  bool _adultAnswered(DownloadItem d) =>
+      d.adultKnown || adultTitleKnown(path: d.animeDetailUrl);
+
+  /// Whether [d] has to be asked about before it may play: a download from
+  /// before the app knew which titles are 18+, with 18+ mode off and a
+  /// network to ask over. Offline there is nobody to ask, and it plays.
+  bool _unanswered(DownloadItem d) =>
+      !d.adultKnown &&
+      d.animeDetailUrl.trim().isNotEmpty &&
+      AdultMode.loaded?.isOn == false &&
+      !OfflineModeService.noNetwork;
+
+  /// Asks whether [d]'s title is 18+ (the answer is saved with the download,
+  /// so this happens once), then opens the episode or turns it away. Bounded
+  /// by [kAdultGuardFetchTimeout]: with no answer in time it plays, as it
+  /// would offline.
+  Future<void> _askThenOpen(DownloadItem d) async {
+    try {
+      await _downloads
+          .learnAdult(d.animeDetailUrl)
+          .timeout(kAdultGuardFetchTimeout);
+    } catch (_) {
+      // No answer: decided on what is known.
+    }
+    if (isClosed || _turnedAway) return;
+    if (_locked(downloadKey)) return _turnAwayLocked();
+    unawaited(_init());
   }
 
   /// Live per-key progress (0..1) for the drawer's in-flight rows.
@@ -202,10 +250,22 @@ class OfflinePlayerController extends GetxController
         if (!on) _onAdultModeOff();
       });
     }
+    final adultTitles = AdultTitles.loaded;
+    if (adultTitles != null) {
+      _adultTitlesWorker =
+          ever<int>(adultTitles.revision, (_) => _onAdultLearned());
+    }
     // Checked before a single file is opened: a locked episode never plays,
     // not even for the moment it takes to close the page.
     if (_locked(downloadKey)) {
       _lockedOut = true;
+      return;
+    }
+    // A download that does not say whether its title is 18+ is asked about
+    // first; the page shows its spinner meanwhile.
+    final opening = item;
+    if (opening != null && _unanswered(opening)) {
+      unawaited(_askThenOpen(opening));
       return;
     }
     _init();
@@ -473,6 +533,14 @@ class OfflinePlayerController extends GetxController
     episodesError.value = null;
     try {
       if (_isSubDub(current)) {
+        // A download that does not say whether its title is 18+: the Hindi
+        // branch below learns it from the details it fetches anyway, this
+        // one has to ask. A title that turns out locked stops here.
+        if (!current.adultKnown) {
+          await _downloads.learnAdult(current.animeDetailUrl);
+          if (isClosed) return;
+          if (_locked(downloadKey)) return _turnAwayLocked();
+        }
         // One list per Sub/Dub title, no seasons: the catalogue that owns it.
         final episodes = await Get.find<Catalogue>()
             .sourceById(CatalogueId.anikoto)
@@ -671,6 +739,7 @@ class OfflinePlayerController extends GetxController
                 createdAt: DateTime.now(),
                 isAdult: adultTitleKnown(
                     isAdult: current.isAdult, path: current.animeDetailUrl),
+                adultKnown: _adultAnswered(current),
               ),
               manifest: DownloadManifest(
                 embedUrl: embedUrl,
@@ -783,6 +852,7 @@ class OfflinePlayerController extends GetxController
               createdAt: DateTime.now(),
               isAdult: adultTitleKnown(
                   isAdult: current.isAdult, path: current.animeDetailUrl),
+              adultKnown: _adultAnswered(current),
             ),
             manifest: manifest,
           );
@@ -796,6 +866,12 @@ class OfflinePlayerController extends GetxController
   /// Reacts to the download index changing: refresh drawer rows, and when the
   /// episode the viewer asked for from this drawer completes, play it.
   void _onItemsChanged(List<DownloadItem> items) {
+    // The download on screen has just been marked 18+ (its title was asked
+    // about while it played): it does not go on.
+    if (!_lockedOut && !_turnedAway && _locked(downloadKey)) {
+      _turnAwayLocked();
+      return;
+    }
     _rebuildRows();
     final wanted = _autoPlayKey;
     if (wanted == null) return;
@@ -936,6 +1012,7 @@ class OfflinePlayerController extends GetxController
     _upNextTimer?.cancel();
     _itemsWorker?.dispose();
     _adultModeWorker?.dispose();
+    _adultTitlesWorker?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     if (_downloads.playingKey == downloadKey) {
       _downloads.playingKey = null;

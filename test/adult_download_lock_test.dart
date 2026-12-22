@@ -15,6 +15,7 @@ import 'package:suraj_anime/app/modules/home_screen/views/offline_home_view.dart
 import 'package:suraj_anime/app/modules/offline-player/controllers/offline_player_controller.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 
@@ -25,6 +26,19 @@ import 'support/storage_probe.dart';
 // and the rows that show them offer to unlock.
 
 const _adultPath = '/series/overflow/';
+
+/// [_item] as a build from before the 18+ flag existed saved it: read back
+/// from a file with no `isAdult` in it.
+DownloadItem _oldItem(
+  String key, {
+  DownloadStatus status = DownloadStatus.done,
+  String detailUrl = '/series/naruto/',
+  int minute = 0,
+}) =>
+    DownloadItem.fromJson(
+        _item(key, status: status, detailUrl: detailUrl, minute: minute)
+            .toJson()
+          ..remove('isAdult'));
 
 DownloadItem _item(
   String key, {
@@ -98,6 +112,30 @@ class _Downloads extends GetxService implements DownloadService {
     return const ['index.m3u8'];
   }
 
+  /// What the catalogue says when asked whether a title is 18+; left null,
+  /// it does not answer.
+  bool? adultAnswer;
+
+  /// Held, the answer waits for it.
+  Completer<void>? adultGate;
+
+  /// The titles asked about.
+  final asked = <String>[];
+
+  @override
+  Future<bool?> learnAdult(String detailUrl) async {
+    asked.add(detailUrl);
+    await adultGate?.future;
+    final adult = adultAnswer;
+    if (adult == null) return null;
+    for (var i = 0; i < items.length; i++) {
+      if (!items[i].adultKnown && items[i].animeDetailUrl == detailUrl) {
+        items[i] = items[i].copyWith(isAdult: adult);
+      }
+    }
+    return adult;
+  }
+
   @override
   ({int position, int duration})? watchPosition(String key) => null;
 
@@ -132,9 +170,11 @@ class _PlayerPageState extends State<_PlayerPage> {
 
   @override
   Widget build(BuildContext context) {
-    // What the real view does from its build.
-    Get.find<OfflinePlayerController>().attachRoute(ModalRoute.of(context));
-    return const Scaffold(body: Text('offline player'));
+    // The route is handed over the way the real view does it.
+    return OwnRoute(
+      onRoute: Get.find<OfflinePlayerController>().attachRoute,
+      child: const Scaffold(body: Text('offline player')),
+    );
   }
 }
 
@@ -319,6 +359,130 @@ void main() {
       await until(() => statusOf('x') == DownloadStatus.failed,
           what: 'the waiting download to run');
       expect(started.last, 'title-x\$ep=1\$id=1');
+    });
+  });
+
+  group('downloads kept from before the app knew which titles are 18+', () {
+    const subDubAdult = 'overflow-uncut-1a2b3';
+    late DownloadService service;
+    late List<String> asked;
+
+    Map<String, dynamic> onDisk(String key) => jsonDecode(
+            File('${dirOf(key).path}${sep}item.json').readAsStringSync())
+        as Map<String, dynamic>;
+
+    setUp(() async {
+      await emptyBox(box);
+      final downloads = Directory('$docs${sep}downloads');
+      if (downloads.existsSync()) downloads.deleteSync(recursive: true);
+      asked = [];
+      service = DownloadService()
+        ..adultOf = (detailUrl) async {
+          asked.add(detailUrl);
+          return detailUrl == subDubAdult;
+        };
+      putOnDisk(_oldItem('a1', detailUrl: subDubAdult, minute: 1));
+      putOnDisk(_oldItem('a2', detailUrl: subDubAdult, minute: 2));
+      putOnDisk(_oldItem('n1', minute: 3));
+      putOnDisk(_item('new', detailUrl: '/series/bleach/', minute: 4));
+      await service.rebuildIndexFromDisk();
+    });
+
+    DownloadItem itemOf(String key) =>
+        service.items.firstWhere((i) => i.key == key);
+
+    test('until asked, such a download says nothing and nothing closes it',
+        () {
+      expect(onDisk('a1').containsKey('isAdult'), isFalse);
+      expect(itemOf('a1').adultKnown, isFalse);
+      expect(service.isLocked(itemOf('a1')), isFalse,
+          reason: 'a Sub/Dub id is on no list: this is the hole');
+      expect(itemOf('new').adultKnown, isTrue);
+    });
+
+    test(
+        'each title is asked once, and the answer is written on its '
+        'downloads: in memory, in item.json and in the index', () async {
+      await service.backfillAdultFlags();
+
+      expect(asked, unorderedEquals([subDubAdult, '/series/naruto/']),
+          reason: 'one request a title; the one that already says is left');
+      for (final key in ['a1', 'a2']) {
+        expect(itemOf(key).isAdult, isTrue, reason: key);
+        expect(itemOf(key).adultKnown, isTrue, reason: key);
+        expect(onDisk(key)['isAdult'], isTrue, reason: key);
+        expect(service.isLocked(itemOf(key)), isTrue, reason: key);
+      }
+      expect(itemOf('n1').adultKnown, isTrue);
+      expect(onDisk('n1')['isAdult'], isFalse);
+      expect(service.isLocked(itemOf('n1')), isFalse);
+      expect(itemOf('a1').status, DownloadStatus.done,
+          reason: 'only the flag is written');
+
+      final index = (box.read<List>('downloads_v1') ?? const [])
+          .cast<Map>()
+          .firstWhere((e) => e['key'] == 'a1');
+      expect(index['isAdult'], isTrue);
+
+      // The next launch reads the answer back and asks nobody.
+      asked.clear();
+      final next = DownloadService()
+        ..adultOf = (detailUrl) async {
+          asked.add(detailUrl);
+          return false;
+        };
+      await next.rebuildIndexFromDisk();
+      await next.backfillAdultFlags();
+      expect(asked, isEmpty);
+      expect(next.isLocked(next.items.firstWhere((i) => i.key == 'a2')),
+          isTrue);
+    });
+
+    test('with 18+ mode on it is asked all the same, and nothing is closed',
+        () async {
+      mode.setEnabled(true);
+      await service.backfillAdultFlags();
+      expect(itemOf('a1').isAdult, isTrue);
+      expect(service.isLocked(itemOf('a1')), isFalse);
+      mode.turnOff();
+      expect(service.isLocked(itemOf('a1')), isTrue);
+    });
+
+    test('no answer writes nothing, and the title is asked again later',
+        () async {
+      var online = false;
+      service.adultOf = (detailUrl) async {
+        asked.add(detailUrl);
+        if (!online) throw StateError('offline');
+        return detailUrl == subDubAdult;
+      };
+      await service.backfillAdultFlags();
+      expect(asked, hasLength(1), reason: 'the first failure ends the round');
+      expect(itemOf('a1').adultKnown, isFalse);
+      expect(onDisk('a1').containsKey('isAdult'), isFalse);
+
+      online = true;
+      await service.backfillAdultFlags();
+      expect(itemOf('a1').isAdult, isTrue);
+      expect(itemOf('n1').adultKnown, isTrue);
+    });
+
+    test('a queued download of a title that turns out 18+ is paused',
+        () async {
+      service = Get.put(DownloadService())
+        ..adultOf = ((detailUrl) async => detailUrl == subDubAdult)
+        ..anikotoWatch = (episodeId, type) async => const <Server>[];
+      putOnDisk(
+          _oldItem('q', status: DownloadStatus.queued, detailUrl: subDubAdult));
+      await service.rebuildIndexFromDisk();
+      // The scan parks an interrupted download; put it back in the queue.
+      final at = service.items.indexWhere((i) => i.key == 'q');
+      service.items[at] = service.items[at].copyWith(status: DownloadStatus.queued);
+
+      await service.backfillAdultFlags();
+      await pumpEventQueue();
+      expect(itemOf('q').isAdult, isTrue);
+      expect(itemOf('q').status, DownloadStatus.paused);
     });
   });
 
@@ -661,6 +825,126 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('offline player'), findsOneWidget);
       expect(Get.isRegistered<OfflinePlayerController>(), isTrue);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'a download that does not say whether its title is 18+ is asked '
+        'about before it plays, and a title that is does not open',
+        (tester) async {
+      downloads.items.add(_oldItem('x', detailUrl: 'overflow-uncut-1a2b3'));
+      downloads.adultAnswer = true;
+      downloads.adultGate = Completer<void>();
+      await pumpApp(tester);
+      unawaited(Get.toNamed<void>(Routes.OFFLINE_PLAYER, arguments: 'x'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(downloads.asked, ['overflow-uncut-1a2b3']);
+      expect(downloads.opened, isEmpty,
+          reason: 'nothing is opened while the answer is awaited');
+      expect(find.text('offline player'), findsOneWidget);
+
+      downloads.adultGate!.complete();
+      await tester.pumpAndSettle();
+      expect(downloads.opened, isEmpty, reason: 'no file was looked for');
+      expect(find.text('offline player'), findsNothing);
+      expect(find.text('downloads page'), findsOneWidget);
+      expect(notices, hasLength(1));
+      expect(notices.single.$2, isNotNull);
+      expect(downloads.items.single.isAdult, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('asked and not 18+, it opens; and it is asked once',
+        (tester) async {
+      downloads.items.add(_oldItem('y'));
+      downloads.adultAnswer = false;
+      await pumpApp(tester);
+      await open(tester, 'y');
+      expect(downloads.asked, ['/series/naruto/']);
+      expect(downloads.opened, ['y']);
+      expect(notices, isEmpty);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+      await open(tester, 'y');
+      expect(downloads.asked, hasLength(1), reason: 'the download says now');
+      expect(downloads.opened, ['y', 'y']);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('with no answer it plays, as it would with no network',
+        (tester) async {
+      downloads.items.add(_oldItem('y'));
+      await pumpApp(tester);
+      await open(tester, 'y');
+      expect(downloads.asked, hasLength(1));
+      expect(downloads.opened, ['y']);
+      expect(find.text('offline player'), findsOneWidget);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('with 18+ mode on nobody is asked before it plays',
+        (tester) async {
+      mode.setEnabled(true);
+      downloads.items.add(_oldItem('y'));
+      downloads.adultAnswer = true;
+      await pumpApp(tester);
+      await open(tester, 'y');
+      expect(downloads.asked, isEmpty);
+      expect(downloads.opened, ['y']);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'a title that becomes known as 18+ while its episode plays: the '
+        'player closes and the viewer is offered Unlock', (tester) async {
+      downloads.items.add(_item('x', detailUrl: _adultPath));
+      await pumpApp(tester);
+      await open(tester, 'x');
+      expect(find.text('offline player'), findsOneWidget);
+
+      // The backend's list lands, or the title's details are fetched.
+      titles.mark(_adultPath, adult: true);
+      await tester.pumpAndSettle();
+      expect(find.text('offline player'), findsNothing);
+      expect(find.text('downloads page'), findsOneWidget);
+      expect(Get.isRegistered<OfflinePlayerController>(), isFalse);
+      expect(notices, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'the download on screen being marked 18+ closes the player too',
+        (tester) async {
+      downloads.items.add(_oldItem('x', detailUrl: 'overflow-uncut-1a2b3'));
+      await pumpApp(tester);
+      await open(tester, 'x');
+      expect(find.text('offline player'), findsOneWidget);
+
+      downloads.items[0] = downloads.items[0].copyWith(isAdult: true);
+      await tester.pumpAndSettle();
+      expect(find.text('offline player'), findsNothing);
+      expect(notices, hasLength(1));
+    });
+
+    testWidgets('another title becoming known as 18+ closes nothing',
+        (tester) async {
+      downloads.items.add(_item('y'));
+      await pumpApp(tester);
+      await open(tester, 'y');
+      titles.mark(_adultPath, adult: true);
+      await tester.pumpAndSettle();
+      expect(find.text('offline player'), findsOneWidget);
+      expect(notices, isEmpty);
 
       Get.key.currentState!.pop();
       await tester.pumpAndSettle();

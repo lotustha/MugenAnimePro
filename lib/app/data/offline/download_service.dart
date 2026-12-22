@@ -26,6 +26,7 @@ import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -223,6 +224,38 @@ class DownloadService extends GetxService {
 
   Worker? _adultModeWorker;
 
+  /// Whether the title at [detailUrl] is 18+, from its own catalogue's
+  /// details (which also records an 18+ answer in the known set). Throws
+  /// when the catalogue did not answer. A field so a test can answer.
+  Future<bool> Function(String detailUrl) adultOf = _adultFromCatalogue;
+
+  static Future<bool> _adultFromCatalogue(String detailUrl) async {
+    final anime = (await Get.find<Catalogue>()
+            .sourceForDetailUrl(detailUrl)
+            .details(detailUrl))
+        .anime;
+    // A body that names no title is an error answer, not a title that is
+    // not 18+: it must not be written down as "not 18+".
+    if (!anime.isAdult && anime.title.trim().isEmpty) {
+      throw StateError('the details answer names no title');
+    }
+    return anime.isAdult;
+  }
+
+  /// How long one title's answer to [adultOf] may take.
+  static const adultAskBudget = Duration(seconds: 8);
+
+  /// The titles being asked about right now, so two askers share one request.
+  final _adultAsks = <String, Future<bool?>>{};
+
+  /// The launch-time disk scan; what is learned about a download is written
+  /// only after it, or the scan would put the older copy back.
+  Future<void> _scanned = Future<void>.value();
+
+  /// The round of [backfillAdultFlags] that is running, shared by whoever
+  /// asks for one meanwhile.
+  Future<void>? _backfill;
+
   /// How long a subtitle file may take. Subtitles are best effort and are
   /// never allowed to hold the video up.
   Duration subtitleTimeout = const Duration(seconds: 8);
@@ -267,9 +300,12 @@ class DownloadService extends GetxService {
     // Fire-and-forget, and it walks the whole downloads tree on every single
     // launch: a directory the OS removed under us, or an app-documents path we
     // cannot read, threw into a future nobody was holding.
-    unawaited(_rebuildFromDisk().catchError((Object e, StackTrace s) {
+    _scanned = _rebuildFromDisk().catchError((Object e, StackTrace s) {
       recordNonFatal(e, s, what: 'Rebuilding the download index from disk');
-    }));
+    });
+    // Downloads kept from before the app knew which titles are 18+: ask now,
+    // and again whenever the network comes back, until each one says.
+    unawaited(backfillAdultFlags());
     // 18+ mode turned on: whatever the queue was passing over may run now.
     // Turned off: what is queued or running for an 18+ title is paused.
     final mode = AdultMode.loaded;
@@ -299,6 +335,75 @@ class DownloadService extends GetxService {
     ];
     for (final key in keys) {
       await pause(key);
+    }
+  }
+
+  /// Learns whether the title at [detailUrl] is 18+ and writes the answer
+  /// on every download of that title that does not say yet (one made before
+  /// the flag existed). The answer is kept with the download, in `item.json`
+  /// and the index, because the files outlive everything else the app knows
+  /// about the title. Null when the catalogue did not answer in
+  /// [adultAskBudget]: the downloads stay unanswered and are asked again.
+  Future<bool?> learnAdult(String detailUrl) {
+    final title = adultTitleKey(detailUrl);
+    if (title.isEmpty) return Future<bool?>.value();
+    // A block, not an arrow: `remove` hands back the future being waited on,
+    // and whenComplete would wait for it in turn, for ever.
+    return _adultAsks[title] ??= _learnAdult(title, detailUrl).whenComplete(() {
+      _adultAsks.remove(title);
+    });
+  }
+
+  Future<bool?> _learnAdult(String title, String detailUrl) async {
+    final bool adult;
+    try {
+      adult = await adultOf(detailUrl).timeout(adultAskBudget);
+      await _scanned;
+    } catch (_) {
+      return null;
+    }
+    final stamped = <DownloadItem>[];
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      if (item.adultKnown || adultTitleKey(item.animeDetailUrl) != title) {
+        continue;
+      }
+      stamped.add(items[i] = item.copyWith(isAdult: adult));
+    }
+    if (stamped.isEmpty) return adult;
+    _saveIndex();
+    for (final item in stamped) {
+      try {
+        await _writeItemJson(item);
+      } catch (e, s) {
+        recordNonFatal(e, s, what: 'Saving the 18+ flag of ${item.key}');
+      }
+    }
+    // One of them may be queued or running for a title that is closed.
+    if (adult) unawaited(pauseLocked());
+    return adult;
+  }
+
+  /// Asks, one title at a time, about every download that does not say
+  /// whether its title is 18+. Until a download says, only the known set can
+  /// close it, and that set does not cover Sub/Dub titles nor survive a
+  /// cleared app storage. Run at launch and when the network comes back;
+  /// with nothing left to ask it does nothing. Stops at the first title
+  /// that does not answer: the network is most likely down.
+  Future<void> backfillAdultFlags() =>
+      _backfill ??= _backfillAdultFlags().whenComplete(() {
+        _backfill = null;
+      });
+
+  Future<void> _backfillAdultFlags() async {
+    await _scanned;
+    final titles = <String, String>{
+      for (final item in items)
+        if (!item.adultKnown && adultTitleKey(item.animeDetailUrl).isNotEmpty)
+          adultTitleKey(item.animeDetailUrl): item.animeDetailUrl,
+    };
+    for (final detailUrl in titles.values) {
+      if (isClosed || await learnAdult(detailUrl) == null) return;
     }
   }
 
