@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
@@ -19,6 +20,7 @@ import 'package:suraj_anime/app/model/full_anime_detail.dart';
 import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart';
+import 'package:suraj_anime/app/modules/watch-anime/playback/native_playback_controller.dart';
 import 'package:suraj_anime/app/modules/watch-party/controllers/watch_party_controller.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
@@ -174,6 +176,34 @@ class _Catalogue extends Catalogue {
 
   @override
   CatalogueSource sourceById(CatalogueId id) => source;
+}
+
+/// A native player that is playing, and writes down what it is told.
+class _Native implements NativePlaybackController {
+  final log = <String>[];
+
+  @override
+  bool get paused => log.contains('pause');
+
+  @override
+  Future<void> pause() async => log.add('pause');
+
+  @override
+  Future<void> dispose() async => log.add('dispose');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The web player's handle, counting the times it was told to pause.
+class _Web implements InAppWebViewController {
+  int pauses = 0;
+
+  @override
+  Future<void> pause() async => pauses++;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<dynamic>.value();
 }
 
 /// The watch route's page for these tests: the controller with no player
@@ -466,6 +496,45 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('home page'), findsOneWidget);
       expect(find.text('watch page'), findsNothing);
+    });
+
+    testWidgets(
+        'what is playing is told to stop before the page goes: the native '
+        'player and the web view both', (tester) async {
+      await watchThenSettings(tester, _anime(isAdult: true));
+      final c = Get.find<WatchAnimeController>();
+      final native = _Native();
+      final web = _Web();
+      c.nativePlayer.value = native;
+      c.webViewController = web;
+
+      mode.turnOff();
+      expect(native.log.first, 'pause',
+          reason: 'paused at once, not when the page is torn down');
+      expect(web.pauses, 1);
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<WatchAnimeController>(), isFalse);
+      expect(native.log, ['pause', 'dispose']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an ordinary title\'s players are left alone', (tester) async {
+      await watchThenSettings(tester, _anime());
+      final c = Get.find<WatchAnimeController>();
+      final native = _Native();
+      final web = _Web();
+      c.nativePlayer.value = native;
+      c.webViewController = web;
+
+      mode.turnOff();
+      await tester.pumpAndSettle();
+      expect(native.log, isEmpty);
+      expect(web.pauses, 0);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
     });
 
     testWidgets('a title on the known list closes the same', (tester) async {

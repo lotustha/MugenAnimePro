@@ -218,6 +218,36 @@ void main() {
   });
 
   testWidgets(
+      'released while another page covers this one, the thread opens when '
+      'the page is back on top, once', (tester) async {
+    await pumpApp(tester, held: true);
+    await tapReply(tester);
+    unawaited(Get.to<void>(() => const Scaffold(body: Text('cover'))));
+    await frames(tester);
+    expect(find.text('cover'), findsOneWidget);
+
+    api.detailGate!.complete();
+    await frames(tester);
+    expect(find.byType(CommentsSheet), findsNothing,
+        reason: 'not over a page it does not belong to');
+    expect(comments.listed, isEmpty);
+
+    Get.key.currentState!.pop();
+    await frames(tester);
+    expect(find.text('cover'), findsNothing);
+    expect(find.byType(CommentsSheet), findsOneWidget);
+    expect(comments.listed, ['manga:frieren']);
+
+    // Closed, the page does not open it a second time.
+    Get.key.currentState!.pop();
+    await frames(tester);
+    expect(find.byType(CommentsSheet), findsNothing);
+    expect(find.byType(MangaDetailView), findsOneWidget);
+    expect(comments.listed, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
       'an 18+ title with the mode off: the page, no thread, no locked '
       'sheet, and the phone is not asked', (tester) async {
     final c = await pumpApp(tester, adult: true);
