@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/data/adult_mode_actions.dart';
@@ -129,8 +130,15 @@ class MangaAdultGate {
     if (!yes) return false;
     // Yes is a request: the mode comes on only if the phone confirms the
     // viewer, and the title stays closed otherwise.
-    return requestAdultModeOn(null, mode: mode, unlock: unlock);
+    return requestUnlock(null);
   }
+
+  /// Asks the phone's own lock to turn 18+ mode on, for a viewer who has
+  /// already said they want it (the 18+ question's Yes, "Unlock 18+" on a
+  /// locked comment thread). True when the mode is on afterwards. [context]
+  /// is where a "set a screen lock first" sheet is drawn.
+  Future<bool> requestUnlock(BuildContext? context) =>
+      requestAdultModeOn(context, mode: mode, unlock: unlock);
 
   static Future<bool> _askWithSheet() async {
     final ctx = Get.overlayContext ?? Get.context;

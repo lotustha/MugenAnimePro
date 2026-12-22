@@ -4,11 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../data/comment_service.dart';
+import '../../data/manga/manga_adult.dart';
+import '../../utils/adult_lock.dart';
 import '../../utils/relative_time.dart';
 import '../../../theme/app_color.dart';
+import '../../../theme/kiro_tokens.dart';
 import '../../../widget/filter_pill.dart';
 import '../../../widget/ui/app_sheet.dart';
 import '../../../widget/ui/ui_tokens.dart';
+import 'adult_lock_guard.dart';
+import 'adult_mode_widgets.dart';
 import 'app_notice.dart';
 import 'comment_ban_sheet.dart';
 import 'profile_avatar.dart';
@@ -45,6 +50,31 @@ const TextStyle _actionText = TextStyle(
     fontSize: 13,
     fontWeight: FontWeight.w600);
 
+/// The target type of a manga's thread. A manga is kept closed by the manga
+/// gate, by slug; an anime or an episode by its title's path.
+const String _kMangaTarget = 'manga';
+
+/// Whether the comments of the title [titlePath] are closed to this viewer:
+/// an 18+ title while 18+ mode is off. [titlePath] is an anime's detail path
+/// (or Sub/Dub id), or a manga's slug when [targetType] is `manga`.
+bool commentsLockedFor({
+  required String targetType,
+  required String titlePath,
+}) =>
+    targetType == _kMangaTarget
+        ? MangaAdultGate.instance.blocks(titlePath)
+        : adultTitleLocked(path: titlePath);
+
+/// Asks the phone's lock to turn 18+ mode on, from a comment surface that is
+/// closed. True when the mode is on afterwards.
+Future<bool> unlockCommentsFor(
+  BuildContext? context, {
+  required String targetType,
+}) =>
+    targetType == _kMangaTarget
+        ? MangaAdultGate.instance.requestUnlock(context)
+        : requestAdultModeOn(context);
+
 /// Comments for one anime or episode, as a bottom sheet.
 ///
 /// A sheet rather than a section on the page: the watch screen's layout is
@@ -58,6 +88,10 @@ class CommentsSheet extends StatefulWidget {
   final String targetType;
   final String targetId;
   final String title;
+
+  /// The title the thread belongs to: the anime's detail path (an episode's
+  /// thread included), or the manga's slug. What the 18+ lock goes by.
+  final String titlePath;
 
   /// Distance from the top of the screen to the bottom of the video, when this
   /// is opened from the player. The sheet stops there instead of covering the
@@ -83,21 +117,39 @@ class CommentsSheet extends StatefulWidget {
     required this.targetType,
     required this.targetId,
     required this.title,
+    required this.titlePath,
     this.topInset,
     this.capturePosition,
     this.onSignIn,
   });
 
+  /// The panel a thread shows in place of its comments once the backend has
+  /// refused it, for tests.
+  static const Key lockedKey = ValueKey('comments-locked');
+
+  /// Opens the thread, unless its title is closed to this viewer (an 18+
+  /// title while 18+ mode is off, [commentsLockedFor]). Then a sheet says
+  /// the comments are locked and offers "Unlock 18+"; the thread opens only
+  /// once the phone has confirmed the viewer and the mode is on.
   static Future<void> show(
     BuildContext context, {
     required String targetType,
     required String targetId,
     required String title,
+    required String titlePath,
     double? topInset,
     int? Function()? capturePosition,
     VoidCallback? onSignIn,
-  }) {
-    return showModalBottomSheet(
+  }) async {
+    if (commentsLockedFor(targetType: targetType, titlePath: titlePath)) {
+      if (!await showCommentsLockedSheet(context)) return;
+      final on = await unlockCommentsFor(
+        context.mounted ? context : null,
+        targetType: targetType,
+      );
+      if (!on || !context.mounted) return;
+    }
+    await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
@@ -105,6 +157,7 @@ class CommentsSheet extends StatefulWidget {
         targetType: targetType,
         targetId: targetId,
         title: title,
+        titlePath: titlePath,
         topInset: topInset,
         capturePosition: capturePosition,
         onSignIn: onSignIn,
@@ -137,6 +190,49 @@ class _CommentsSheetState extends State<CommentsSheet> {
   /// The comment being replied to, if any.
   AnimeComment? _replyingTo;
 
+  /// The backend refused this thread: its title is 18+ and 18+ mode is off.
+  /// The sheet was opened on a title nobody here knew to be 18+ yet. The
+  /// comments, the sort bar and the composer give way to the locked panel.
+  bool _locked = false;
+
+  /// The anime the thread belongs to, which the service remembers as 18+
+  /// when the backend refuses the thread. Not for a manga: its lock is the
+  /// manga gate's.
+  String? get _animePath =>
+      widget.targetType == _kMangaTarget ? null : widget.titlePath;
+
+  /// A call came back refused for the 18+ lock: nothing of the thread stays
+  /// on screen.
+  void _onLocked() {
+    if (!mounted || _locked) return;
+    // The composer is about to go: the keyboard goes with it.
+    _inputFocus.unfocus();
+    setState(() {
+      _locked = true;
+      _comments = const [];
+      _replyingTo = null;
+      _expanded.clear();
+      _replies.clear();
+    });
+  }
+
+  /// "Unlock 18+" on the locked panel.
+  Future<void> _unlock() async {
+    if (await unlockCommentsFor(context, targetType: widget.targetType)) {
+      _reopen();
+    }
+  }
+
+  /// 18+ mode is on now: the thread is asked for again.
+  void _reopen() {
+    if (!mounted || !_locked) return;
+    setState(() {
+      _locked = false;
+      _loading = true;
+    });
+    _load();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -165,7 +261,12 @@ class _CommentsSheetState extends State<CommentsSheet> {
 
   Future<void> _load() async {
     final list = await _service.list(
-        targetType: widget.targetType, targetId: widget.targetId, sort: _sort);
+      targetType: widget.targetType,
+      targetId: widget.targetId,
+      sort: _sort,
+      titlePath: _animePath,
+      onLocked: _onLocked,
+    );
     if (!mounted) return;
     setState(() {
       _comments = list;
@@ -194,8 +295,9 @@ class _CommentsSheetState extends State<CommentsSheet> {
     }
     setState(() => _expanded.add(c.id));
     if (_replies.containsKey(c.id)) return;
-    final list = await _service.replies(commentId: c.id);
-    if (!mounted) return;
+    final list = await _service.replies(
+        commentId: c.id, titlePath: _animePath, onLocked: _onLocked);
+    if (!mounted || _locked) return;
     setState(() => _replies[c.id] = list);
   }
 
@@ -213,8 +315,18 @@ class _CommentsSheetState extends State<CommentsSheet> {
     );
     setState(() => _replace(optimistic));
 
-    final result = await _service.react(commentId: c.id);
+    var refused = false;
+    final result = await _service.react(
+        commentId: c.id, titlePath: _animePath, onLocked: () => refused = true);
     if (!mounted) return;
+    if (refused) {
+      // The like did not land because the thread is closed: say that, with
+      // the way to open it, and take the thread off the screen.
+      _onLocked();
+      showAdultLockedNotice(
+          message: kCommentsLockedNoticeMessage, onUnlocked: _reopen);
+      return;
+    }
     if (result == null) {
       setState(() => _replace(c));
       return;
@@ -254,6 +366,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
       body: _input.text,
       parentId: replyingTo?.id,
       videoPosition: widget.capturePosition?.call(),
+      titlePath: _animePath,
     );
     if (!mounted) return;
     setState(() => _posting = false);
@@ -265,8 +378,13 @@ class _CommentsSheetState extends State<CommentsSheet> {
         // the person was looking instead of somewhere up the list.
         _replies.remove(replyingTo.id);
         _expanded.add(replyingTo.id);
-        final fresh = await _service.replies(commentId: replyingTo.id);
-        if (mounted) setState(() => _replies[replyingTo.id] = fresh);
+        final fresh = await _service.replies(
+            commentId: replyingTo.id,
+            titlePath: _animePath,
+            onLocked: _onLocked);
+        if (mounted && !_locked) {
+          setState(() => _replies[replyingTo.id] = fresh);
+        }
       }
       setState(() => _replyingTo = null);
       await _load();
@@ -274,6 +392,12 @@ class _CommentsSheetState extends State<CommentsSheet> {
       // Banned since the sheet opened (or never refreshed): the sheet says
       // why, with the rule, the evidence and the time left.
       _blockedByBan();
+    } else if (result.locked) {
+      // Not posted because the thread is closed. What was typed stays in
+      // the box, which comes back with the thread once the mode is on.
+      _onLocked();
+      showAdultLockedNotice(
+          message: kCommentsLockedNoticeMessage, onUnlocked: _reopen);
     } else {
       // AppNotice, never Get.snackbar — the latter throws "No Overlay widget
       // found" in this project and then breaks Get.back() for the session.
@@ -401,30 +525,36 @@ class _CommentsSheetState extends State<CommentsSheet> {
                 ],
               ),
             ),
-            // Comments stay readable while banned; only writing is paused.
-            Obx(() {
-              final ban = _service.activeBan;
-              return ban == null
-                  ? const SizedBox.shrink()
-                  : CommentBanBanner(
-                      ban: ban,
-                      onTap: _blockedByBan,
-                      onEnded: _service.clearEndedBan,
-                    );
-            }),
-            _sortBar(),
+            // A closed thread has nothing to sort and nowhere to write: the
+            // locked panel is the whole sheet under its title.
+            if (!_locked) ...[
+              // Comments stay readable while banned; only writing is paused.
+              Obx(() {
+                final ban = _service.activeBan;
+                return ban == null
+                    ? const SizedBox.shrink()
+                    : CommentBanBanner(
+                        ban: ban,
+                        onTap: _blockedByBan,
+                        onEnded: _service.clearEndedBan,
+                      );
+              }),
+              _sortBar(),
+            ],
             const Divider(height: 1, color: AppColors.border),
             Expanded(child: _body()),
-            const Divider(height: 1, color: AppColors.border),
-            Obx(() {
-              final ban = _service.activeBan;
-              if (ban == null || !_service.isSignedIn) return _composer();
-              return BannedComposerBar(
-                ban: ban,
-                onTap: _blockedByBan,
-                onEnded: _service.clearEndedBan,
-              );
-            }),
+            if (!_locked) ...[
+              const Divider(height: 1, color: AppColors.border),
+              Obx(() {
+                final ban = _service.activeBan;
+                if (ban == null || !_service.isSignedIn) return _composer();
+                return BannedComposerBar(
+                  ban: ban,
+                  onTap: _blockedByBan,
+                  onEnded: _service.clearEndedBan,
+                );
+              }),
+            ],
           ],
         ),
       ),
@@ -432,6 +562,19 @@ class _CommentsSheetState extends State<CommentsSheet> {
   }
 
   Widget _body() {
+    if (_locked) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(KiroTokens.gutterLg),
+          child: AdultLockedPanel(
+            key: CommentsSheet.lockedKey,
+            title: kCommentsLockedTitle,
+            body: kCommentsLockedBody,
+            onUnlock: _unlock,
+          ),
+        ),
+      );
+    }
     if (_loading) {
       return const Center(child: CircularProgressIndicator(color: _brand));
     }

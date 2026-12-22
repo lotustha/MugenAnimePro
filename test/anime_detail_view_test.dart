@@ -118,10 +118,21 @@ class _FakeComments extends GetxService implements CommentService {
   @override
   bool get isSignedIn => true;
 
+  /// The backend refuses this title's comments for the 18+ lock.
+  bool refuses = false;
+
+  /// The title each call said the comments belong to.
+  final paths = <String?>[];
+
   @override
-  Future<CommentSummary> summary(
-      {required String targetType, required String targetId}) async {
+  Future<CommentSummary> summary({
+    required String targetType,
+    required String targetId,
+    String? titlePath,
+  }) async {
     asked++;
+    paths.add(titlePath);
+    if (refuses) return const CommentSummary(locked: true);
     return CommentSummary(total: 264, latest: _comment);
   }
 
@@ -131,8 +142,15 @@ class _FakeComments extends GetxService implements CommentService {
     required String targetId,
     int page = 1,
     CommentSort sort = CommentSort.latest,
+    String? titlePath,
+    void Function()? onLocked,
   }) async {
     asked++;
+    paths.add(titlePath);
+    if (refuses) {
+      onLocked?.call();
+      return const [];
+    }
     return [_comment, _comment];
   }
 
@@ -256,12 +274,17 @@ final _navigations = <List<dynamic>>[];
 var _downloadsOpened = 0;
 var _commentsOpened = 0;
 
+/// The threads the page opened on its own (asked for by a notification).
+final _threads = <DetailCommentsIntent>[];
+
 Future<_Controller> _pump(
   WidgetTester t, {
   Size size = const Size(393, 852),
   double textScale = 1,
   Anime? details,
   bool fail = false,
+  bool commentsRefused = false,
+  DetailCommentsIntent? openComments,
 }) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -271,11 +294,13 @@ Future<_Controller> _pump(
   Get.put<LocalStorageService>(_storage);
   _ratings = _FakeRatings();
   Get.put<RatingService>(_ratings);
-  _comments = _FakeComments();
+  _comments = _FakeComments()..refuses = commentsRefused;
   Get.put<CommentService>(_comments);
   _downloads = _FakeDownloads();
   Get.put<DownloadService>(_downloads);
-  Get.routing.args = _item;
+  Get.routing.args = openComments == null
+      ? _item
+      : AnimeDetailArguments(_item, openComments: openComments);
   final c = _Controller(details: details, fail: fail);
   Get.put<AnimeDetailController>(c);
   await t.pumpWidget(GetMaterialApp(
@@ -315,12 +340,15 @@ void main() {
     detailWatchNavigateOverride = (args) async => _navigations.add(args);
     detailOpenDownloadsOverride = () => _downloadsOpened++;
     detailOpenCommentsOverride = () => _commentsOpened++;
+    _threads.clear();
+    detailShowThreadOverride = _threads.add;
   });
 
   tearDown(() {
     detailWatchNavigateOverride = null;
     detailOpenDownloadsOverride = null;
     detailOpenCommentsOverride = null;
+    detailShowThreadOverride = null;
     detailOpenRelatedOverride = null;
     detailOpenAdultSettingsOverride = null;
     AdultMode.debugInstance = null;
@@ -629,6 +657,113 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 300));
       expect(_ratings.summaries, 1, reason: 'asked once, not again');
+    });
+
+    testWidgets(
+        'the backend refusing the comments of a title whose details did not '
+        'say 18+ locks the page, and nothing of them is shown', (t) async {
+      await _pump(t, commentsRefused: true);
+      _expectClean(t);
+      expect(_comments.asked, greaterThan(0));
+      expect(_comments.paths.toSet(), {'/series/naruto'},
+          reason: 'the comments are asked for with their title');
+      expectClosed();
+      expect(find.text('264'), findsNothing);
+      expect(banner, findsOneWidget);
+    });
+
+    testWidgets('unlocking that page asks for the comments again', (t) async {
+      await _pump(t, commentsRefused: true);
+      final before = _comments.asked;
+      _comments.refuses = false;
+      await t.tap(unlock);
+      await t.pump();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(mode.isOn, isTrue);
+      expectOpen();
+      expect(_comments.asked, greaterThan(before));
+      // AppNotice's timer.
+      await t.pumpAndSettle(const Duration(seconds: 7));
+    });
+
+    group('opened by a reply notification', () {
+      const intent = DetailCommentsIntent(
+          targetType: 'episode',
+          targetId: '/episode/naruto-shippuden-1x1/',
+          title: 'Naruto Shippuden');
+
+      testWidgets(
+          'the thread waits for the details, then opens over the page '
+          'of a title that is not 18+', (t) async {
+        _detailsGate = Completer<void>();
+        await _pump(t, openComments: intent);
+        expect(_threads, isEmpty, reason: 'not known to be open yet');
+        _detailsGate!.complete();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expect(_threads, [intent]);
+        expectOpen();
+        expect(lock.prompts, 0);
+        await t.pump(const Duration(milliseconds: 300));
+        expect(_threads, hasLength(1), reason: 'opened once');
+      });
+
+      testWidgets(
+          'an 18+ title: no thread, no prompt, just the locked page with '
+          'its own Unlock', (t) async {
+        await _pump(t, details: _details(isAdult: true), openComments: intent);
+        expect(_threads, isEmpty);
+        expect(lock.prompts, 0);
+        expectClosed();
+        expect(unlock, findsOneWidget);
+        // Unlocking later opens the page, not the thread that was dropped.
+        await t.tap(unlock);
+        await t.pump();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expectOpen();
+        expect(_threads, isEmpty);
+        await t.pumpAndSettle(const Duration(seconds: 7));
+      });
+
+      testWidgets('a title already known to be 18+ is dropped at once',
+          (t) async {
+        AdultTitles.instance.mark('/series/naruto', adult: true);
+        _detailsGate = Completer<void>();
+        await _pump(t, openComments: intent);
+        expect(_threads, isEmpty);
+        _detailsGate!.complete();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expect(_threads, isEmpty);
+        expect(lock.prompts, 0);
+        expectClosed();
+      });
+
+      testWidgets('with 18+ mode on the thread opens right away', (t) async {
+        mode.setEnabled(true);
+        _detailsGate = Completer<void>();
+        await _pump(t, details: _details(isAdult: true), openComments: intent);
+        expect(_threads, [intent]);
+        _detailsGate!.complete();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expect(_threads, hasLength(1));
+      });
+
+      testWidgets('details that never came: no thread', (t) async {
+        await _pump(t, fail: true, openComments: intent);
+        expect(_threads, isEmpty);
+        expect(lock.prompts, 0);
+        // AppNotice's timer.
+        await t.pump(const Duration(seconds: 5));
+      });
+
+      testWidgets('an ordinary open of the page opens no thread', (t) async {
+        await _pump(t);
+        expect(_threads, isEmpty);
+      });
     });
 
     testWidgets('details that never came: nothing is asked with the mode off',

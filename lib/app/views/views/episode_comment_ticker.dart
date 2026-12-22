@@ -5,9 +5,12 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 
 import '../../data/comment_service.dart';
+import '../../utils/adult_lock.dart';
+import '../../utils/adult_mode.dart';
 import '../../utils/episode_comment_visibility.dart';
 import '../../utils/relative_time.dart';
 import '../../../theme/app_color.dart';
+import 'adult_mode_widgets.dart';
 import 'comments_sheet.dart';
 import 'profile_avatar.dart';
 
@@ -60,9 +63,17 @@ double _slotMinHeight(BuildContext context) {
 /// keeps its `<video>` cross-origin and sends nothing), it rotates the episode's
 /// newest comments instead. That fallback is the normal case on a fresh
 /// episode, not an error path.
+///
+/// For an 18+ title with 18+ mode off there is no conversation to show: the
+/// card is one line saying the comments are locked, nothing is fetched, and
+/// a tap offers the unlock.
 class EpisodeCommentTicker extends StatefulWidget {
   final String targetId;
   final String sheetTitle;
+
+  /// The title this episode belongs to (its detail path or Sub/Dub id):
+  /// what the 18+ lock goes by.
+  final String titlePath;
 
   /// The player's position, in whole seconds. Read through a worker rather than
   /// an [Obx] — see [_EpisodeCommentTickerState._onPlayhead].
@@ -81,9 +92,14 @@ class EpisodeCommentTicker extends StatefulWidget {
     super.key,
     required this.targetId,
     required this.sheetTitle,
+    required this.titlePath,
     required this.playhead,
     this.resolveSheetTop,
   });
+
+  /// The line shown in place of the conversation while it is locked, for
+  /// tests.
+  static const Key lockedKey = ValueKey('episode-comments-locked');
 
   @override
   State<EpisodeCommentTicker> createState() => _EpisodeCommentTickerState();
@@ -113,15 +129,60 @@ class _EpisodeCommentTickerState extends State<EpisodeCommentTicker> {
   /// after a hidden start knows to load rather than resume.
   bool _everLoaded = false;
 
+  /// The conversation is closed to this viewer: the title is known to be
+  /// 18+ with 18+ mode off, or the backend refused the thread for it.
+  bool _locked = false;
+
+  Worker? _adultModeWorker;
+
+  bool get _titleLocked => adultTitleLocked(path: widget.titlePath);
+
   @override
   void initState() {
     super.initState();
     _hidden = episodeCommentsHidden(GetStorage().read(kHideEpisodeCommentsKey));
+    _locked = _titleLocked;
     if (!_hidden) _start();
+    // The mode changing under an open card: on, the conversation loads;
+    // off, an 18+ title's goes away at once.
+    final mode = AdultMode.loaded;
+    if (mode != null) {
+      _adultModeWorker = ever<bool>(mode.enabled, _onAdultMode);
+    }
   }
 
-  /// Begins the live behavior: fetch, then follow the playhead.
+  void _onAdultMode(bool on) {
+    if (!mounted) return;
+    if (on) {
+      if (!_locked) return;
+      setState(() {
+        _locked = false;
+        _loading = true;
+      });
+      if (!_hidden) _start();
+    } else if (_titleLocked) {
+      _lock();
+    }
+  }
+
+  /// Takes the conversation off the card and stops following the episode.
+  void _lock() {
+    _rotation?.cancel();
+    _playheadWorker?.dispose();
+    _playheadWorker = null;
+    setState(() {
+      _locked = true;
+      _loading = false;
+      _timeline = const EpisodeCommentTimeline();
+      _showing = null;
+      _cursor = 0;
+    });
+  }
+
+  /// Begins the live behavior: fetch, then follow the playhead. A locked
+  /// conversation is neither fetched nor followed.
   void _start() {
+    if (_locked) return;
     _everLoaded = true;
     _load();
     // A worker, not an Obx: the playhead ticks once a second and almost every
@@ -156,7 +217,7 @@ class _EpisodeCommentTickerState extends State<EpisodeCommentTicker> {
     if (old.targetId != widget.targetId) {
       _showing = null;
       _cursor = 0;
-      _load();
+      if (!_locked) _load();
     }
     if (old.playhead != widget.playhead) {
       _playheadWorker?.dispose();
@@ -168,6 +229,7 @@ class _EpisodeCommentTickerState extends State<EpisodeCommentTicker> {
   void dispose() {
     _rotation?.cancel();
     _playheadWorker?.dispose();
+    _adultModeWorker?.dispose();
     super.dispose();
   }
 
@@ -176,9 +238,15 @@ class _EpisodeCommentTickerState extends State<EpisodeCommentTicker> {
       if (mounted) setState(() => _loading = false);
       return;
     }
-    final timeline =
-        await Get.find<CommentService>().timeline(targetId: widget.targetId);
+    final timeline = await Get.find<CommentService>()
+        .timeline(targetId: widget.targetId, titlePath: widget.titlePath);
     if (!mounted) return;
+    // Refused by the backend (a title nobody here knew to be 18+ yet), or
+    // locked while the answer was on its way: nothing of it is shown.
+    if (timeline.locked || _locked) {
+      if (!_locked) _lock();
+      return;
+    }
     setState(() {
       _timeline = timeline;
       _loading = false;
@@ -232,16 +300,79 @@ class _EpisodeCommentTickerState extends State<EpisodeCommentTicker> {
       targetType: 'episode',
       targetId: widget.targetId,
       title: widget.sheetTitle,
+      titlePath: widget.titlePath,
       topInset: widget.resolveSheetTop?.call(),
       capturePosition: () => widget.playhead.value,
     );
     // They almost certainly posted. A card still showing the previous newest
     // comment reads as a failed post.
-    _load();
+    if (mounted && !_locked) _load();
+  }
+
+  /// The locked line was tapped: the sheet that says why, with the unlock.
+  /// A thread the backend refused for a title not yet on the known list has
+  /// been recorded by then, so the sheet is the locked one either way.
+  Future<void> _openLocked() async {
+    await CommentsSheet.show(
+      context,
+      targetType: 'episode',
+      targetId: widget.targetId,
+      title: widget.sheetTitle,
+      titlePath: widget.titlePath,
+      topInset: widget.resolveSheetTop?.call(),
+      capturePosition: () => widget.playhead.value,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_locked) {
+      // One quiet line, the height of the row above it: no count, no
+      // comment, no invitation to write one.
+      return Semantics(
+        button: true,
+        label: '$kCommentsLockedTitle. $kCommentsLockedBody',
+        onTap: _openLocked,
+        excludeSemantics: true,
+        child: InkWell(
+          key: EpisodeCommentTicker.lockedKey,
+          onTap: _openLocked,
+          borderRadius:
+              const BorderRadius.vertical(bottom: Radius.circular(12)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: const Padding(
+              padding: EdgeInsets.fromLTRB(12, 10, 10, 11),
+              child: Row(
+                children: [
+                  Icon(Icons.lock_outline_rounded,
+                      color: AppColors.textMuted, size: 16),
+                  SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      kCommentsLockedTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          TextStyle(color: AppColors.textMuted, fontSize: 12.5),
+                    ),
+                  ),
+                  SizedBox(width: 8),
+                  Text(
+                    kAdultUnlockLabel,
+                    style: TextStyle(
+                      color: AppColors.text,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     if (_hidden) {
       // One quiet line. Tapping anywhere on it brings the conversation back —
       // no InkWell-to-sheet here, the only affordance is Show.

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/controllers/ads_service.dart';
+import 'package:suraj_anime/app/data/comment_service.dart';
 import 'package:suraj_anime/app/data/offline/download_service.dart';
 import 'package:suraj_anime/app/data/offline/offline_mode_service.dart';
 import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
@@ -43,6 +44,8 @@ VoidCallback? detailOpenDownloadsOverride;
 @visibleForTesting
 VoidCallback? detailOpenCommentsOverride;
 @visibleForTesting
+ValueChanged<DetailCommentsIntent>? detailShowThreadOverride;
+@visibleForTesting
 ValueChanged<SmallAnimeDetail>? detailOpenRelatedOverride;
 @visibleForTesting
 VoidCallback? detailOpenAdultSettingsOverride;
@@ -77,6 +80,48 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   bool _allRelated = false;
 
   AnimeDetailController get c => Get.find<AnimeDetailController>();
+
+  Worker? _threadWorker;
+
+  @override
+  void initState() {
+    super.initState();
+    // A thread asked for by a reply notification: the controller says when
+    // it may open (never for a locked title), this page shows it. Decided
+    // before the page was built, it is shown after the first frame.
+    _threadWorker = ever<DetailCommentsIntent?>(
+        c.commentsToOpen, (_) => _showRequestedThread());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showRequestedThread());
+  }
+
+  @override
+  void dispose() {
+    _threadWorker?.dispose();
+    super.dispose();
+  }
+
+  /// Opens the thread the controller released, once, over this page and
+  /// only while it is the page on screen.
+  void _showRequestedThread() {
+    if (!mounted || !Get.isRegistered<AnimeDetailController>()) return;
+    final controller = c;
+    final intent = controller.commentsToOpen.value;
+    if (intent == null) return;
+    controller.commentsToOpen.value = null;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final show = detailShowThreadOverride;
+    if (show != null) return show(intent);
+    // The sheet talks to the comment service the moment it builds; a push
+    // can land before that is registered.
+    if (!Get.isRegistered<CommentService>()) return;
+    unawaited(CommentsSheet.show(
+      context,
+      targetType: intent.targetType,
+      targetId: intent.targetId,
+      title: intent.title,
+      titlePath: controller.anime.value.detailUrl,
+    ));
+  }
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
@@ -185,6 +230,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       targetType: 'anime',
       targetId: id,
       title: c.anime.value.title,
+      titlePath: c.anime.value.detailUrl,
     );
     // They may have added the newest comment themselves.
     if (mounted) c.loadComments();

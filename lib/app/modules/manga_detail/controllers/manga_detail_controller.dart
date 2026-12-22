@@ -24,6 +24,14 @@ String mangaDetailSlugFrom(Object? args) {
   return '';
 }
 
+/// The key of "open the comment thread" in a `MANGA_DETAIL` route's
+/// arguments, beside `slug`: set by a tapped reply notification.
+const String kMangaOpenCommentsArg = 'openComments';
+
+/// Whether a `MANGA_DETAIL` route's arguments ask for the comment thread.
+bool mangaDetailOpensComments(Object? args) =>
+    args is Map && args[kMangaOpenCommentsArg] == true;
+
 /// Where "Continue" should take the reader: a chapter plus the 0-based page
 /// to resume at (0 = from the top). The server's position wins over this
 /// device's; the device's last-opened chapter is the last resort.
@@ -143,6 +151,31 @@ class MangaDetailController extends GetxController {
   /// when it sent one, else the route slug.
   String get slug => detail.value?.canonicalSlug ?? routeSlug;
 
+  // ---- a thread asked for by a notification ---------------------------------
+
+  /// Whether a reply notification opened this page to show its comments,
+  /// and that has not been decided yet.
+  bool _commentsAsked = false;
+
+  /// The comment thread may open now. The page shows it and clears this.
+  final commentsToOpen = false.obs;
+
+  /// The page was opened from a reply notification: its thread opens once
+  /// the title has loaded and is not closed to this viewer. An 18+ title
+  /// with 18+ mode off stays on its page, where the Comments button offers
+  /// the unlock; a title that did not load opens nothing.
+  void openCommentsWhenAllowed() {
+    _commentsAsked = true;
+    if (!loading.value) _releaseComments();
+  }
+
+  void _releaseComments() {
+    if (!_commentsAsked) return;
+    _commentsAsked = false;
+    if (detail.value == null || MangaAdultGate.instance.blocks(slug)) return;
+    commentsToOpen.value = true;
+  }
+
   ReadlistEntry? get readlistEntry {
     final list = readlist.value;
     if (list == null) return null;
@@ -205,12 +238,15 @@ class MangaDetailController extends GetxController {
     } finally {
       if (!isClosed) loading.value = false;
     }
-    if (isClosed || detail.value == null) return;
+    if (isClosed) return;
+    if (detail.value == null) return _releaseComments();
     // Remembered per slug, so history, downloads and the reader's next
     // chapter stay closed too while 18+ mode is off.
     final adult = detail.value!.isAdult;
     MangaAdultGate.instance.mark(routeSlug, adult: adult);
     MangaAdultGate.instance.mark(slug, adult: adult);
+    // Only now is it known whether the thread may open.
+    _releaseComments();
     _loadLocalHints();
     unawaited(refreshReads());
     unawaited(refreshReadlist());

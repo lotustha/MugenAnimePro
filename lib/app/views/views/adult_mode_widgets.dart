@@ -60,6 +60,17 @@ const String kAdultLockedBody =
     'Turn on 18+ mode to watch it and see its comments.';
 const String kAdultUnlockLabel = 'Unlock 18+';
 
+/// The comments of a title that is closed while 18+ mode is off: what the
+/// sheet shown in their place, and the thread itself once the backend
+/// refuses it, are headed with and say.
+const String kCommentsLockedTitle = 'Comments are locked';
+const String kCommentsLockedBody =
+    'This title is 18+. Turn on 18+ mode to read and write comments.';
+
+/// Under [kAdultLockedTitle] on the notice a refused like or post gets.
+const String kCommentsLockedNoticeMessage =
+    'Turn on 18+ mode to read and write comments.';
+
 /// Confirms a change of 18+ mode with an [AppNotice].
 void showAdultModeNotice(bool on) {
   AppNotice.show(
@@ -240,6 +251,18 @@ Future<bool> showAdultLockedSheet(
   return taken ?? false;
 }
 
+/// The sheet shown where a comment thread would open while its title is
+/// closed: [kCommentsLockedTitle], why, and "Unlock 18+". Resolves true when
+/// the viewer asked to unlock; turning the mode on is the caller's.
+Future<bool> showCommentsLockedSheet(BuildContext context) =>
+    showAdultLockedSheet(
+      context,
+      title: kCommentsLockedTitle,
+      body: kCommentsLockedBody,
+      primaryLabel: kAdultUnlockLabel,
+      primaryIcon: Icons.lock_open_rounded,
+    );
+
 /// "This is closed, here is why, here is the way on": a badge, a headline,
 /// a sentence, one main button and a quiet way out. Laid out like the 18+
 /// question so the two read as one family. Pops true for the main button
@@ -319,14 +342,27 @@ class AdultLockedSheet extends StatelessWidget {
 }
 
 /// What a locked title's page shows in place of everything that would
-/// expose it: a lock badge, [kAdultLockedTitle], [kAdultLockedBody] and
-/// "Unlock 18+". The button asks the phone's lock ([requestAdultModeOn]);
-/// the page around it follows the flag, so the panel goes away by itself
-/// the moment the mode is on.
+/// expose it: a lock badge, [title], [body] and "Unlock 18+". The button
+/// asks the phone's lock ([requestAdultModeOn]); the page around it follows
+/// the flag, so the panel goes away by itself the moment the mode is on.
+///
+/// The comment thread of a locked title shows the same panel under its own
+/// words ([kCommentsLockedTitle]).
 class AdultLockedPanel extends StatefulWidget {
-  const AdultLockedPanel({super.key, this.onUnlock});
+  const AdultLockedPanel({
+    super.key,
+    this.title = kAdultLockedTitle,
+    this.body = kAdultLockedBody,
+    this.onUnlock,
+  });
 
-  /// Replaces the unlock (tests). Completes when the attempt is over.
+  /// The headline and the sentence under it.
+  final String title;
+  final String body;
+
+  /// What the button does in place of asking the phone's lock itself: a
+  /// thread that reloads once the mode is on, a test. Completes when the
+  /// attempt is over.
   final Future<void> Function()? onUnlock;
 
   static const Key unlockKey = ValueKey('adult-locked-unlock');
@@ -380,12 +416,11 @@ class _AdultLockedPanelState extends State<AdultLockedPanel> {
                     children: [
                       Semantics(
                         header: true,
-                        child: const Text(kAdultLockedTitle,
-                            style: KiroText.titleLg),
+                        child: Text(widget.title, style: KiroText.titleLg),
                       ),
                       const SizedBox(height: KiroTokens.gutterXs),
                       Text(
-                        kAdultLockedBody,
+                        widget.body,
                         style: KiroText.bodyMd
                             .copyWith(color: KiroTokens.onSurfaceVariant),
                       ),

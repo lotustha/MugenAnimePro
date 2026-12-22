@@ -13,6 +13,7 @@ import '../../model/small_anime_detail.dart';
 import '../../modules/AnimeDetail/bindings/anime_detail_binding.dart';
 import '../../modules/AnimeDetail/views/anime_detail_view.dart';
 import '../../utils/adult_lock.dart';
+import '../../utils/adult_mode.dart';
 import '../../utils/responsive.dart';
 import '../../../theme/app_color.dart';
 import 'adult_lock_guard.dart';
@@ -47,17 +48,50 @@ class CommunityCommentsShelf extends StatefulWidget {
 class _CommunityCommentsShelfState extends State<CommunityCommentsShelf> {
   List<CommentFeedItem> _items = const [];
 
+  /// Identifies the newest load; an older one that answers late is dropped
+  /// (the mode was flipped again meanwhile).
+  int _loadId = 0;
+
+  Worker? _adultModeWorker;
+
   @override
   void initState() {
     super.initState();
     _load();
+    // The backend leaves 18+ titles out of this feed unless 18+ mode is on,
+    // so the feed is asked for again whenever the mode changes.
+    final mode = AdultMode.loaded;
+    if (mode != null) {
+      _adultModeWorker = ever<bool>(mode.enabled, _onAdultMode);
+    }
   }
+
+  @override
+  void dispose() {
+    _adultModeWorker?.dispose();
+    super.dispose();
+  }
+
+  void _onAdultMode(bool on) {
+    if (!mounted) return;
+    // Turned off: what is known to be 18+ leaves the shelf now, not when
+    // the new feed arrives.
+    if (!on) setState(() => _items = _withoutLocked(_items));
+    _load();
+  }
+
+  /// [items] without the titles that are closed to this viewer.
+  List<CommentFeedItem> _withoutLocked(List<CommentFeedItem> items) => [
+        for (final item in items)
+          if (!adultTitleLocked(path: item.detailUrl)) item,
+      ];
 
   Future<void> _load() async {
     if (!Get.isRegistered<CommentService>()) return;
+    final id = ++_loadId;
     final items = await Get.find<CommentService>().recent(limit: 12);
-    if (!mounted) return;
-    setState(() => _items = items);
+    if (!mounted || id != _loadId) return;
+    setState(() => _items = _withoutLocked(items));
   }
 
   SmallAnimeDetail _asAnimeDetail(CommentFeedItem item) => SmallAnimeDetail(

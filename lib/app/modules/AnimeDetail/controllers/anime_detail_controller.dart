@@ -77,6 +77,38 @@ String detailSeasonHeading(Season season, int index) {
   return 'Season $number · $name';
 }
 
+/// A comment thread a page is asked to open over itself: what a tapped
+/// reply notification is about.
+class DetailCommentsIntent {
+  const DetailCommentsIntent({
+    required this.targetType,
+    required this.targetId,
+    required this.title,
+  });
+
+  /// `anime` for the title's own thread, `episode` for one episode's.
+  final String targetType;
+  final String targetId;
+
+  /// What the sheet is headed with.
+  final String title;
+}
+
+/// Route arguments of a detail page that is opened to show a comment thread
+/// as well: the title, and the thread. A page opened for the title alone is
+/// handed the bare [SmallAnimeDetail], as always.
+///
+/// The thread is not opened by whoever pushes the page. The page's
+/// controller opens it once the title's details have said it is not closed
+/// to this viewer; an 18+ title with 18+ mode off just shows its locked
+/// page.
+class AnimeDetailArguments {
+  const AnimeDetailArguments(this.anime, {this.openComments});
+
+  final SmallAnimeDetail anime;
+  final DetailCommentsIntent? openComments;
+}
+
 class AnimeDetailController extends GetxController {
   late Rx<SmallAnimeDetail> anime;
   final ApiServiceProvider apiServiceProvider = Get.find<ApiServiceProvider>();
@@ -150,14 +182,57 @@ class AnimeDetailController extends GetxController {
 
   Worker? _adultModeWorker;
 
-  /// Whether this title is 18+: its details said so, or its path is already
-  /// known to be. Follows the details and the known set when read in an Obx.
+  /// The backend refused this title's comments for being 18+: the one way
+  /// to learn it of a title whose details did not say so.
+  final _commentsRefused = false.obs;
+
+  /// Whether this title is 18+: its details said so, its path is already
+  /// known to be, or the backend refused its comments for it. Follows all
+  /// three when read in an Obx.
   bool get adult {
     AdultTitles.loaded?.revision.value;
-    return adultTitleKnown(
-      isAdult: animeDetails.value.isAdult,
-      path: anime.value.detailUrl,
-    );
+    return _commentsRefused.value ||
+        adultTitleKnown(
+          isAdult: animeDetails.value.isAdult,
+          path: anime.value.detailUrl,
+        );
+  }
+
+  /// A comment call came back refused for the 18+ lock: the page closes,
+  /// and nothing of the thread it may already hold is kept.
+  void _onCommentsRefused() {
+    _commentsRefused.value = true;
+    // Asked again when the viewer unlocks (see the worker in onInit).
+    _socialAsked = false;
+    commentSummary.value = const CommentSummary();
+    comments.clear();
+    commentsLoading.value = false;
+    commentListLoading.value = false;
+  }
+
+  // ── A thread asked for by a notification ───────────────────────────────────
+
+  /// The thread this page was opened to show, until it has been decided.
+  DetailCommentsIntent? _commentsIntent;
+
+  /// The thread to open now. The page shows it and empties this.
+  final commentsToOpen = Rxn<DetailCommentsIntent>();
+
+  /// Decides the thread the page was opened for, once: it opens when the
+  /// title is known not to be closed (18+ mode is on, or the details have
+  /// answered and it is not 18+), and is dropped when the title is closed,
+  /// which leaves the viewer on the locked page with its own "Unlock 18+".
+  /// Until either is known it waits.
+  void _releaseCommentsIntent() {
+    final intent = _commentsIntent;
+    if (intent == null) return;
+    if (locked) {
+      _commentsIntent = null;
+      return;
+    }
+    if (!_socialOpen) return;
+    _commentsIntent = null;
+    commentsToOpen.value = intent;
   }
 
   /// Whether the page is closed to this viewer: an 18+ title while 18+ mode
@@ -206,7 +281,10 @@ class AnimeDetailController extends GetxController {
     // `type 'Null' is not a subtype of type 'SmallAnimeDetail'` for 34 users a
     // day. Build one inert frame and let onReady navigate away, the same way
     // WatchAnimeController does.
-    final args = Get.arguments;
+    final route = Get.arguments;
+    final args = route is AnimeDetailArguments ? route.anime : route;
+    _commentsIntent =
+        route is AnimeDetailArguments ? route.openComments : null;
     _openedWithoutArguments = args is! SmallAnimeDetail;
     anime = (args is SmallAnimeDetail ? args : SmallAnimeDetail.empty()).obs;
     // Every field we do not know yet is empty, not a placeholder word. These
@@ -247,6 +325,9 @@ class AnimeDetailController extends GetxController {
       // the details as they always did. With it off they wait for the
       // details, which say whether this title may show them at all.
       if (AdultMode.instance.isOn) _loadSocialWhenOpen();
+      // A thread asked for by a notification: at once with the mode on or
+      // a title already known to be closed, else when the details answer.
+      _releaseCommentsIntent();
       // Unlocked from this page (or from Settings on top of it): what was
       // held back loads now.
       _adultModeWorker = ever<bool>(AdultMode.instance.enabled, (on) {
@@ -294,8 +375,10 @@ class AnimeDetailController extends GetxController {
       isLoadingDetails.value = false;
       loadFailed.value = true;
       // Still unknown whether this title is 18+: its rating and comments
-      // stay unasked, and their placeholders come down.
+      // stay unasked, and their placeholders come down. A thread asked for
+      // by a notification is not opened on a guess either.
       _loadSocialWhenOpen();
+      _commentsIntent = null;
       // Reported, because catching it hid it. The notice below blames the
       // connection, and the time it was wrong nobody could tell: a favourite
       // with an absolute detailUrl fetched the source site's html, the parser
@@ -327,6 +410,7 @@ class AnimeDetailController extends GetxController {
     animeDetails.value = response[0];
     _detailsAnswered = true;
     _loadSocialWhenOpen();
+    _releaseCommentsIntent();
     anime.value = SmallAnimeDetail(
         title: animeDetails.value.title,
         imageUrl: animeDetails.value.imageUrl,
@@ -584,9 +668,10 @@ class AnimeDetailController extends GetxController {
       commentsLoading.value = false;
       return;
     }
-    final summary = await Get.find<CommentService>()
-        .summary(targetType: 'anime', targetId: id);
+    final summary = await Get.find<CommentService>().summary(
+        targetType: 'anime', targetId: id, titlePath: anime.value.detailUrl);
     if (isClosed || id != targetId) return;
+    if (summary.locked) return _onCommentsRefused();
     commentSummary.value = summary;
     commentsLoading.value = false;
     if (_commentListWanted) loadCommentList();
@@ -600,9 +685,15 @@ class AnimeDetailController extends GetxController {
       return;
     }
     commentListLoading.value = true;
-    final list = await Get.find<CommentService>()
-        .list(targetType: 'anime', targetId: id);
+    var refused = false;
+    final list = await Get.find<CommentService>().list(
+      targetType: 'anime',
+      targetId: id,
+      titlePath: anime.value.detailUrl,
+      onLocked: () => refused = true,
+    );
     if (isClosed || id != targetId) return;
+    if (refused) return _onCommentsRefused();
     comments.assignAll(list);
     commentListLoading.value = false;
   }

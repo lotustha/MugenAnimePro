@@ -1047,6 +1047,7 @@ class _EpisodeEngagementBar extends StatelessWidget {
                             EpisodeCommentTicker(
                               targetId: target,
                               sheetTitle: '$label · comments',
+                              titlePath: controller.shortAnimeDetail.detailUrl,
                               playhead: controller.playheadSecondsRx,
                               resolveSheetTop: _playerBottom,
                             ),

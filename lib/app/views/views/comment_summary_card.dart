@@ -23,11 +23,16 @@ class CommentSummaryCard extends StatefulWidget {
   final String targetId;
   final String title;
 
+  /// The title the thread belongs to (its detail path or Sub/Dub id): what
+  /// the 18+ lock goes by.
+  final String titlePath;
+
   const CommentSummaryCard({
     super.key,
     required this.targetType,
     required this.targetId,
     required this.title,
+    required this.titlePath,
   });
 
   @override
@@ -53,13 +58,26 @@ class _CommentSummaryCardState extends State<CommentSummaryCard> {
     if (old.targetId != widget.targetId) _load();
   }
 
+  /// Whether the conversation is closed to this viewer: its title is known
+  /// to be 18+ with 18+ mode off, or the backend refused the thread for it.
+  bool get _locked =>
+      _summary.locked ||
+      commentsLockedFor(
+          targetType: widget.targetType, titlePath: widget.titlePath);
+
   Future<void> _load() async {
-    if (widget.targetId.isEmpty) {
+    // Nothing is asked about a title already known to be closed.
+    if (widget.targetId.isEmpty ||
+        commentsLockedFor(
+            targetType: widget.targetType, titlePath: widget.titlePath)) {
       if (mounted) setState(() => _loading = false);
       return;
     }
     final summary = await _service.summary(
-        targetType: widget.targetType, targetId: widget.targetId);
+      targetType: widget.targetType,
+      targetId: widget.targetId,
+      titlePath: widget.titlePath,
+    );
     if (!mounted) return;
     setState(() {
       _summary = summary;
@@ -73,15 +91,17 @@ class _CommentSummaryCardState extends State<CommentSummaryCard> {
       targetType: widget.targetType,
       targetId: widget.targetId,
       title: widget.title,
+      titlePath: widget.titlePath,
     );
     // Reload on the way back: they may have added the newest comment themselves,
     // and a card still showing the previous one reads as a failed post.
-    _load();
+    if (mounted) _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.targetId.isEmpty) return const SizedBox.shrink();
+    // A locked title's card is not drawn: neither a count nor a comment.
+    if (widget.targetId.isEmpty || _locked) return const SizedBox.shrink();
 
     return InkWell(
       onTap: _open,

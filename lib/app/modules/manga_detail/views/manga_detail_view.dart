@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shimmer/shimmer.dart';
+import 'package:suraj_anime/app/data/comment_service.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
 import 'package:suraj_anime/app/data/manga/manga_shared.dart';
 import 'package:suraj_anime/app/modules/manga_detail/controllers/manga_detail_controller.dart';
@@ -98,6 +100,45 @@ class _MangaDetailViewState extends State<MangaDetailView> {
   // and its range, instead of starting over.
   final _scrollKey = GlobalKey();
   final _chaptersKey = GlobalKey();
+
+  Worker? _threadWorker;
+
+  @override
+  void initState() {
+    super.initState();
+    // Opened from a reply notification: the thread is shown when the
+    // controller says it may be (the title has loaded and is not closed to
+    // this viewer), never straight from the tap.
+    if (widget.slug != null || !mangaDetailOpensComments(Get.arguments)) return;
+    _threadWorker =
+        ever<bool>(c.commentsToOpen, (_) => _showRequestedThread());
+    // Asked after the first frame: a title that has already loaded answers
+    // at once, and a sheet cannot be opened from inside initState.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      c.openCommentsWhenAllowed();
+      _showRequestedThread();
+    });
+  }
+
+  @override
+  void dispose() {
+    _threadWorker?.dispose();
+    super.dispose();
+  }
+
+  /// Opens the thread the controller released, once, over this page and
+  /// only while it is the page on screen.
+  void _showRequestedThread() {
+    if (!mounted || !c.commentsToOpen.value) return;
+    c.commentsToOpen.value = false;
+    final m = c.detail.value;
+    if (m == null || ModalRoute.of(context)?.isCurrent == false) return;
+    // The sheet talks to the comment service the moment it builds; a push
+    // can land before that is registered.
+    if (!Get.isRegistered<CommentService>()) return;
+    unawaited(showMangaComments(context, slug: c.slug, title: m.title));
+  }
 
   @override
   Widget build(BuildContext context) {

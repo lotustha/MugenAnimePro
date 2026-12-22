@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 
 import 'comment_ban.dart';
@@ -130,6 +131,19 @@ String? _nonEmpty(Object? raw) {
   return value.isEmpty || value == 'null' ? null : value;
 }
 
+/// The `code` the backend puts in its error body when a thread belongs to an
+/// 18+ title and the request did not come with 18+ mode on. The answer is an
+/// ordinary HTTP 200 with `status: error`, like every other comment refusal.
+const String kCommentAdultLockedCode = 'adult_locked';
+
+/// Whether [body] is the backend refusing a thread because its title is 18+
+/// and 18+ mode is off. Nothing else counts: an empty thread, a ban, a rate
+/// limit and a failed request are all something other than locked.
+bool commentAnswerLocked(Object? body) =>
+    body is Map &&
+    body['status'] == 'error' &&
+    body['code'] == kCommentAdultLockedCode;
+
 /// What the detail-page card shows without opening the thread: how busy the
 /// conversation is, and enough of it to be worth tapping.
 class CommentSummary {
@@ -137,7 +151,16 @@ class CommentSummary {
   final AnimeComment? latest;
   final AnimeComment? latestReply;
 
-  const CommentSummary({this.total = 0, this.latest, this.latestReply});
+  /// The backend refused the thread: its title is 18+ and 18+ mode is off.
+  /// Not the same as empty; nothing invites a first comment on it.
+  final bool locked;
+
+  const CommentSummary({
+    this.total = 0,
+    this.latest,
+    this.latestReply,
+    this.locked = false,
+  });
 
   bool get isEmpty => total == 0 || latest == null;
 }
@@ -166,10 +189,14 @@ class EpisodeCommentTimeline {
   /// The newest comments, whatever their position.
   final List<AnimeComment> recent;
 
+  /// The backend refused the thread: its title is 18+ and 18+ mode is off.
+  final bool locked;
+
   const EpisodeCommentTimeline({
     this.total = 0,
     this.anchored = const [],
     this.recent = const [],
+    this.locked = false,
   });
 
   bool get isEmpty => total == 0 || (anchored.isEmpty && recent.isEmpty);
@@ -225,6 +252,9 @@ class EpisodeCommentTimeline {
   }
 
   static EpisodeCommentTimeline fromJson(Object? raw) {
+    if (commentAnswerLocked(raw)) {
+      return const EpisodeCommentTimeline(locked: true);
+    }
     if (raw is! Map || raw['status'] != 'success') {
       return const EpisodeCommentTimeline();
     }
@@ -273,7 +303,13 @@ class CommentPostResult {
   /// Set when the server refused because the account is banned from
   /// commenting. The UI shows the ban sheet instead of [message].
   final CommentBan? ban;
-  const CommentPostResult(this.ok, [this.message, this.ban]);
+
+  /// The `code` of the server's refusal, when it sent one.
+  final String? code;
+  const CommentPostResult(this.ok, [this.message, this.ban, this.code]);
+
+  /// Refused because the thread's title is 18+ and 18+ mode is off.
+  bool get locked => code == kCommentAdultLockedCode;
 }
 
 /// Maximum characters the server will accept. Mirrored here so the composer can
@@ -400,10 +436,42 @@ class CommentFeedItem {
 /// blocking and a moderation path. The report and block calls here are not
 /// optional extras — without them this feature could not ship.
 class CommentService extends GetxService {
-  final LocalStorageService _storage = Get.find<LocalStorageService>();
+  /// [dio] and [uid] stand in for the app's backend client and the signed-in
+  /// account (tests); the app passes neither.
+  CommentService({Dio? Function()? dio, String? Function()? uid})
+      : _dioOf = dio ?? _appDio(),
+        _uidOf = uid;
 
-  Dio? get _dio => _storage.dio;
-  String? get _uid => FirebaseAuth.instance.currentUser?.uid;
+  /// The backend client every comment call uses.
+  final Dio? Function() _dioOf;
+  final String? Function()? _uidOf;
+
+  static Dio? Function() _appDio() {
+    final storage = Get.find<LocalStorageService>();
+    return () => storage.dio;
+  }
+
+  Dio? get _dio => _dioOf();
+
+  /// The signed-in account; none where the uid was handed in.
+  User? get _user => _uidOf != null ? null : FirebaseAuth.instance.currentUser;
+
+  String? get _uid {
+    final uid = _uidOf;
+    return uid != null ? uid() : _user?.uid;
+  }
+
+  /// Whether [body] is the backend's 18+ refusal ([commentAnswerLocked]).
+  /// When it is and the caller said which title the thread belongs to
+  /// ([titlePath], an anime's detail path or Sub/Dub id), the title is
+  /// remembered as 18+, so every other page keeps it closed without asking.
+  bool _lockedAnswer(Object? body, String? titlePath) {
+    if (!commentAnswerLocked(body)) return false;
+    if (titlePath != null && titlePath.trim().isNotEmpty) {
+      AdultTitles.loaded?.mark(titlePath, adult: true);
+    }
+    return true;
+  }
 
   bool get isSignedIn => _uid != null;
 
@@ -504,7 +572,7 @@ class CommentService extends GetxService {
   /// substitutes a neutral name, but sending one in the first place would be
   /// leaking an address to every other viewer.
   String get _displayName {
-    return ownViewerName(FirebaseAuth.instance.currentUser?.displayName);
+    return ownViewerName(_user?.displayName);
   }
 
   /// The viewer's own avatar, stored on each comment they post.
@@ -512,17 +580,24 @@ class CommentService extends GetxService {
   /// This is Firebase's `photoURL`, which in this app holds either a real https
   /// URL or the `avatar:N` sentinel; the server accepts nothing else.
   String? get currentPhotoUrl {
-    final value = FirebaseAuth.instance.currentUser?.photoURL?.trim();
+    final value = _user?.photoURL?.trim();
     return (value == null || value.isEmpty) ? null : value;
   }
 
   /// Reads a page of comments. Returns an empty list rather than throwing —
   /// a failed load is an empty thread, not a broken screen.
+  ///
+  /// A thread the backend keeps closed (an 18+ title, 18+ mode off) is empty
+  /// too, and [onLocked] is called so the caller can say that it is closed
+  /// and not that nobody has written. [titlePath] is the title the thread
+  /// belongs to; see [_lockedAnswer].
   Future<List<AnimeComment>> list({
     required String targetType,
     required String targetId,
     int page = 1,
     CommentSort sort = CommentSort.latest,
+    String? titlePath,
+    void Function()? onLocked,
   }) async {
     final client = _dio;
     if (client == null) return const [];
@@ -537,6 +612,10 @@ class CommentService extends GetxService {
         if (_uid != null) 'uid': _uid,
       });
       final data = response.data;
+      if (_lockedAnswer(data, titlePath)) {
+        onLocked?.call();
+        return const [];
+      }
       if (data is! Map || data['status'] != 'success') return const [];
       final raw = data['comments'];
       if (raw is! List) return const [];
@@ -553,6 +632,7 @@ class CommentService extends GetxService {
     required String body,
     int? parentId,
     int? videoPosition,
+    String? titlePath,
   }) async {
     final client = _dio;
     final uid = _uid;
@@ -587,10 +667,16 @@ class CommentService extends GetxService {
       if (applyBanFrom(data)) {
         return CommentPostResult(false, '${(data as Map)['message']}', ban.value);
       }
+      _lockedAnswer(data, titlePath);
       // The server's message is the useful one here — it distinguishes the rate
-      // limit from a length problem from a suspended account.
-      return CommentPostResult(false,
-          '${(data is Map ? data['message'] : null) ?? 'Could not post.'}');
+      // limit from a length problem from a suspended account. Its code goes
+      // along, so a thread closed for being 18+ can be shown as that.
+      final code = data is Map ? data['code'] : null;
+      return CommentPostResult(
+          false,
+          '${(data is Map ? data['message'] : null) ?? 'Could not post.'}',
+          null,
+          code is String && code.isNotEmpty ? code : null);
     } catch (e) {
       debugPrint('[comments] post failed: $e');
       return const CommentPostResult(
@@ -603,6 +689,7 @@ class CommentService extends GetxService {
   Future<CommentSummary> summary({
     required String targetType,
     required String targetId,
+    String? titlePath,
   }) async {
     final client = _dio;
     if (client == null) return const CommentSummary();
@@ -613,6 +700,9 @@ class CommentService extends GetxService {
         if (_uid != null) 'uid': _uid,
       });
       final data = response.data;
+      if (_lockedAnswer(data, titlePath)) {
+        return const CommentSummary(locked: true);
+      }
       if (data is! Map || data['status'] != 'success')
         return const CommentSummary();
       return CommentSummary(
@@ -631,7 +721,10 @@ class CommentService extends GetxService {
   /// Separate from [summary] because the card needs the whole anchored set to
   /// match against a moving playhead, not just the newest comment — and
   /// refetching per second is not an option.
-  Future<EpisodeCommentTimeline> timeline({required String targetId}) async {
+  Future<EpisodeCommentTimeline> timeline({
+    required String targetId,
+    String? titlePath,
+  }) async {
     final client = _dio;
     if (client == null) return const EpisodeCommentTimeline();
     try {
@@ -640,6 +733,7 @@ class CommentService extends GetxService {
         'targetId': targetId,
         if (_uid != null) 'uid': _uid,
       });
+      _lockedAnswer(response.data, titlePath);
       return EpisodeCommentTimeline.fromJson(response.data);
     } catch (e) {
       debugPrint('[comments] timeline failed: $e');
@@ -672,7 +766,12 @@ class CommentService extends GetxService {
   }
 
   /// Replies to one comment, oldest first — a thread reads top to bottom.
-  Future<List<AnimeComment>> replies({required int commentId}) async {
+  /// [titlePath] and [onLocked] as in [list].
+  Future<List<AnimeComment>> replies({
+    required int commentId,
+    String? titlePath,
+    void Function()? onLocked,
+  }) async {
     final client = _dio;
     if (client == null) return const [];
     try {
@@ -681,6 +780,10 @@ class CommentService extends GetxService {
         if (_uid != null) 'uid': _uid,
       });
       final data = response.data;
+      if (_lockedAnswer(data, titlePath)) {
+        onLocked?.call();
+        return const [];
+      }
       if (data is! Map || data['status'] != 'success') return const [];
       final raw = data['comments'];
       if (raw is! List) return const [];
@@ -693,7 +796,13 @@ class CommentService extends GetxService {
 
   /// Toggles this viewer's reaction. Returns the resulting count and state, so
   /// the UI never has to guess which way a double tap left things.
-  Future<({bool reacted, int count})?> react({required int commentId}) async {
+  /// [titlePath] and [onLocked] as in [list]: a reaction the backend refuses
+  /// for the 18+ lock comes back null like any other that did not land.
+  Future<({bool reacted, int count})?> react({
+    required int commentId,
+    String? titlePath,
+    void Function()? onLocked,
+  }) async {
     final client = _dio;
     final uid = _uid;
     if (client == null || uid == null) return null;
@@ -701,6 +810,10 @@ class CommentService extends GetxService {
       final response = await client
           .post('/comments/react', data: {'uid': uid, 'commentId': commentId});
       final data = response.data;
+      if (_lockedAnswer(data, titlePath)) {
+        onLocked?.call();
+        return null;
+      }
       if (data is! Map || data['status'] != 'success') return null;
       return (
         reacted: data['reacted'] == true,

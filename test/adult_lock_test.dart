@@ -844,13 +844,29 @@ void main() {
 
     testWidgets('a title known to be 18+ is refused before its details',
         (tester) async {
-      titles.mark(_path, adult: true);
       final api = await pump(tester, adult: true);
+      // Learned after the shelf loaded (another page's details said so):
+      // the card is still up, and its tap is what refuses.
+      titles.mark(_path, adult: true);
       await tester.tap(find.text('3 comments'));
       await tester.pumpAndSettle();
       expect(api.asked, isEmpty);
       expect(opened, isEmpty);
       expect(notices, hasLength(1));
+    });
+
+    testWidgets('a title already known to be 18+ has no card on the shelf',
+        (tester) async {
+      titles.mark(_path, adult: true);
+      Get.put<CommentService>(_Comments([card()]));
+      await tester.pumpWidget(const GetMaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: CommunityCommentsShelf()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('3 comments'), findsNothing);
+      expect(find.text('Overflow'), findsNothing);
     });
 
     testWidgets('details that say 18+ refuse it: the player does not open',

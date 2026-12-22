@@ -6,18 +6,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
-import 'package:suraj_anime/app/data/comment_service.dart';
 import 'package:suraj_anime/app/data/global_settings_provider.dart';
 import 'package:suraj_anime/app/data/watch_party_service.dart';
 import 'package:suraj_anime/app/model/hi_anime_notification.dart';
 import 'package:suraj_anime/app/model/in_app_message.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/AnimeDetail/bindings/anime_detail_binding.dart';
+import 'package:suraj_anime/app/modules/AnimeDetail/controllers/anime_detail_controller.dart'
+    show AnimeDetailArguments, DetailCommentsIntent;
 import 'package:suraj_anime/app/modules/AnimeDetail/views/anime_detail_view.dart';
+import 'package:suraj_anime/app/modules/manga_detail/controllers/manga_detail_controller.dart'
+    show kMangaOpenCommentsArg;
 import 'package:suraj_anime/app/data/mugen_api_service.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/preferred_language.dart';
-import 'package:suraj_anime/app/views/views/comments_sheet.dart';
 import 'package:suraj_anime/widget/in_app_overlay.dart';
 
 // No `onBackgroundMessage` handler, deliberately.
@@ -136,29 +138,42 @@ SmallAnimeDetail? _animeFromData(Map<String, dynamic> data) {
 /// The detail page for an episode target too, not the player: the player needs
 /// the season list, which means a blocking details fetch behind a spinner —
 /// landing, on a cold start, in the same frame as the splash clearing the
-/// stack. The sheet still carries the episode's own `targetId`, so the thread
+/// stack. The thread still carries the episode's own `targetId`, so the thread
 /// the notification promised is the thread that opens either way.
+///
+/// The thread is not opened from here. A push says nothing about whether its
+/// title is 18+, so the page is handed the thread as its route arguments
+/// ([commentPushDetailArguments]) and opens it itself, once its details have
+/// said the title is not closed to this viewer. A closed title is its locked
+/// page and nothing more; nothing here asks for the phone's lock.
 void _openCommentTarget(Map<String, dynamic> data, {required bool openSheet}) {
   final anime = _animeFromData(data);
   if (anime == null) return;
   Get.to(() => const AnimeDetailView(),
-      binding: AnimeDetailBinding(), arguments: anime);
-  if (!openSheet) return;
+      binding: AnimeDetailBinding(),
+      arguments: commentPushDetailArguments(anime, data, openSheet: openSheet));
+}
 
+/// The detail page's route arguments for a comment push about [anime]: the
+/// title alone, or (for a reply, [openSheet]) the title with the thread the
+/// page is to open when it may. The thread is the push's own target, else
+/// the title's.
+Object commentPushDetailArguments(
+  SmallAnimeDetail anime,
+  Map<String, dynamic> data, {
+  required bool openSheet,
+}) {
+  if (!openSheet) return anime;
   final targetId = (data['targetId'] ?? anime.detailUrl).toString();
-  // The sheet talks to CommentService the moment it builds; a push can land on
-  // the login route, before InitialBinding has registered it.
-  if (targetId.isEmpty || !Get.isRegistered<CommentService>()) return;
-  final targetType = (data['targetType'] ?? 'anime').toString();
-
-  // Post-frame, because `Get.to` returns before the route it pushed has built:
-  // showing the sheet inline puts it over the page the user is leaving.
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    final ctx = Get.context;
-    if (ctx == null) return;
-    CommentsSheet.show(ctx,
-        targetType: targetType, targetId: targetId, title: anime.title);
-  });
+  if (targetId.isEmpty) return anime;
+  return AnimeDetailArguments(
+    anime,
+    openComments: DetailCommentsIntent(
+      targetType: (data['targetType'] ?? 'anime').toString(),
+      targetId: targetId,
+      title: anime.title,
+    ),
+  );
 }
 
 /// The manga title a push is about, or null for anything else.
@@ -178,19 +193,21 @@ String? mangaSlugFromPush(Map<String, dynamic> data) {
   return nonEmpty(data['targetId']) ?? nonEmpty(data['detailUrl']);
 }
 
-/// Opens a manga detail from a push, and its comment thread for a reply.
+/// Opens a manga detail from a push. For a reply its comment thread is asked
+/// for in the route arguments ([mangaPushDetailArguments]) and opened by the
+/// page itself, once the title has loaded and is not closed to this viewer;
+/// see [_openCommentTarget].
 void _openMangaTarget(String slug, Map<String, dynamic> data,
     {required bool openSheet}) {
-  Get.toNamed(Routes.MANGA_DETAIL, arguments: slug);
-  if (!openSheet || !Get.isRegistered<CommentService>()) return;
-  final title = (data['title'] ?? '').toString();
-  // Post-frame for the same reason as [_openCommentTarget].
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    final ctx = Get.context;
-    if (ctx == null) return;
-    CommentsSheet.show(ctx, targetType: 'manga', targetId: slug, title: title);
-  });
+  Get.toNamed(Routes.MANGA_DETAIL,
+      arguments: mangaPushDetailArguments(slug, openSheet: openSheet));
 }
+
+/// The manga detail's route arguments for a push about [slug]: the bare
+/// slug, or (for a reply, [openSheet]) a map that also asks for the thread
+/// (the page reads it back with `mangaDetailOpensComments`).
+Object mangaPushDetailArguments(String slug, {required bool openSheet}) =>
+    openSheet ? {'slug': slug, kMangaOpenCommentsArg: true} : slug;
 
 /// The uid whose `user_<uid>` topic this device currently holds.
 ///
