@@ -658,6 +658,81 @@ void main() {
           reason: 'the older status must not be written over the newer one');
     });
 
+    test(
+        'the 18+ answer and a status change meeting on one download write '
+        'its item.json one after the other, and the last write has both',
+        () async {
+      putOnDisk(_oldItem('r1',
+          status: DownloadStatus.paused, detailUrl: subDubAdult, minute: 9));
+      await service.rebuildIndexFromDisk();
+      // Back in the queue, as a download waiting its turn is.
+      final at = service.items.indexWhere((i) => i.key == 'r1');
+      service.items[at] =
+          service.items[at].copyWith(status: DownloadStatus.queued);
+      mode.setEnabled(true);
+
+      // Every write of the file takes its time, so two that are not kept
+      // apart are bound to overlap.
+      final write = service.writeItemFile;
+      var writing = 0;
+      var mostAtOnce = 0;
+      final written = <String>[];
+      service.writeItemFile = (file, text) async {
+        if (!file.path.contains('${sep}r1$sep')) return write(file, text);
+        writing++;
+        if (writing > mostAtOnce) mostAtOnce = writing;
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        try {
+          await write(file, text);
+          written.add(text);
+        } finally {
+          writing--;
+        }
+      };
+
+      await Future.wait([
+        service.pause('r1'),
+        service.learnAdult(subDubAdult),
+      ]);
+
+      expect(written.length, greaterThanOrEqualTo(2),
+          reason: 'the status and the answer were both written');
+      expect(mostAtOnce, 1, reason: 'never two writers in one file');
+      final last = DownloadItem.fromJson(onDisk('r1'));
+      expect(last.status, DownloadStatus.paused);
+      expect(last.isAdult, isTrue);
+      expect(last.adultKnown, isTrue);
+      expect(jsonEncode(onDisk('r1')), written.last,
+          reason: 'the file is one whole write, not two mixed');
+    });
+
+    test('a write that fails does not hold up the next one for that download',
+        () async {
+      final write = service.writeItemFile;
+      var fail = true;
+      service.writeItemFile = (file, text) {
+        if (fail && file.path.contains('${sep}a1$sep')) {
+          fail = false;
+          throw const FileSystemException('disk full');
+        }
+        return write(file, text);
+      };
+      // The first write of a1 fails inside the round, which notes it and
+      // goes on; the answer is in memory all the same.
+      await service.backfillAdultFlags();
+      expect(itemOf('a1').isAdult, isTrue);
+      expect(onDisk('a1').containsKey('isAdult'), isFalse);
+      expect(onDisk('a2')['isAdult'], isTrue);
+
+      // The next write of it goes through, and carries the answer.
+      final at = service.items.indexWhere((i) => i.key == 'a1');
+      service.items[at] =
+          service.items[at].copyWith(status: DownloadStatus.queued);
+      await service.pause('a1');
+      expect(onDisk('a1')['isAdult'], isTrue);
+      expect(DownloadItem.fromJson(onDisk('a1')).status, DownloadStatus.paused);
+    });
+
     test('a queued download of a title that turns out 18+ is paused',
         () async {
       service = Get.put(DownloadService())

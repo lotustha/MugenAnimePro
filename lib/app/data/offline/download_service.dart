@@ -425,7 +425,7 @@ class DownloadService extends GetxService {
     _saveIndex();
     for (final key in stamped) {
       try {
-        await _writeLiveItemJson(key);
+        await _writeItemJson(key);
       } catch (e, s) {
         recordNonFatal(e, s, what: 'Saving the 18+ flag of $key');
       }
@@ -679,7 +679,7 @@ class DownloadService extends GetxService {
       queued = item.copyWith(
           status: DownloadStatus.queued, clearFailReason: true);
       _upsert(queued);
-      await _writeItemJson(queued);
+      await _writeItemJson(queued.key);
     } catch (e, s) {
       // A full disk or a storage volume that went away. `_pump` already turns
       // this into a readable fail reason once a download is running; before
@@ -1180,32 +1180,58 @@ class DownloadService extends GetxService {
       resolution: resolution,
     );
     _upsert(updated);
-    await _writeItemJson(updated);
+    await _writeItemJson(key);
   }
 
   void _saveIndex() {
     _storage.write(_indexKey, items.map((e) => e.toJson()).toList());
   }
 
-  Future<void> _writeItemJson(DownloadItem item) async {
-    final dir = await _dirFor(item.key);
-    if (!await dir.exists()) return;
-    await File('${dir.path}${Platform.pathSeparator}item.json')
-        .writeAsString(jsonEncode(item.toJson()));
-  }
+  /// The last write of each download's `item.json` that was asked for and
+  /// has not finished, by key: the next one for that key runs behind it.
+  final _itemWrites = <String, Future<void>>{};
 
-  /// Writes [key]'s `item.json` from the download as [items] holds it at
-  /// the moment of writing. For a writer that changed one field some awaits
-  /// ago: the copy it made then may be behind by now (the download finished
-  /// meanwhile), and writing that copy would put the older status back on
-  /// disk, where the next launch reads it.
-  Future<void> _writeLiveItemJson(String key) async {
-    final dir = await _dirFor(key);
-    if (!await dir.exists()) return;
-    final live = items.firstWhereOrNull((i) => i.key == key);
-    if (live == null) return;
-    await File('${dir.path}${Platform.pathSeparator}item.json')
-        .writeAsString(jsonEncode(live.toJson()));
+  /// Puts [text] in [file], replacing what it held. A field so a test can
+  /// watch the writes of one file take turns.
+  @visibleForTesting
+  Future<void> Function(File file, String text) writeItemFile =
+      (file, text) => file.writeAsString(text);
+
+  /// Writes [key]'s `item.json`, after any write of it that is still under
+  /// way, from the download as [items] holds it when its turn comes.
+  ///
+  /// One at a time, because two writers do meet on one file: a status change
+  /// from the download's own run, and the 18+ answer for its title, which
+  /// lands whenever the catalogue gets round to it. Each write empties the
+  /// file and fills it again, and the two texts differ in length; written
+  /// together they can leave the shorter one followed by the tail of the
+  /// longer. The launch scan cannot read that, and the episode is gone from
+  /// Downloads with its files still on the device.
+  ///
+  /// From [items], not from a copy the caller holds, because that copy was
+  /// made some awaits ago and may be behind by now (the download finished
+  /// meanwhile): writing it would put the older status back on disk, where
+  /// the next launch reads it.
+  Future<void> _writeItemJson(String key) {
+    final before = _itemWrites[key];
+    final mine = () async {
+      // An earlier write failing is its own caller's to hear about.
+      if (before != null) await before.then<void>((_) {}, onError: (_) {});
+      final dir = await _dirFor(key);
+      if (!await dir.exists()) return;
+      final live = items.firstWhereOrNull((i) => i.key == key);
+      if (live == null) return;
+      await writeItemFile(
+          File('${dir.path}${Platform.pathSeparator}item.json'),
+          jsonEncode(live.toJson()));
+    }();
+    _itemWrites[key] = mine;
+    // Cleared by the last write only, and quietly: this branch is nobody's
+    // to await, so a failure must end here and not as an unhandled error.
+    mine.then<void>((_) {}, onError: (_) {}).whenComplete(() {
+      if (identical(_itemWrites[key], mine)) _itemWrites.remove(key);
+    });
+    return mine;
   }
 
   // ------------------------------------------------------------------ misc
