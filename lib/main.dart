@@ -13,6 +13,7 @@ import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.
 import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
     show extraLanguageNameLookup;
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 import 'package:suraj_anime/app/utils/default_server_config.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
@@ -192,6 +193,9 @@ Future<void> ensureInitialized() async {
   // Loads the 18+ flag before the first request: the backend interceptor
   // reads only an already-loaded flag (see AdultModeInterceptor.live).
   AdultMode.load();
+  // The titles known to be 18+, read once here so no page reads storage to
+  // decide whether a title is locked.
+  AdultTitles.load();
   // Every player's audio order: the preferred language, and the last track
   // changed to by hand, kept across launches.
   final box = GetStorage();
@@ -296,6 +300,13 @@ void main() async {
   // app degraded rather than dead, and ApiServiceProvider re-reads storage
   // until one turns up, so a late arrival still produces a working client.
   serverConfigReady = _loadServerConfig(Get.find<FirestoreService>());
+
+  // The backend's list of 18+ titles, once per launch, as soon as there is a
+  // backend to ask. Nothing waits for it: until it lands the list stored by
+  // the last launch is used, and a failure leaves that list as it was.
+  unawaited(serverConfigReady.then((ready) async {
+    if (ready) await AdultTitles.instance.refreshFromServer();
+  }).catchError((Object _) {}));
 
   Get.put(GlobalSettingsProvider());
   Get.put(NotificationService());

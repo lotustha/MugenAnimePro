@@ -6,6 +6,7 @@ import 'package:suraj_anime/app/model/episode.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
 import 'package:suraj_anime/app/model/full_anime_detail.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 
 /// The Sub/Dub catalogue: the anikoto provider of the Cooren/Mugen API.
 ///
@@ -26,8 +27,9 @@ import 'package:suraj_anime/app/model/small_anime_detail.dart';
 /// (`legacy/v4`) and is exposed as pure functions so the fixtures can be
 /// tested without a network.
 class AnikotoSource implements CatalogueSource {
-  AnikotoSource({required String baseUrl, Dio? dio})
-      : _dio = dio ??
+  AnikotoSource({required String baseUrl, Dio? dio, AdultTitles? adultTitles})
+      : _adultTitles = adultTitles,
+        _dio = dio ??
             apiDio(BaseOptions(
               baseUrl: baseUrl,
               connectTimeout: const Duration(seconds: 20),
@@ -38,6 +40,9 @@ class AnikotoSource implements CatalogueSource {
             ));
 
   final Dio _dio;
+
+  /// Where [details] records which titles are 18+; the app's own when null.
+  final AdultTitles? _adultTitles;
 
   static const String defaultBaseUrl =
       'https://api.mugenstream.fun/anime/anikoto';
@@ -112,7 +117,24 @@ class AnikotoSource implements CatalogueSource {
     final bundle = anikotoDetails(response.data, fallbackId: seriesId);
     _episodeCache[seriesId] =
         bundle.anime.watchedEpisode?.whereType<Episode>().toList() ?? const [];
+    _recordAdult(seriesId, bundle.anime, response.data);
     return bundle;
+  }
+
+  /// Remembers what `/info` said about the title being 18+, under the id
+  /// that was asked for and the id the answer carries, whichever mode is on.
+  /// Every Sub/Dub details fetch passes through [details], so places that
+  /// hold only an id (downloads, the continue-watching tile, a party) can
+  /// keep the title closed later. An answer that is not a title at all (an
+  /// error body) records nothing: only a real answer may clear a title.
+  void _recordAdult(String seriesId, Anime anime, dynamic data) {
+    if (data is! Map || data['id'] == null && data['title'] == null) return;
+    final titles = _adultTitles ?? AdultTitles.loaded;
+    if (titles == null) return;
+    titles.mark(seriesId, adult: anime.isAdult);
+    if (anime.watchUrl != seriesId) {
+      titles.mark(anime.watchUrl, adult: anime.isAdult);
+    }
   }
 
   @override

@@ -20,6 +20,7 @@ import 'package:suraj_anime/app/model/season.dart';
 import 'package:suraj_anime/app/model/server_config.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/model/video_source.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 
 import '../model/episode.dart';
@@ -696,8 +697,22 @@ class ApiServiceProvider extends GetxService {
     // cannot retroactively fix.
     final path = link.toSiteRelativePath();
     final responseString = await dioExternalServer.get(path);
-    return parseHiAnimeDetail(responseString.data, source: path);
+    final details = parseHiAnimeDetail(responseString.data, source: path);
+    recordAdultAnswer(path, details);
+    return details;
   }
+}
+
+/// Remembers what a details answer said about its title being 18+, so the
+/// title can be kept closed later from places that hold only its path (the
+/// continue-watching tile, downloads, a party, a notification). Every Hindi
+/// details fetch passes through here, whichever mode is on. Only a parsed
+/// answer gets this far, so a failed fetch never clears a title.
+@visibleForTesting
+void recordAdultAnswer(String path, List details, {AdultTitles? titles}) {
+  final anime = details.isEmpty ? null : details.first;
+  if (anime is! Anime) return;
+  (titles ?? AdultTitles.loaded)?.mark(path, adult: anime.isAdult);
 }
 
 /// Shapes an anime-detail payload into the anime, its seasons and its
