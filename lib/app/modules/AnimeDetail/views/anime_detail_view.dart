@@ -83,6 +83,22 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
 
   AnimeDetailController get c => Get.find<AnimeDetailController>();
 
+  /// The detail controller that exists right now, or null. Unlike [c] this
+  /// never builds one.
+  ///
+  /// The binding registers the controller so that it is rebuilt on demand:
+  /// deleting it (swapping this page for another title's, "More like this")
+  /// leaves its registration behind, and the next `Get.find` builds a new
+  /// controller on the spot, from whatever route is on top by then. Code
+  /// that runs as this page goes away (its dispose, a late callback) must
+  /// not be what does that: the controller it would build belongs to no
+  /// page, reads another route's arguments and sends the app home.
+  AnimeDetailController? get _existing =>
+      Get.isRegistered<AnimeDetailController>() &&
+              !Get.isPrepared<AnimeDetailController>()
+          ? c
+          : null;
+
   Worker? _threadWorker;
 
   /// The route this page sits in, handed over by [OwnRoute]; null until the
@@ -107,9 +123,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     final args = Get.arguments;
     final asked = args is AnimeDetailArguments ? args.openComments : null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !Get.isRegistered<AnimeDetailController>()) return;
+      final controller = mounted ? _existing : null;
+      if (controller == null) return;
       if (asked != null) {
-        c.openCommentsWhenAllowed(asked,
+        controller.openCommentsWhenAllowed(asked,
             of: (args as AnimeDetailArguments).anime, page: this);
       }
       _showRequestedThread();
@@ -119,12 +136,12 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   @override
   void dispose() {
     _threadWorker?.dispose();
-    // A thread this page asked for and never showed goes with it.
-    if (Get.isRegistered<AnimeDetailController>()) {
-      final controller = c;
-      if (identical(controller.commentsToOpen.value?.page, this)) {
-        controller.commentsToOpen.value = null;
-      }
+    // A thread this page asked for and never showed goes with it. Only on a
+    // controller that is still there: one already deleted took it along.
+    final controller = _existing;
+    if (controller != null &&
+        identical(controller.commentsToOpen.value?.page, this)) {
+      controller.commentsToOpen.value = null;
     }
     super.dispose();
   }
@@ -143,8 +160,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   /// is left for that page; one released while this page is covered stays
   /// until the page is back on top ([_onRoute]).
   void _showRequestedThread() {
-    if (!mounted || !Get.isRegistered<AnimeDetailController>()) return;
-    final controller = c;
+    final controller = mounted ? _existing : null;
+    if (controller == null) return;
     final intent = controller.commentsToOpen.value;
     if (intent == null) return;
     if (intent.page != null && !identical(intent.page, this)) return;
@@ -163,9 +180,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       titlePath: intent.titlePath ?? controller.anime.value.detailUrl,
     ).then((_) {
       // They may have added the newest comment themselves.
-      if (mounted && Get.isRegistered<AnimeDetailController>()) {
-        c.loadComments();
-      }
+      if (mounted) _existing?.loadComments();
     }));
   }
 
@@ -218,9 +233,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       await Get.toNamed(Routes.WATCH_ANIME, arguments: args);
     }
     // Episodes are watched over there: the ticks and the Resume label follow.
-    if (mounted && Get.isRegistered<AnimeDetailController>()) {
-      c.refreshWatched();
-    }
+    if (mounted) _existing?.refreshWatched();
   }
 
   void _openDownloads() {
@@ -321,7 +334,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       titlePath: c.anime.value.detailUrl,
     );
     // They may have added the newest comment themselves.
-    if (mounted) c.loadComments();
+    if (mounted) _existing?.loadComments();
   }
 
   void _openRelated(SmallAnimeDetail item) {
@@ -433,7 +446,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             loading: controller.isLoadingDetails.value,
             rating: controller.rating.value,
             ratingLoading: controller.ratingLoading.value,
-            showRating: !controller.locked,
+            // Neither for a locked title nor for one whose rating was
+            // never asked for (its details failed).
+            showRating: !controller.locked && !controller.socialUnknown,
           );
         }),
         const SizedBox(height: KiroTokens.gutterMd),
@@ -472,7 +487,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         Obx(() {
           final total = controller.commentSummary.value.total;
           final selected = controller.selectedTab.value;
-          final counting = controller.commentsLoading.value;
+          // No count while it loads, nor when it was never asked for.
+          final counting =
+              controller.commentsLoading.value || controller.socialUnknown;
           // No sections to switch between while locked, and the Reviews
           // label would give the comment count away.
           if (controller.locked) return const SizedBox.shrink();
@@ -531,7 +548,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           placeholder: const KiroSynopsisSkeleton(),
           child: KiroSynopsis(anime.synopsis, key: ValueKey(anime.synopsis)),
         ),
-      if (!locked)
+      // Not on a failed page either: the card would read "no comments
+      // yet" for a title whose comments were never asked for. Retry, in
+      // the card above, brings it back.
+      if (!locked && !controller.socialUnknown)
         KiroRateCard(
           title: controller.anime.value.title,
           rating: controller.rating.value,
@@ -746,6 +766,17 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   // ── Reviews ───────────────────────────────────────────────────────────────
 
   Widget _reviews(AnimeDetailController controller) {
+    // The details failed, so the rating and the comments were never asked
+    // for: Retry, not "Not rated yet" over "Write the first comment".
+    if (controller.socialUnknown) {
+      return SliverToBoxAdapter(
+        child: KiroHomeError(
+          title: "Couldn't load this title",
+          message: 'Check your connection, then try again.',
+          onRetry: controller.retry,
+        ),
+      );
+    }
     final summary = controller.commentSummary.value;
     final comments = controller.comments.toList(growable: false);
     final loadingList = controller.commentListLoading.value && comments.isEmpty;

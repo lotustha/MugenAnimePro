@@ -342,6 +342,18 @@ class AnimeDetailController extends GetxController {
   bool get _socialOpen =>
       AdultMode.instance.isOn || (_detailsAnswered && !adult);
 
+  /// Whether nothing is known about this title's rating and comments, and
+  /// nothing will be until the viewer retries: the details failed with 18+
+  /// mode off, so neither was ever asked for. The page then leaves them
+  /// out, as it does what else it could not load. "Not rated" and "no
+  /// comments yet" would be claims about a title nobody asked about.
+  /// Follows the load and the mode when read in an Obx.
+  bool get socialUnknown {
+    final failed = loadFailed.value;
+    final on = AdultMode.instance.enabled.value;
+    return failed && !on && !_detailsAnswered;
+  }
+
   /// Asks for the rating and the comment count, once, as soon as that is
   /// allowed; while it is not, the placeholders are taken down so nothing
   /// spins on a page that shows neither.

@@ -995,22 +995,17 @@ void main() {
       });
 
       testWidgets(
-          'details that failed: the tap opens no thread and says how to '
-          'get one', (t) async {
+          'details that failed: Reviews offers Retry, not a comments button '
+          'for a thread nobody asked about; a retry that works opens no '
+          'thread behind the viewer', (t) async {
         final c = await _pump(t, fail: true);
         await t.pump(const Duration(seconds: 7));
         await _tab(t, DetailTab.reviews);
-        await t.tap(openComments);
-        await t.pump();
-        expect(_commentsOpened, 0);
-        expect(_threads, isEmpty);
+        expect(openComments, findsNothing);
         expect(_comments.asked, 0);
-        expect(find.text('Try again to open its comments.'), findsOneWidget);
 
-        // Retry from the notice loads the title; the thread is not opened
-        // behind the viewer's back afterwards.
         c.fail = false;
-        await t.tap(find.text('Retry').last);
+        await t.tap(find.text('Retry'));
         await t.pump();
         await t.pump(const Duration(milliseconds: 300));
         expect(c.detailCalls, 2);
@@ -1051,6 +1046,57 @@ void main() {
       expect(_ratings.summaries, 0);
       // AppNotice's timer.
       await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets(
+        'details that never came: the page does not claim the title has no '
+        'rating and no comments, on any tab', (t) async {
+      final c = await _pump(t, fail: true);
+      await t.pump(const Duration(seconds: 7));
+      _expectClean(t);
+      expect(find.text("Couldn't load this title"), findsOneWidget);
+      expect(find.byType(KiroRatingChip), findsNothing);
+      expect(find.text('Not rated'), findsNothing);
+      expect(find.byType(KiroRateCard), findsNothing);
+      expect(find.textContaining('No comments yet'), findsNothing);
+      expect(
+          t.widget<KiroDetailTabs>(find.byType(KiroDetailTabs)).reviewsLabel,
+          'Reviews',
+          reason: 'no "(0)" for a count that was never asked for');
+
+      await _tab(t, DetailTab.reviews);
+      _expectClean(t);
+      expect(find.byType(KiroReviewSummary), findsNothing);
+      expect(find.text('Not rated yet'), findsNothing);
+      expect(find.text('Write the first comment'), findsNothing);
+      expect(find.text('Retry'), findsOneWidget);
+
+      // Retry from there loads the title and the real values with it.
+      c.fail = false;
+      await t.tap(find.text('Retry'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.byType(KiroReviewSummary), findsOneWidget);
+      expect(find.byType(KiroRatingChip), findsOneWidget);
+      expect(
+          t.widget<KiroDetailTabs>(find.byType(KiroDetailTabs)).reviewsLabel,
+          'Reviews (264)');
+      expect(_ratings.summaries, 1);
+    });
+
+    testWidgets(
+        'with 18+ mode on a failed page still shows the rating and the '
+        'comments it loaded beside the details', (t) async {
+      mode.setEnabled(true);
+      await _pump(t, fail: true);
+      await t.pump(const Duration(seconds: 7));
+      expect(find.byType(KiroRatingChip), findsOneWidget);
+      expect(find.byType(KiroRateCard), findsOneWidget);
+      expect(
+          t.widget<KiroDetailTabs>(find.byType(KiroDetailTabs)).reviewsLabel,
+          'Reviews (264)');
+      await _tab(t, DetailTab.reviews);
+      expect(find.byType(KiroReviewSummary), findsOneWidget);
     });
   });
 
@@ -1515,6 +1561,57 @@ void main() {
     expect(t.getSemantics(find.byKey(KiroDetailTabs.keyOf(DetailTab.overview))),
         isSemantics(isSelected: true, isButton: true));
     handle.dispose();
+  });
+
+  testWidgets(
+      'More like this swaps the page for the tapped title: the page going '
+      'away does not bring the controller it dropped back to life',
+      (t) async {
+    t.view.physicalSize = const Size(393, 852);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    Get.put<ApiServiceProvider>(_FakeApi());
+    Get.put<LocalStorageService>(_storage = _FakeStorage());
+    Get.put<RatingService>(_ratings = _FakeRatings());
+    Get.put<CommentService>(_comments = _FakeComments());
+    Get.put<DownloadService>(_downloads = _FakeDownloads());
+    // Registered the way the page's binding does it: deleted, the
+    // registration stays and the next find builds a new controller.
+    var built = 0;
+    Get.lazyPut<AnimeDetailController>(() {
+      built++;
+      return _Controller();
+    }, fenix: true);
+    await t.pumpWidget(
+        const GetMaterialApp(home: Scaffold(body: Text('home page'))));
+    unawaited(Get.to<void>(() => const AnimeDetailView(), arguments: _item));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(built, 1);
+
+    await t.scrollUntilVisible(find.text('Rec 0'), 200);
+    await t.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Rec 0'));
+    // The old page has left and its state is gone; the new page is not due
+    // for another half second.
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.byType(AnimeDetailView), findsNothing);
+    expect(find.text('home page'), findsOneWidget);
+    expect(built, 1,
+        reason: 'a controller built now belongs to no page, reads the home '
+            'route\'s arguments and throws the viewer back to home');
+    expect(find.text('Could not reopen that title'), findsNothing);
+    expect(t.takeException(), isNull);
+
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(built, 2);
+    expect(find.byType(AnimeDetailView), findsOneWidget);
+    expect(Get.find<AnimeDetailController>().anime.value.detailUrl,
+        '/series/rec-0');
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('More like this opens the tapped title', (t) async {
