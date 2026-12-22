@@ -582,6 +582,16 @@ class AnimeDetailController extends GetxController {
     // The rating and the comments follow the details (see onInit); a retry
     // asks for them again.
     _socialAsked = false;
+    // With 18+ mode off they are asked for only once the details answer.
+    // Their placeholders go back up for that round trip: the failed page
+    // left them out, and with the failure cleared the page would otherwise
+    // read "Not rated" and "no comments yet" of a title nobody has asked
+    // about. Whatever the details say takes them down again
+    // ([_loadSocialWhenOpen]).
+    if (!AdultMode.instance.isOn) {
+      ratingLoading.value = true;
+      commentsLoading.value = true;
+    }
     getAnimeDetails();
     if (AdultMode.instance.isOn) _loadSocialWhenOpen();
     // The Reviews tab was opened on the failed page: its list waits again.

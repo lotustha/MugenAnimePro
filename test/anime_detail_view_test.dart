@@ -1085,6 +1085,84 @@ void main() {
     });
 
     testWidgets(
+        'Retry on that page: while the details are asked again it claims '
+        'nothing either, and the real values follow the answer', (t) async {
+      final c = await _pump(t, fail: true);
+      await t.pump(const Duration(seconds: 7));
+      String reviewsLabel() =>
+          t.widget<KiroDetailTabs>(find.byType(KiroDetailTabs)).reviewsLabel;
+
+      // The details take their time on the second try.
+      c.fail = false;
+      _detailsGate = Completer<void>();
+      await t.tap(find.text('Retry'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      _expectClean(t);
+      expect(c.detailCalls, 2);
+      expect(find.text("Couldn't load this title"), findsNothing);
+      expect(_ratings.summaries, 0, reason: 'still held for the details');
+      expect(_comments.asked, 0);
+      expect(c.ratingLoading.value, isTrue);
+      expect(c.commentsLoading.value, isTrue);
+      expect(find.text('Not rated'), findsNothing);
+      expect(find.textContaining('No comments yet'), findsNothing);
+      expect(reviewsLabel(), 'Reviews',
+          reason: 'no "(0)" for a count that is still to be asked for');
+
+      // Reviews is what it is on a first open while the details load.
+      await _tab(t, DetailTab.reviews);
+      _expectClean(t);
+      expect(find.text('Retry'), findsNothing);
+      expect(find.byType(KiroCommentSkeleton), findsNWidgets(3));
+
+      _detailsGate!.complete();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      _expectClean(t);
+      expect(_ratings.summaries, 1);
+      expect(c.ratingLoading.value, isFalse);
+      expect(c.commentsLoading.value, isFalse);
+      expect(reviewsLabel(), 'Reviews (264)');
+      expect(find.byType(KiroCommentCard), findsNWidgets(2));
+    });
+
+    testWidgets(
+        'Retry failing again takes the placeholders down, and the page '
+        'leaves rating and comments out as before', (t) async {
+      final c = await _pump(t, fail: true);
+      await t.pump(const Duration(seconds: 7));
+      await t.tap(find.text('Retry'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(c.detailCalls, 2);
+      expect(c.ratingLoading.value, isFalse);
+      expect(c.commentsLoading.value, isFalse);
+      expect(find.text("Couldn't load this title"), findsOneWidget);
+      expect(find.byType(KiroRatingChip), findsNothing);
+      expect(find.byType(KiroRateCard), findsNothing);
+      expect(_ratings.summaries, 0);
+      expect(_comments.asked, 0);
+      await t.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets(
+        'Retry on a title that turns out 18+ shows the locked page with '
+        'nothing left spinning', (t) async {
+      final c = await _pump(t, fail: true, details: _details(isAdult: true));
+      await t.pump(const Duration(seconds: 7));
+      c.fail = false;
+      await t.tap(find.text('Retry'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expectClosed();
+      expect(c.ratingLoading.value, isFalse);
+      expect(c.commentsLoading.value, isFalse);
+      expect(_ratings.summaries, 0);
+      expect(_comments.asked, 0);
+    });
+
+    testWidgets(
         'with 18+ mode on a failed page still shows the rating and the '
         'comments it loaded beside the details', (t) async {
       mode.setEnabled(true);
