@@ -242,6 +242,24 @@ void main() {
         .writeAsStringSync(jsonEncode(_manifest(item.key).toJson()));
   }
 
+  /// Empties the downloads folder between tests. The service writes a
+  /// download's file after it has changed the status in memory, so a test
+  /// that ends on the status can leave that write still open, and Windows
+  /// refuses to delete a file that is open. The write is over in moments;
+  /// the delete is tried again until it is.
+  Future<void> wipeDownloads() async {
+    final downloads = Directory('$docs${sep}downloads');
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (downloads.existsSync()) {
+      try {
+        downloads.deleteSync(recursive: true);
+      } on FileSystemException {
+        if (DateTime.now().isAfter(deadline)) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+  }
+
   setUpAll(() async {
     docs = useTempStorageDir('gs_adult_downloads');
     await GetStorage.init();
@@ -297,8 +315,7 @@ void main() {
 
     setUp(() async {
       await emptyBox(box);
-      final downloads = Directory('$docs${sep}downloads');
-      if (downloads.existsSync()) downloads.deleteSync(recursive: true);
+      await wipeDownloads();
       started = [];
       service = DownloadService()
         ..anikotoWatch = (episodeId, type) async {
@@ -395,10 +412,14 @@ void main() {
               statusOf('y') == DownloadStatus.failed &&
               statusOf('z') == DownloadStatus.failed,
           what: 'the two ordinary downloads to run');
+      // A download shows its last status a moment before the queue lets go
+      // of it (its file is written in between), so the queue is given that
+      // moment: left with only the locked download, it must come to rest.
+      await until(() => !service.isDownloadActive,
+          what: 'the queue to come to rest');
       expect(started, ['title-y\$ep=1\$id=1', 'title-z\$ep=1\$id=1']);
       expect(statusOf('x'), DownloadStatus.queued,
           reason: 'it waits where it is');
-      expect(service.isDownloadActive, isFalse);
 
       mode.setEnabled(true);
       await until(() => statusOf('x') == DownloadStatus.failed,
@@ -418,8 +439,7 @@ void main() {
 
     setUp(() async {
       await emptyBox(box);
-      final downloads = Directory('$docs${sep}downloads');
-      if (downloads.existsSync()) downloads.deleteSync(recursive: true);
+      await wipeDownloads();
       asked = [];
       service = DownloadService()
         ..adultOf = (detailUrl) async {
@@ -666,8 +686,7 @@ void main() {
 
     setUp(() async {
       await emptyBox(box);
-      final downloads = Directory('$docs${sep}downloads');
-      if (downloads.existsSync()) downloads.deleteSync(recursive: true);
+      await wipeDownloads();
       started = [];
       mode.setEnabled(true);
       // Registered, so it follows the mode the way the running app does.
