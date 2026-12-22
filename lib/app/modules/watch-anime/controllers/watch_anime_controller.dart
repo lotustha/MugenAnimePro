@@ -49,6 +49,7 @@ import 'package:suraj_anime/app/modules/watch-party/controllers/party_follow_tar
 import 'package:suraj_anime/app/modules/watch-party/controllers/watch_party_controller.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:suraj_anime/app/utils/embed_rules.dart';
@@ -738,6 +739,8 @@ class WatchAnimeController extends GetxController
   /// [notice] false closes the page without the notice: the viewer has just
   /// turned 18+ mode off themselves and is being told that.
   void _turnAwayLockedTitle({bool notice = true}) {
+    if (_turnedAway) return;
+    _turnedAway = true;
     final p = party.value;
     if (p != null) {
       if (turnedAwayLeavesParty(isHost: p.isHost)) {
@@ -752,19 +755,34 @@ class WatchAnimeController extends GetxController
     if (notice) showAdultLockedNotice();
   }
 
+  /// Set once this page has been closed for the lock, so it is closed and
+  /// explained once however many things report the lock after that.
+  bool _turnedAway = false;
+
   Worker? _adultModeWorker;
+  Worker? _adultTitlesWorker;
 
   /// 18+ mode was turned off while this page is open on an 18+ title (from
   /// Settings, on a page pushed over this one): what is playing stops at
   /// once, and this page is taken out from under whatever covers it. The
   /// episode must not go on sounding underneath.
-  void _onAdultModeOff() {
-    if (isClosed || _openedWithoutArguments || !_adultLocked) return;
+  void _onAdultModeOff() => _stopIfLocked(notice: false);
+
+  /// The title became known as 18+ while this page is open on it: the
+  /// backend's list landed after the page opened, or a comment call was
+  /// refused for it. It stops like above, and the viewer is told why, with
+  /// the way to unlock.
+  void _onAdultLearned() => _stopIfLocked(notice: true);
+
+  void _stopIfLocked({required bool notice}) {
+    if (isClosed || _turnedAway || _openedWithoutArguments || !_adultLocked) {
+      return;
+    }
     final web = webViewController;
     unawaited(quietWebViewCall(() => web?.pause()));
     final native = nativePlayer.value;
     if (native != null && !native.paused) unawaited(native.pause());
-    _turnAwayLockedTitle(notice: false);
+    _turnAwayLockedTitle(notice: notice);
   }
 
   // ── Watch party ────────────────────────────────────────────────────────────
@@ -826,6 +844,11 @@ class WatchAnimeController extends GetxController
       _adultModeWorker = ever<bool>(adultMode.enabled, (on) {
         if (!on) _onAdultModeOff();
       });
+    }
+    final adultTitles = AdultTitles.loaded;
+    if (adultTitles != null) {
+      _adultTitlesWorker =
+          ever<int>(adultTitles.revision, (_) => _onAdultLearned());
     }
     final args = Get.arguments;
     if (args is List &&
@@ -3149,6 +3172,7 @@ class WatchAnimeController extends GetxController
   void onClose() {
     WidgetsBinding.instance.removeObserver(this);
     _adultModeWorker?.dispose();
+    _adultTitlesWorker?.dispose();
     // Whatever the timer was still holding: the position must be on disk
     // when the page is gone.
     _global.saveProgressBar();

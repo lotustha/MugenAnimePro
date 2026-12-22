@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/data/api_transport.dart';
@@ -63,7 +66,8 @@ bool _usable(String key) => key.isNotEmpty && key != '/';
 ///    takes the title out again.
 ///  * the server set: the backend's own list, fetched once per launch
 ///    ([refreshFromServer]) and replaced whole, so it follows what an admin
-///    adds or removes.
+///    adds or removes. The list is every 18+ title of the Hindi catalogue,
+///    so a learned path it no longer holds is forgotten with it.
 ///
 /// A title in either set is adult. Storage is injected so the rules can be
 /// tested without GetStorage's platform channel; the app uses [instance].
@@ -73,9 +77,11 @@ class AdultTitles {
     required void Function(String key, Object? value) write,
     AdultMode? mode,
     Future<Object?> Function()? fetchKnown,
+    DateTime Function()? now,
   })  : _write = write,
         _mode = mode,
         _fetchKnown = fetchKnown ?? _fetchFromBackend,
+        _now = now ?? DateTime.now,
         _learned = _stored(read(learnedKey)),
         _server = _stored(read(serverKey));
 
@@ -84,6 +90,7 @@ class AdultTitles {
     Map<String, Object?>? box,
     AdultMode? mode,
     Future<Object?> Function()? fetchKnown,
+    DateTime Function()? now,
   }) {
     final store = box ?? <String, Object?>{};
     return AdultTitles(
@@ -91,6 +98,7 @@ class AdultTitles {
       write: (k, v) => store[k] = v,
       mode: mode,
       fetchKnown: fetchKnown,
+      now: now,
     );
   }
 
@@ -134,6 +142,7 @@ class AdultTitles {
   final void Function(String key, Object? value) _write;
   final AdultMode? _mode;
   final Future<Object?> Function() _fetchKnown;
+  final DateTime Function() _now;
   final Set<String> _learned;
   Set<String> _server;
 
@@ -174,13 +183,43 @@ class AdultTitles {
   bool blocks(String path) =>
       isAdult(path) && !(_mode ?? AdultMode.instance).isOn;
 
+  /// The least time between two tries made because the app came back on
+  /// screen ([retryOnResume]).
+  static const Duration retryGap = Duration(minutes: 1);
+
+  DateTime? _lastTry;
+  _OnResume? _resumeWatch;
+
+  /// Whether the backend's list has been fetched this launch.
+  bool get refreshed => _refreshed;
+
   /// Fetches the backend's 18+ list, once per launch. Started by main when
   /// the server config is known and never waited on. A failure of any kind
   /// (no network, an older backend, an odd body) leaves the stored list as
-  /// it was; a second call after a good answer does nothing.
+  /// it was and may be tried again: when the network comes back, and when
+  /// the app comes back on screen ([retryOnResume]). A second call after a
+  /// good answer does nothing.
   Future<void> refreshFromServer() {
     if (_refreshed) return Future<void>.value();
+    _lastTry = _now();
     return _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+  }
+
+  /// From now on, every time the app comes back on screen without the list
+  /// having landed this launch, it is asked for again; at most once per
+  /// [retryGap], so a backend that keeps failing is not asked on every
+  /// switch between apps. Without this a launch with no network left the
+  /// list as the last launch stored it for the whole session.
+  void retryOnResume() {
+    _resumeWatch ??= _OnResume(() {
+      if (_refreshed) {
+        _resumeWatch?.stop();
+        return;
+      }
+      final last = _lastTry;
+      if (last != null && _now().difference(last) < retryGap) return;
+      unawaited(refreshFromServer());
+    });
   }
 
   Future<void> _refresh() async {
@@ -188,13 +227,30 @@ class AdultTitles {
       final paths = parseAdultKnown(await _fetchKnown());
       if (paths == null) return;
       _refreshed = true;
-      if (setEquals(paths, _server)) return;
+      final forgotten = _forgetUnlisted(paths);
+      if (setEquals(paths, _server)) {
+        if (forgotten) revision.value++;
+        return;
+      }
       _server = paths;
       _write(serverKey, paths.toList());
       revision.value++;
     } catch (e) {
       debugPrint('[adult] known list not refreshed: $e');
     }
+  }
+
+  /// Drops every learned path that [listed], the backend's whole list, does
+  /// not hold: the title was 18+ when it was learned and has been taken off
+  /// since, and nothing else would free it short of opening its own page.
+  /// Sub/Dub ids (no slash) stay: the list does not cover that catalogue.
+  /// Returns whether anything was dropped.
+  bool _forgetUnlisted(Set<String> listed) {
+    final before = _learned.length;
+    _learned.removeWhere((key) => key.startsWith('/') && !listed.contains(key));
+    if (_learned.length == before) return false;
+    _write(learnedKey, _learned.toList());
+    return true;
   }
 
   /// `GET /adult/known` on a client for our own backend, read from the
@@ -216,5 +272,29 @@ class AdultTitles {
     } finally {
       dio.close();
     }
+  }
+}
+
+/// Runs [onResume] each time the app comes back on screen.
+class _OnResume with WidgetsBindingObserver {
+  _OnResume(this.onResume) {
+    try {
+      (_binding = WidgetsBinding.instance).addObserver(this);
+    } catch (_) {
+      // No binding (a plain unit test): nothing to follow.
+    }
+  }
+
+  final VoidCallback onResume;
+  WidgetsBinding? _binding;
+
+  void stop() {
+    _binding?.removeObserver(this);
+    _binding = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _binding != null) onResume();
   }
 }

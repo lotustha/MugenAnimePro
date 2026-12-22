@@ -154,6 +154,7 @@ void main() {
     fetched = [];
     adultLockedNoticeOverride = (message, then) => notices.add((message, then));
     adultGuardOnlineOverride = () => true;
+    resetAdultGuardMemory();
   });
 
   tearDown(() {
@@ -395,6 +396,69 @@ void main() {
         expect(done, isTrue);
         expect(out, same(old));
       });
+    });
+
+    test(
+        'after one wait with no answer, the next tap on that title opens at '
+        'once and the catalogue is asked again behind it', () async {
+      var answers = false;
+      final pending = <Completer<Anime?>>[];
+      adultGuardFetchOverride = (path) {
+        fetched.add(path);
+        if (!answers) return Future<Anime?>.error(StateError('down'));
+        final c = Completer<Anime?>();
+        pending.add(c);
+        return c.future;
+      };
+      final old = _storedBeforeTheFlag();
+      expect(await adultGuard(path: _path, anime: old), same(old));
+      expect(fetched, hasLength(1));
+
+      // The second tap does not wait for an answer that is still out.
+      answers = true;
+      expect(await adultGuard(path: _path, anime: old), same(old));
+      expect(fetched, hasLength(2), reason: 'asked again, quietly');
+      expect(pending.single.isCompleted, isFalse);
+
+      // It says "not 18+": from here on nothing is asked this launch.
+      pending.single.complete(_anime());
+      await pumpEventQueue();
+      final out = await adultGuard(path: _path, anime: old);
+      expect(out!.adultKnown, isTrue);
+      expect(out.isAdult, isFalse);
+      expect(fetched, hasLength(2));
+      expect(notices, isEmpty);
+    });
+
+    test('an 18+ answer to the quiet second ask closes the title', () async {
+      var down = true;
+      adultGuardFetchOverride = (path) async {
+        fetched.add(path);
+        if (down) throw StateError('down');
+        // The real fetch records its answer in the known set.
+        titles.mark(path, adult: true);
+        return _anime(isAdult: true);
+      };
+      final old = _storedBeforeTheFlag();
+      expect(await adultGuard(path: _path, anime: old), same(old));
+      down = false;
+      expect(await adultGuard(path: _path, anime: old), same(old));
+      await pumpEventQueue();
+      expect(titles.isAdult(_path), isTrue);
+      expect(await adultGuard(path: _path, anime: old), isNull);
+      expect(notices, hasLength(1));
+    });
+
+    test('another title still waits for its own answer', () async {
+      adultGuardFetchOverride = (path) async {
+        fetched.add(path);
+        if (path == _path) throw StateError('down');
+        return _anime(isAdult: true);
+      };
+      final old = _storedBeforeTheFlag();
+      expect(await adultGuard(path: _path, anime: old), same(old));
+      expect(await adultGuard(path: '/series/other/', anime: old), isNull);
+      expect(notices, hasLength(1));
     });
 
     test('an answer that the known set calls 18+ refuses too', () async {

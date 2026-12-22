@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/adult_titles.dart';
@@ -343,6 +344,108 @@ void main() {
         await titles.refreshFromServer();
         await titles.refreshFromServer();
         expect(fetches, 2);
+      });
+
+      test(
+          'a learned path the list no longer holds is forgotten; a Sub/Dub '
+          'id, which the list never covers, is kept', () async {
+        box[AdultTitles.learnedKey] = [
+          '/series/unmarked/',
+          '/series/overflow/',
+          'solo-leveling-9ebd7',
+        ];
+        final titles = AdultTitles.memory(
+            box: box,
+            mode: _mode(false),
+            fetchKnown: () async => {'status': 'success', 'paths': _seed});
+        expect(titles.blocks('/series/unmarked/'), isTrue);
+
+        await titles.refreshFromServer();
+        expect(titles.isAdult('/series/unmarked/'), isFalse,
+            reason: 'taken off the 18+ list since it was learned');
+        expect(titles.isAdult('/series/overflow/'), isTrue);
+        expect(titles.isAdult('solo-leveling-9ebd7'), isTrue);
+        expect(box[AdultTitles.learnedKey],
+            unorderedEquals(['/series/overflow/', 'solo-leveling-9ebd7']));
+        expect(titles.revision.value, 1);
+      });
+
+      test('forgetting alone, with the list unchanged, still tells the pages',
+          () async {
+        box[AdultTitles.serverKey] = List.of(_seed);
+        box[AdultTitles.learnedKey] = ['/series/unmarked/'];
+        final titles = AdultTitles.memory(
+            box: box,
+            mode: _mode(false),
+            fetchKnown: () async => {'status': 'success', 'paths': _seed});
+        await titles.refreshFromServer();
+        expect(titles.isAdult('/series/unmarked/'), isFalse);
+        expect(titles.revision.value, 1);
+      });
+
+      test('a failed fetch forgets nothing', () async {
+        box[AdultTitles.learnedKey] = ['/series/unmarked/'];
+        final titles = AdultTitles.memory(
+            box: box,
+            mode: _mode(false),
+            fetchKnown: () async => throw StateError('offline'));
+        await titles.refreshFromServer();
+        expect(titles.isAdult('/series/unmarked/'), isTrue);
+      });
+
+      testWidgets(
+          'a launch with no network asks again when the app is back on '
+          'screen, a minute apart at most, until the list lands',
+          (tester) async {
+        addTearDown(() => tester.binding
+            .handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+        var clock = DateTime.utc(2026, 12, 23, 10);
+        var fetches = 0;
+        var online = false;
+        final titles = AdultTitles.memory(
+          box: box,
+          mode: _mode(false),
+          now: () => clock,
+          fetchKnown: () async {
+            fetches++;
+            if (!online) throw StateError('offline');
+            return {'status': 'success', 'paths': _seed};
+          },
+        );
+        void backOnScreen() {
+          tester.binding
+              .handleAppLifecycleStateChanged(AppLifecycleState.paused);
+          tester.binding
+              .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        }
+
+        await titles.refreshFromServer();
+        titles.retryOnResume();
+        expect(fetches, 1);
+        expect(titles.refreshed, isFalse);
+
+        backOnScreen();
+        await tester.pump();
+        expect(fetches, 1, reason: 'asked a moment ago');
+
+        clock = clock.add(AdultTitles.retryGap);
+        backOnScreen();
+        await tester.pump();
+        expect(fetches, 2);
+        expect(titles.blocks('/series/overflow/'), isFalse);
+
+        online = true;
+        clock = clock.add(AdultTitles.retryGap);
+        backOnScreen();
+        await tester.pump();
+        expect(fetches, 3);
+        expect(titles.refreshed, isTrue);
+        expect(titles.blocks('/series/overflow/'), isTrue);
+
+        clock = clock.add(const Duration(hours: 1));
+        backOnScreen();
+        await tester.pump();
+        expect(fetches, 3, reason: 'landed: never asked again this launch');
       });
 
       test('"not adult" from details does not free a title on the list',

@@ -7,6 +7,7 @@ import 'package:suraj_anime/app/data/sources/catalogue.dart';
 import 'package:suraj_anime/app/model/full_anime_detail.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
@@ -68,7 +69,10 @@ Future<void> unlockAdultThen(VoidCallback? then) async {
 ///    so with the mode off and a network the catalogue is asked first
 ///    (behind a spinner, for at most [kAdultGuardFetchTimeout]). The answer
 ///    is stamped on the copy returned, so it is asked once;
-///  * the catalogue not answering leaves it at what is known.
+///  * the catalogue not answering leaves it at what is known. The tap has
+///    paid for the wait once: the next one on the same title this launch
+///    opens at once, and the catalogue is asked again behind it. An 18+
+///    answer then reaches the known set, which the open watch page follows.
 Future<Anime?> adultGuard({
   required String path,
   required Anime anime,
@@ -83,6 +87,18 @@ Future<Anime?> adultGuard({
       adultGuardOnlineOverride?.call() ?? !OfflineModeService.noNetwork;
   if (!online) return anime;
 
+  final key = adultTitleKey(path);
+  if (_answers.containsKey(key)) {
+    final said = _answers[key];
+    // Said "not 18+" earlier this launch; the caller just had nowhere to
+    // keep the stamped copy.
+    if (said == false) return anime.withAdult(false);
+    if (said == null) {
+      unawaited(_ask(path));
+      return anime;
+    }
+  }
+
   final fresh = await behindSpinner(_ask(path));
   if (fresh == null) return anime;
   if (adultTitleLocked(isAdult: fresh.isAdult, path: path)) {
@@ -92,21 +108,37 @@ Future<Anime?> adultGuard({
   return anime.withAdult(fresh.isAdult);
 }
 
+/// What the catalogue said this launch about each title [adultGuard] asked
+/// it about, by title key: 18+ or not, or null where it did not answer.
+final Map<String, bool?> _answers = {};
+
+/// Forgets what [adultGuard] was told this launch (tests).
+@visibleForTesting
+void resetAdultGuardMemory() => _answers.clear();
+
 /// The title's details from its own catalogue, or null when they did not
-/// come in time. The fetch itself records an 18+ answer in the known set.
+/// come in time. The fetch itself records an 18+ answer in the known set;
+/// the answer, or the lack of one, is remembered for this launch.
 Future<Anime?> _ask(String path) async {
+  final key = adultTitleKey(path);
+  Anime? answer;
   try {
     final fetch = adultGuardFetchOverride;
-    final answer = fetch != null
+    final asked = fetch != null
         ? fetch(path)
         : Get.find<Catalogue>()
             .sourceForDetailUrl(path)
             .details(path)
             .then<Anime?>((bundle) => bundle.anime);
-    return await answer.timeout(kAdultGuardFetchTimeout);
+    answer = await asked.timeout(kAdultGuardFetchTimeout);
   } catch (_) {
-    return null;
+    answer = null;
   }
+  // A real answer is never replaced by a later failure.
+  if (answer != null || !_answers.containsKey(key)) {
+    _answers[key] = answer?.isAdult;
+  }
+  return answer;
 }
 
 /// Runs [work] with a spinner over the app, so a tap that has to ask the

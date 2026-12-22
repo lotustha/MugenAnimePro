@@ -23,6 +23,7 @@ import 'package:suraj_anime/app/modules/watch-party/controllers/watch_party_cont
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
+import 'package:suraj_anime/app/utils/close_own_route.dart';
 import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/watch_party_rules.dart';
 import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
@@ -199,9 +200,11 @@ class _WatchPageState extends State<_WatchPage> {
 
   @override
   Widget build(BuildContext context) {
-    // What the real views do from their build.
-    Get.find<WatchAnimeController>().attachRoute(ModalRoute.of(context));
-    return const Scaffold(body: Text('watch page'));
+    // The route is handed over the way the real view does it.
+    return OwnRoute(
+      onRoute: Get.find<WatchAnimeController>().attachRoute,
+      child: const Scaffold(body: Text('watch page')),
+    );
   }
 }
 
@@ -337,6 +340,73 @@ void main() {
 
       expect(find.text('watch page'), findsOneWidget);
       expect(settings.published, ['short:Overflow', 'main:Overflow']);
+      expect(notices, isEmpty);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+  });
+
+  group('the title becomes known as 18+ while its page is open', () {
+    Future<void> pumpApp(WidgetTester tester) async {
+      await tester.pumpWidget(GetMaterialApp(
+        initialRoute: '/',
+        getPages: [
+          GetPage(
+              name: '/',
+              page: () => const Scaffold(body: Text('home page'))),
+          GetPage(name: Routes.WATCH_ANIME, page: () => const _WatchPage()),
+        ],
+      ));
+      await tester.pump();
+    }
+
+    Future<void> open(WidgetTester tester) async {
+      await pumpApp(tester);
+      unawaited(Get.toNamed<void>(Routes.WATCH_ANIME,
+          arguments: [_short(), _anime()]));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('watch page'), findsOneWidget);
+    }
+
+    testWidgets(
+        'the backend\'s list lands after the page opened: the page closes '
+        'and the viewer is offered Unlock, once', (tester) async {
+      await open(tester);
+
+      titles.mark(_path, adult: true);
+      // A second report of the same lock (a comment call refused for it).
+      titles.mark('/series/another-one/', adult: true);
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<WatchAnimeController>(), isFalse);
+      expect(find.text('watch page'), findsNothing);
+      expect(find.text('home page'), findsOneWidget);
+      expect(notices, hasLength(1));
+      expect(notices.single.$1, kAdultLockedNoticeMessage);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('with the mode on the page stays', (tester) async {
+      mode.setEnabled(true);
+      await open(tester);
+      titles.mark(_path, adult: true);
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<WatchAnimeController>(), isTrue);
+      expect(notices, isEmpty);
+
+      Get.key.currentState!.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('another title becoming known closes nothing',
+        (tester) async {
+      await open(tester);
+      titles.mark('/series/another-one/', adult: true);
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<WatchAnimeController>(), isTrue);
+      expect(find.text('watch page'), findsOneWidget);
       expect(notices, isEmpty);
 
       Get.key.currentState!.pop();

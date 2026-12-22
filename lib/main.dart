@@ -303,10 +303,13 @@ void main() async {
 
   // The backend's list of 18+ titles, once per launch, as soon as there is a
   // backend to ask. Nothing waits for it: until it lands the list stored by
-  // the last launch is used, and a failure leaves that list as it was.
+  // the last launch is used, and a failure leaves that list as it was. A
+  // launch that could not reach the backend asks again when the app comes
+  // back on screen (and when the network returns, see InitialBinding).
   unawaited(serverConfigReady.then((ready) async {
     if (ready) await AdultTitles.instance.refreshFromServer();
   }).catchError((Object _) {}));
+  AdultTitles.instance.retryOnResume();
 
   Get.put(GlobalSettingsProvider());
   Get.put(NotificationService());

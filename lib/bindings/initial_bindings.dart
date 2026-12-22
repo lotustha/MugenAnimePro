@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/adblock/adblock_service.dart';
 import 'package:suraj_anime/app/controllers/ads_service.dart';
@@ -20,6 +22,7 @@ import 'package:suraj_anime/app/modules/home_screen/controllers/home_screen_cont
 import 'package:suraj_anime/app/modules/login/controllers/login_controller.dart';
 import 'package:suraj_anime/app/data/sources/catalogue.dart';
 import 'package:suraj_anime/app/data/sources/home_filter.dart';
+import 'package:suraj_anime/app/utils/adult_titles.dart';
 
 class InitialBinding extends Bindings {
   @override
@@ -56,7 +59,7 @@ class InitialBinding extends Bindings {
     Get.put(CommentService(), permanent: true);
     // permanent: an active download must survive navigation, and the loopback
     // media server it owns backs any offline playback in progress.
-    Get.put(DownloadService(), permanent: true);
+    final downloads = Get.put(DownloadService(), permanent: true);
     // Manga: Suraj's own /manga/* API (after ApiServiceProvider, whose client
     // it uses) and the device-local reader state.
     Get.put(MangaApi(), permanent: true);
@@ -72,6 +75,13 @@ class InitialBinding extends Bindings {
       if (Get.isRegistered<LocalStorageService>()) {
         Get.find<LocalStorageService>().flushPendingSync();
       }
+    });
+    // A launch with no network learned nothing about which titles are 18+:
+    // the backend's list, and the downloads kept from before the app knew.
+    // Both ask again now, and neither does anything once it has its answer.
+    offline.addReconnectListener(() {
+      unawaited(AdultTitles.instance.refreshFromServer());
+      unawaited(downloads.backfillAdultFlags());
     });
   }
 }
