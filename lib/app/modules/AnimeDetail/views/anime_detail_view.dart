@@ -147,25 +147,39 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   }
 
   /// The page's route, and each change in its standing. Back on top with a
-  /// thread still waiting (it was released while something covered the
-  /// page), the thread opens now.
+  /// thread still waiting (it was released while another page covered this
+  /// one), the thread opens now.
   void _onRoute(ModalRoute<dynamic>? route) {
     _route = route;
     if (route != null && !route.isCurrent) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _showRequestedThread());
   }
 
+  /// Whether another page covers this one. A sheet or a dialog of this page
+  /// does not: the page is still the one on screen under it, and a reply
+  /// tapped there (the usual place, with the comments open) is handed to
+  /// this page for exactly that reason. Held back, its thread would open by
+  /// itself when the viewer closed what they were reading.
+  ///
+  /// GetX names the top page as its current route whatever is drawn over
+  /// that page; a page pushed without a name counts as covered.
+  bool get _underAnotherPage {
+    final route = _route;
+    if (route == null || route.isCurrent) return false;
+    return Get.currentRoute != route.settings.name;
+  }
+
   /// Opens the thread the controller released, once, over this page and
   /// only while it is the page on screen. A thread another page asked for
-  /// is left for that page; one released while this page is covered stays
-  /// until the page is back on top ([_onRoute]).
+  /// is left for that page; one released while another page covers this one
+  /// stays until this page is back on top ([_onRoute]).
   void _showRequestedThread() {
     final controller = mounted ? _existing : null;
     if (controller == null) return;
     final intent = controller.commentsToOpen.value;
     if (intent == null) return;
     if (intent.page != null && !identical(intent.page, this)) return;
-    if (_route?.isCurrent == false) return;
+    if (_underAnotherPage) return;
     controller.commentsToOpen.value = null;
     final show = detailShowThreadOverride;
     if (show != null) return show(intent);

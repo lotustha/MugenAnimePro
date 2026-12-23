@@ -15,6 +15,9 @@ import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 
 import '../../../data/storage_service_provider.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
+import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart'
+    show kCommentsLockedNoticeMessage;
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/app/data/sources/catalogue.dart';
 import 'package:suraj_anime/app/data/sources/catalogue_source.dart';
@@ -76,6 +79,12 @@ String detailSeasonHeading(Season season, int index) {
   if (name.toLowerCase().startsWith('season')) return name;
   return 'Season $number · $name';
 }
+
+/// Said when a reply's thread could not be opened because nobody could say
+/// whether its title is 18+: the tap is answered, and the way on is named.
+const String kReplyThreadFailedTitle = 'Could not open that reply';
+const String kReplyThreadFailedMessage =
+    "Check your connection, then open the title's comments.";
 
 /// A comment thread a page is asked to open over itself: what a tapped
 /// reply notification is about.
@@ -247,14 +256,16 @@ class AnimeDetailController extends GetxController {
   bool get commentsMayOpen => _socialOpen;
 
   /// A page built on this controller asks for [intent]'s thread to be opened
-  /// over it as soon as that is allowed. [of] is the title the page was
-  /// pushed for, when that is in its route arguments (a reply notification).
+  /// over it as soon as that is allowed. [of] is the title the thread
+  /// belongs to, when the asker knows it (a reply notification).
   ///
   /// The binding keeps one controller while any detail page is open, so a
   /// page pushed over another one (the usual state while watching: home,
   /// detail, player) gets this controller as it is: [onInit] does not run
   /// again and never sees the new page's arguments. The page therefore
-  /// hands its thread over itself.
+  /// hands its thread over itself. A reply tapped while a detail page is
+  /// the page on screen has no new page at all, and is handed over by the
+  /// notification itself, with no [page].
   ///
   ///  * the thread of the title on this controller: opens once the details
   ///    have answered and the title is not closed, at once when they have;
@@ -262,6 +273,9 @@ class AnimeDetailController extends GetxController {
   ///    (18+ mode off), and the thread opens only if it is not closed.
   ///
   /// Never opens a closed title's thread and never asks for the phone's lock.
+  /// A tap for another title that opens nothing is still answered: a closed
+  /// title with the locked notice, a title nobody could answer for with a
+  /// notice saying so.
   void openCommentsWhenAllowed(
     DetailCommentsIntent intent, {
     SmallAnimeDetail? of,
@@ -277,10 +291,14 @@ class AnimeDetailController extends GetxController {
     }
     _commentsIntent = asked;
     _releaseCommentsIntent();
-    // Neither open nor about to be known (the details failed): nothing
-    // would ever decide it, so it is dropped rather than left to open on a
-    // later retry, long after the tap.
-    if (_commentsIntent != null && !isLoadingDetails.value) {
+    if (_commentsIntent == null || isLoadingDetails.value) return;
+    // Neither open nor about to be known: the details failed, so nothing
+    // would ever decide it. The tap asks for them again, and the thread
+    // opens if they come this time; if they do not, the page says so and
+    // the thread goes (see [getAnimeDetails]).
+    if (loadFailed.value) {
+      retry();
+    } else {
       _commentsIntent = null;
     }
   }
@@ -295,20 +313,45 @@ class AnimeDetailController extends GetxController {
   Future<void> _openThreadOfOtherTitle(
       SmallAnimeDetail title, DetailCommentsIntent intent) async {
     final path = title.detailUrl;
-    if (adultTitleLocked(path: path)) return;
+    if (adultTitleLocked(path: path)) return _sayThreadLocked(intent, path);
     if (!AdultMode.instance.isOn) {
       final Anime details;
       try {
-        details = await fetchDetailsOf(title);
+        // Behind a spinner, and for a bounded time: the tap is seen to be
+        // doing something, and its thread cannot open over whatever the
+        // viewer has moved on to much later.
+        details = await behindSpinner(
+            fetchDetailsOf(title).timeout(kAdultGuardFetchTimeout));
       } catch (_) {
         // Not known whether it is 18+: nothing opens on a guess.
+        AppNotice.show(
+          title: kReplyThreadFailedTitle,
+          message: kReplyThreadFailedMessage,
+          icon: Icons.cloud_off_rounded,
+        );
         return;
       }
-      if (isClosed || adultTitleLocked(isAdult: details.isAdult, path: path)) {
-        return;
+      if (isClosed) return;
+      if (adultTitleLocked(isAdult: details.isAdult, path: path)) {
+        return _sayThreadLocked(intent, path);
       }
     }
     commentsToOpen.value = intent;
+  }
+
+  /// The thread of another title was asked for and that title is closed to
+  /// this viewer: the locked notice, in place of a tap that does nothing.
+  /// Nothing here asks for the phone's lock; "Unlock" on the notice does,
+  /// and once the mode is on the thread opens after all, over whichever
+  /// title page is on screen by then.
+  void _sayThreadLocked(DetailCommentsIntent intent, String path) {
+    showAdultLockedNotice(
+      message: kCommentsLockedNoticeMessage,
+      onUnlocked: () {
+        if (isClosed) return;
+        commentsToOpen.value = intent.askedBy(null, titlePath: path);
+      },
+    );
   }
 
   /// Decides the thread the page was opened for, once: it opens when the

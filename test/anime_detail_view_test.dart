@@ -1,10 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    show NotificationResponse, NotificationResponseType;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/api_service_provider.dart';
 import 'package:suraj_anime/app/data/comment_service.dart';
+import 'package:suraj_anime/app/data/notification_service_provider.dart'
+    show
+        commentPushDetailArguments,
+        handCommentPushToOpenDetailPage,
+        kDetailPageRoute,
+        notificationTapBackground;
 import 'package:suraj_anime/app/data/offline/download_service.dart';
 import 'package:suraj_anime/app/data/rating_service.dart';
 import 'package:suraj_anime/app/data/storage_service_provider.dart';
@@ -26,6 +35,8 @@ import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/adult_titles.dart';
 import 'package:suraj_anime/app/utils/device_lock.dart';
+import 'package:suraj_anime/app/views/views/adult_lock_guard.dart'
+    show adultLockedNoticeOverride;
 import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 
@@ -243,9 +254,13 @@ class _Controller extends AnimeDetailController {
   bool otherIsAdult = false;
   bool otherFails = false;
 
+  /// Set to hold another title's details back until a test completes it.
+  Completer<void>? otherGate;
+
   @override
   Future<Anime> fetchDetailsOf(SmallAnimeDetail title) async {
     othersAsked.add(title.detailUrl);
+    await otherGate?.future;
     if (otherFails) throw StateError('offline');
     return _details(isAdult: otherIsAdult);
   }
@@ -291,6 +306,13 @@ var _commentsOpened = 0;
 /// The threads the page opened on its own (asked for by a notification).
 final _threads = <DetailCommentsIntent>[];
 
+/// The "this title is 18+" notices raised, each with what its Unlock runs
+/// once the mode is on.
+final _lockedNotices = <(String, VoidCallback?)>[];
+
+/// [pushed] opens the page the way the app does, with `Get.to` over a home
+/// page, so it is routed under the name every detail page has; otherwise it
+/// is the app's first page.
 Future<_Controller> _pump(
   WidgetTester t, {
   Size size = const Size(393, 852),
@@ -299,6 +321,7 @@ Future<_Controller> _pump(
   bool fail = false,
   bool commentsRefused = false,
   DetailCommentsIntent? openComments,
+  bool pushed = false,
 }) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -323,8 +346,15 @@ Future<_Controller> _pump(
           .copyWith(textScaler: TextScaler.linear(textScale)),
       child: child!,
     ),
-    home: const AnimeDetailView(),
+    home: pushed
+        ? const Scaffold(body: Text('home page'))
+        : const AnimeDetailView(),
   ));
+  if (pushed) {
+    unawaited(Get.to<void>(() => const AnimeDetailView(), arguments: _item));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+  }
   await t.pump();
   await t.pump(const Duration(milliseconds: 300));
   return c;
@@ -356,6 +386,9 @@ void main() {
     detailOpenCommentsOverride = () => _commentsOpened++;
     _threads.clear();
     detailShowThreadOverride = _threads.add;
+    _lockedNotices.clear();
+    adultLockedNoticeOverride =
+        (message, then) => _lockedNotices.add((message, then));
   });
 
   tearDown(() {
@@ -365,6 +398,7 @@ void main() {
     detailShowThreadOverride = null;
     detailOpenRelatedOverride = null;
     detailOpenAdultSettingsOverride = null;
+    adultLockedNoticeOverride = null;
     AdultMode.debugInstance = null;
     AdultTitles.debugInstance = null;
     DeviceLock.debugInstance = null;
@@ -854,14 +888,16 @@ void main() {
           expect(lock.prompts, 0);
         });
 
-        testWidgets('another title that is 18+: no thread, no prompt',
-            (t) async {
+        testWidgets(
+            'another title that is 18+: no thread and no prompt, the '
+            'viewer is told it is locked', (t) async {
           final c = await _pump(t);
           c.otherIsAdult = true;
           await push(t, other);
           expect(c.othersAsked, ['/series/bleach']);
           expect(_threads, isEmpty);
           expect(lock.prompts, 0);
+          expect(_lockedNotices.single.$1, kCommentsLockedNoticeMessage);
         });
 
         testWidgets('another title already known to be 18+ is not even asked',
@@ -871,15 +907,21 @@ void main() {
           await push(t, other);
           expect(c.othersAsked, isEmpty);
           expect(_threads, isEmpty);
+          expect(_lockedNotices, hasLength(1));
         });
 
-        testWidgets('another title whose details do not come: no thread',
-            (t) async {
+        testWidgets(
+            'another title whose details do not come: no thread, and the '
+            'viewer is told the reply could not be opened', (t) async {
           final c = await _pump(t);
           c.otherFails = true;
           await push(t, other);
           expect(c.othersAsked, hasLength(1));
           expect(_threads, isEmpty);
+          expect(find.text(kReplyThreadFailedTitle), findsOneWidget);
+          expect(_lockedNotices, isEmpty);
+          // AppNotice's timer.
+          await t.pump(const Duration(seconds: 5));
         });
 
         testWidgets('with 18+ mode on another title opens at once, unasked',
@@ -890,6 +932,270 @@ void main() {
           await push(t, other);
           expect(c.othersAsked, isEmpty);
           expect(_threads.single.titlePath, '/series/bleach');
+        });
+      });
+
+      // A second copy of the route that is on top is never pushed, so a
+      // reply tapped on a title's page has no new page to open its thread:
+      // the notification hands it to the page that is there.
+      group('tapped while a title\'s page is the page on screen', () {
+        const episode = '/episode/naruto-shippuden-1x4/';
+        final other = SmallAnimeDetail(
+            title: 'Bleach',
+            imageUrl: '',
+            detailUrl: '/series/bleach',
+            subCount: 0,
+            source: 'hindi');
+
+        Map<String, dynamic> reply(SmallAnimeDetail title) => {
+              'type': 'comment_reply',
+              'title': title.title,
+              'detailUrl': title.detailUrl,
+              'targetType': 'episode',
+              'targetId': episode,
+            };
+
+        /// The tap, as the tray hands it to the app.
+        Future<void> tap(WidgetTester t, SmallAnimeDetail title) async {
+          notificationTapBackground(NotificationResponse(
+            notificationResponseType:
+                NotificationResponseType.selectedNotification,
+            payload: jsonEncode(reply(title)),
+          ));
+          await t.pump();
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 600));
+        }
+
+        /// The same reply, handed over as if a detail page were on top.
+        bool hand(SmallAnimeDetail title, {String route = kDetailPageRoute}) =>
+            handCommentPushToOpenDetailPage(
+                commentPushDetailArguments(title, reply(title),
+                    openSheet: true),
+                currentRoute: route);
+
+        testWidgets('a detail page is routed under the name looked for',
+            (t) async {
+          await _pump(t, pushed: true);
+          expect(Get.currentRoute, kDetailPageRoute);
+        });
+
+        testWidgets(
+            'a reply on the title that is open: its thread opens over the '
+            'page that is there, and no second page is pushed', (t) async {
+          final c = await _pump(t, pushed: true);
+          await tap(t, _item);
+
+          expect(_threads, hasLength(1));
+          expect(_threads.single.targetType, 'episode');
+          expect(_threads.single.targetId, episode);
+          expect(_threads.single.titlePath, '/series/naruto');
+          expect(find.byType(AnimeDetailView), findsOneWidget);
+          expect(c.othersAsked, isEmpty);
+          expect(c.detailCalls, 1);
+          expect(lock.prompts, 0);
+          await t.pump(const Duration(milliseconds: 300));
+          expect(_threads, hasLength(1), reason: 'opened once');
+        });
+
+        testWidgets('the title that is open, locked: no thread, no prompt',
+            (t) async {
+          await _pump(t, pushed: true, details: _details(isAdult: true));
+          await tap(t, _item);
+          expect(_threads, isEmpty);
+          expect(lock.prompts, 0);
+          expectClosed();
+        });
+
+        testWidgets(
+            'tapped before the open title\'s details have answered: the '
+            'thread opens when they say it is not 18+', (t) async {
+          _detailsGate = Completer<void>();
+          await _pump(t, pushed: true);
+          await tap(t, _item);
+          expect(_threads, isEmpty);
+          _detailsGate!.complete();
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 300));
+          expect(_threads, hasLength(1));
+        });
+
+        testWidgets(
+            'the open title\'s details had failed: the tap asks for them '
+            'again, and the thread opens when they come', (t) async {
+          final c = await _pump(t, pushed: true, fail: true);
+          await t.pump(const Duration(seconds: 7));
+          c.fail = false;
+          await tap(t, _item);
+          expect(c.detailCalls, 2);
+          expect(_threads, hasLength(1));
+          expect(_threads.single.targetId, episode);
+        });
+
+        testWidgets(
+            'tapped while a sheet is open over the page: the thread opens '
+            'at once, not when the sheet is closed', (t) async {
+          await _pump(t, pushed: true);
+          unawaited(showModalBottomSheet<void>(
+            context: t.element(find.byType(AnimeDetailView)),
+            builder: (_) =>
+                const SizedBox(height: 200, child: Text('a sheet of the page')),
+          ));
+          await t.pumpAndSettle();
+          expect(find.text('a sheet of the page'), findsOneWidget);
+
+          await tap(t, _item);
+          expect(_threads, hasLength(1),
+              reason: 'the page is still the one on screen under its sheet');
+          expect(find.text('a sheet of the page'), findsOneWidget);
+
+          Get.key.currentState!.pop();
+          await t.pumpAndSettle();
+          expect(find.text('a sheet of the page'), findsNothing);
+          expect(_threads, hasLength(1));
+        });
+
+        testWidgets(
+            'a sheet on another page that covers this one does not count: '
+            'the thread waits for the page to be back on top', (t) async {
+          await _pump(t, pushed: true);
+          unawaited(Get.to<void>(() => const Scaffold(body: Text('player'))));
+          await t.pumpAndSettle();
+          unawaited(showModalBottomSheet<void>(
+            context: t.element(find.text('player')),
+            builder: (_) =>
+                const SizedBox(height: 200, child: Text("the player's sheet")),
+          ));
+          await t.pumpAndSettle();
+
+          expect(hand(_item), isTrue);
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 300));
+          expect(_threads, isEmpty, reason: 'not over a page it is not on');
+
+          Get.key.currentState!.pop();
+          await t.pumpAndSettle();
+          expect(_threads, isEmpty);
+          Get.key.currentState!.pop();
+          await t.pumpAndSettle();
+          expect(find.text('player'), findsNothing);
+          expect(_threads, hasLength(1));
+        });
+
+        testWidgets(
+            'a reply on another title: that title is asked about first, '
+            'and its thread opens under its own path', (t) async {
+          final c = await _pump(t, pushed: true);
+          await tap(t, other);
+
+          expect(c.othersAsked, ['/series/bleach']);
+          expect(_threads, hasLength(1));
+          expect(_threads.single.targetId, episode);
+          expect(_threads.single.titlePath, '/series/bleach');
+          expect(find.byType(AnimeDetailView), findsOneWidget);
+          expect(find.byType(CircularProgressIndicator), findsNothing);
+          expect(lock.prompts, 0);
+        });
+
+        testWidgets(
+            'another title that is 18+: the viewer is told it is locked, '
+            'and Unlock on the notice opens the thread once the mode is on',
+            (t) async {
+          final c = await _pump(t, pushed: true);
+          c.otherIsAdult = true;
+          await tap(t, other);
+
+          expect(c.othersAsked, ['/series/bleach']);
+          expect(_threads, isEmpty);
+          expect(lock.prompts, 0, reason: 'the tap asks the phone nothing');
+          expect(_lockedNotices.single.$1, kCommentsLockedNoticeMessage);
+
+          // The viewer takes Unlock and the phone confirms.
+          mode.setEnabled(true);
+          _lockedNotices.single.$2!();
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 300));
+          expect(_threads, hasLength(1));
+          expect(_threads.single.targetId, episode);
+          expect(_threads.single.titlePath, '/series/bleach');
+        });
+
+        testWidgets(
+            'another title already known to be 18+ is not asked about: the '
+            'locked notice at once', (t) async {
+          final c = await _pump(t, pushed: true);
+          AdultTitles.instance.mark('/series/bleach', adult: true);
+          await tap(t, other);
+          expect(c.othersAsked, isEmpty);
+          expect(_threads, isEmpty);
+          expect(_lockedNotices, hasLength(1));
+          expect(lock.prompts, 0);
+        });
+
+        testWidgets(
+            'another title whose details do not come: the viewer is told '
+            'the reply could not be opened', (t) async {
+          final c = await _pump(t, pushed: true);
+          c.otherFails = true;
+          await tap(t, other);
+          expect(c.othersAsked, hasLength(1));
+          expect(_threads, isEmpty);
+          expect(find.text(kReplyThreadFailedTitle), findsOneWidget);
+          expect(find.text(kReplyThreadFailedMessage), findsOneWidget);
+          expect(_lockedNotices, isEmpty);
+          // AppNotice's timer.
+          await t.pump(const Duration(seconds: 5));
+        });
+
+        testWidgets(
+            'another title whose details take too long: a spinner for five '
+            'seconds, then the same notice, and a late answer opens nothing',
+            (t) async {
+          final c = await _pump(t, pushed: true);
+          c.otherGate = Completer<void>();
+          await tap(t, other);
+          expect(find.byType(CircularProgressIndicator), findsOneWidget);
+          expect(_threads, isEmpty);
+
+          await t.pump(const Duration(seconds: 5));
+          await t.pump(const Duration(milliseconds: 600));
+          expect(find.byType(CircularProgressIndicator), findsNothing);
+          expect(find.text(kReplyThreadFailedTitle), findsOneWidget);
+
+          c.otherGate!.complete();
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 300));
+          expect(_threads, isEmpty);
+          // AppNotice's timer.
+          await t.pump(const Duration(seconds: 5));
+        });
+
+        testWidgets('with 18+ mode on another title opens at once, unasked',
+            (t) async {
+          mode.setEnabled(true);
+          final c = await _pump(t, pushed: true);
+          c.otherIsAdult = true;
+          await tap(t, other);
+          expect(c.othersAsked, isEmpty);
+          expect(_threads.single.titlePath, '/series/bleach');
+        });
+
+        testWidgets('only a reply is handed over, and only to a detail page',
+            (t) async {
+          await _pump(t, pushed: true);
+          expect(handCommentPushToOpenDetailPage(_item), isFalse,
+              reason: 'a like or an activity push carries no thread');
+          expect(hand(_item, route: '/watch-anime'), isFalse);
+          expect(
+              handCommentPushToOpenDetailPage(
+                  commentPushDetailArguments(_item, reply(_item),
+                      openSheet: true),
+                  currentRoute: kDetailPageRoute,
+                  controller: () => null),
+              isFalse,
+              reason: 'no page is there to take it');
+          await t.pump(const Duration(milliseconds: 300));
+          expect(_threads, isEmpty);
         });
       });
     });

@@ -13,7 +13,7 @@ import 'package:suraj_anime/app/model/in_app_message.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/AnimeDetail/bindings/anime_detail_binding.dart';
 import 'package:suraj_anime/app/modules/AnimeDetail/controllers/anime_detail_controller.dart'
-    show AnimeDetailArguments, DetailCommentsIntent;
+    show AnimeDetailArguments, AnimeDetailController, DetailCommentsIntent;
 import 'package:suraj_anime/app/modules/AnimeDetail/views/anime_detail_view.dart';
 import 'package:suraj_anime/app/modules/manga_detail/controllers/manga_detail_controller.dart'
     show kMangaOpenCommentsArg;
@@ -145,13 +145,17 @@ SmallAnimeDetail? _animeFromData(Map<String, dynamic> data) {
 /// title is 18+, so the page is handed the thread as its route arguments
 /// ([commentPushDetailArguments]) and opens it itself, once its details have
 /// said the title is not closed to this viewer. A closed title is its locked
-/// page and nothing more; nothing here asks for the phone's lock.
+/// page and nothing more; nothing here asks for the phone's lock. A title's
+/// page that is already the page on screen is handed the thread directly
+/// ([handCommentPushToOpenDetailPage]): no second copy of it can be pushed.
 void _openCommentTarget(Map<String, dynamic> data, {required bool openSheet}) {
   final anime = _animeFromData(data);
   if (anime == null) return;
+  final arguments =
+      commentPushDetailArguments(anime, data, openSheet: openSheet);
+  if (handCommentPushToOpenDetailPage(arguments)) return;
   Get.to(() => const AnimeDetailView(),
-      binding: AnimeDetailBinding(),
-      arguments: commentPushDetailArguments(anime, data, openSheet: openSheet));
+      binding: AnimeDetailBinding(), arguments: arguments);
 }
 
 /// The detail page's route arguments for a comment push about [anime]: the
@@ -175,6 +179,41 @@ Object commentPushDetailArguments(
     ),
   );
 }
+
+/// The route name GetX gives a detail page pushed with `Get.to`.
+const String kDetailPageRoute = '/AnimeDetailView';
+
+/// A reply's thread, when a title's page is already the page on screen.
+///
+/// `Get.to` does not push a second copy of the route that is current, so
+/// the page that would have opened the thread is never built. The thread is
+/// handed to the page that is there instead: its controller checks the
+/// thread's own title first and opens it over that page only if the title
+/// is not closed to this viewer. True when it was handed over.
+///
+/// [currentRoute] and [controller] replace the app's own (tests).
+bool handCommentPushToOpenDetailPage(
+  Object arguments, {
+  String? currentRoute,
+  AnimeDetailController? Function()? controller,
+}) {
+  if (arguments is! AnimeDetailArguments) return false;
+  final intent = arguments.openComments;
+  if (intent == null) return false;
+  if ((currentRoute ?? Get.currentRoute) != kDetailPageRoute) return false;
+  final open = controller != null ? controller() : _liveDetailController();
+  if (open == null) return false;
+  open.openCommentsWhenAllowed(intent, of: arguments.anime);
+  return true;
+}
+
+/// The detail controller that exists right now, or null; this never builds
+/// one (a registration left behind by a closed page would).
+AnimeDetailController? _liveDetailController() =>
+    Get.isRegistered<AnimeDetailController>() &&
+            !Get.isPrepared<AnimeDetailController>()
+        ? Get.find<AnimeDetailController>()
+        : null;
 
 /// The manga title a push is about, or null for anything else.
 ///
