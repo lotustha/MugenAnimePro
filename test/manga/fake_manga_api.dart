@@ -187,12 +187,14 @@ MangaCard card(String slug, {String? type, String? latest}) => MangaCard(
           : MangaLatestChapter(id: '$slug-c', number: latest),
     );
 
-MangaDetail detailWith(List<String> genres, {String? canonical}) =>
+MangaDetail detailWith(List<String> genres,
+        {String? canonical, bool isAdult = false}) =>
     MangaDetail.fromJson({
       'title': 'T',
       'genres': [
         for (final g in genres) {'name': g}
       ],
+      if (isAdult) 'isAdult': true,
       if (canonical != null) 'canonicalSlug': canonical,
     });
 

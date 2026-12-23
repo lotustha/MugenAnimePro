@@ -62,19 +62,31 @@ class DownloadsView extends GetView<DownloadsController> {
               final manga = mangaDownloadTitles();
               final hidden =
                   controller.downloads.hiddenCount + hiddenMangaChapters();
-              if (total == 0 && manga.isEmpty) {
-                const empty = KiroEmptyState(
-                  icon: Icons.download_for_offline_outlined,
-                  title: 'No downloads yet',
-                  body:
-                      'Tap the download icon on any episode to\nsave it here and watch offline.',
-                );
+              final groups = controller.groups;
+              if (groups.isEmpty && manga.isEmpty) {
+                final empty = total > 0
+                    ? const KiroEmptyState(
+                        icon: Icons.search_off_rounded,
+                        title: 'Nothing matches',
+                        body: 'Try a different search or filter',
+                      )
+                    : hidden > 0
+                        ? const KiroEmptyState(
+                            icon: Icons.download_for_offline_outlined,
+                            title: 'Nothing to show here',
+                          )
+                        : const KiroEmptyState(
+                            icon: Icons.download_for_offline_outlined,
+                            title: 'No downloads yet',
+                            body:
+                                'Tap the download icon on any episode to\nsave it here and watch offline.',
+                          );
                 if (hidden == 0) return empty;
                 return LayoutBuilder(builder: (context, box) {
                   final inset = _sideInset(context, box.maxWidth);
                   return Column(
                     children: [
-                      const Expanded(child: empty),
+                      Expanded(child: empty),
                       Padding(
                         padding: EdgeInsets.fromLTRB(inset, 0, inset,
                             24 + MediaQuery.paddingOf(context).bottom),
@@ -83,14 +95,6 @@ class DownloadsView extends GetView<DownloadsController> {
                     ],
                   );
                 });
-              }
-              final groups = controller.groups;
-              if (groups.isEmpty && manga.isEmpty) {
-                return const KiroEmptyState(
-                  icon: Icons.search_off_rounded,
-                  title: 'Nothing matches',
-                  body: 'Try a different search or filter',
-                );
               }
               // Anime groups, then the Manga section (when anything of
               // manga is downloaded), then the line about hidden downloads.

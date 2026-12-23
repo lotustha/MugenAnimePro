@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:reorderable_grid_view/reorderable_grid_view.dart';
+import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/AnimeDetail/bindings/anime_detail_binding.dart';
@@ -37,8 +38,9 @@ class SmallAnimeListGridView extends StatelessWidget {
   final SmallAnimeListGridController controller =
       Get.find<SmallAnimeListGridController>();
 
+  /// Moves a title to [newIndex], the place it lands on once taken out of
+  /// [oldIndex] (what the reorderable grid reports).
   void reorderList(int oldIndex, int newIndex) {
-    if (oldIndex < newIndex) newIndex -= 1;
     // The positions are those of the list on screen, which leaves out the
     // titles hidden by the 18+ lock; the saved list still holds them.
     final saved = localStorageService.myAnimeList.toList();
@@ -136,6 +138,21 @@ class SmallAnimeListGridView extends StatelessWidget {
               child: Obx(() {
                 final animeList = localStorageService.shownAnimeList;
 
+                final hidden = localStorageService.myAnimeList.length;
+                if (animeList.isEmpty && hidden > 0) {
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        KiroTokens.gutterMd,
+                        0,
+                        KiroTokens.gutterMd,
+                        bottomNavClearance(context)),
+                    child: Center(
+                      child: AdultHiddenNote(
+                          count: hidden, line: kAdultHiddenTitlesLine),
+                    ),
+                  );
+                }
+
                 if (animeList.isEmpty) {
                   // Centred in what is seen, as the lists below end above
                   // the bar: this area runs under the shell's bottom bar,
@@ -222,7 +239,10 @@ class SmallAnimeListGridView extends StatelessWidget {
                       return ReorderableListView.builder(
                         padding: EdgeInsets.fromLTRB(side, 8, side, bottom),
                         itemCount: animeList.length,
-                        onReorder: reorderList,
+                        // A ReorderableListView reports the place before the
+                        // entry is taken out; the grid, the place it lands.
+                        onReorder: (from, to) =>
+                            reorderList(from, from < to ? to - 1 : to),
                         itemBuilder: (context, index) {
                           final item = animeList[index];
                           return _ListTile(

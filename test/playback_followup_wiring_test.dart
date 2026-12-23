@@ -70,6 +70,8 @@ void main() {
       expect(args, contains('stopgap: stopgap'));
       expect(args, contains('savedIsFiled: savedIsFiled'));
       expect(args, contains('hindiCatalogue: hindiTitle'));
+      expect(args,
+          contains('preferDirect: viewerWantsNative || castingHere'));
       expect(text,
           contains('final hindiTitle = _source.id == CatalogueId.hindi;'));
       expect('chooseServer('.allMatches(text), hasLength(1));

@@ -6,6 +6,7 @@ import 'package:suraj_anime/app/model/episode_info.dart';
 import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart';
 import 'package:suraj_anime/app/modules/watch-anime/views/watch_player.dart';
 import 'package:suraj_anime/app/utils/embed_rules.dart';
+import 'package:suraj_anime/app/utils/server_choice.dart';
 
 /// What happens when the embed host behind a server stops working.
 ///
@@ -23,6 +24,39 @@ void main() {
   final dead = srv('Server 1', 'https://play.zephyrix.top/video/abc?p=1');
   final hindi = srv('Server 2', 'https://zplay.abyssplayer.com/aaa?p=1');
   final tamil = srv('Server 3', 'https://zplay.abyssplayer.com/bbb?p=1');
+
+  group('serversLeft', () {
+    Server named(int n, String language, String url) => Server(
+        id: 'Server $n',
+        serverId: url,
+        label: 'Server $n $language'.trim(),
+        type: 'iframe');
+    final multi = named(1, '',
+        'https://ravok.buzz/video/0123456789abcdef0123456789abcdef');
+    final info = EpisodeInfo(status: true, subServers: [], rawServers: [],
+        dubServers: [
+          multi,
+          named(2, 'Hindi', 'https://player.abyssplayer.com/a?p=1'),
+          named(5, 'English', 'https://player.abyssplayer.com/b?p=1'),
+        ]);
+    String? next(String? language, Set<String> dead) => serverForLanguage(
+            serversLeft(info, dead), language,
+            hindiCatalogue: true, preferDirect: true)
+        ?.label;
+
+    test('a dead multi-audio host leads to the viewer\u2019s language', () {
+      expect(next('en', {}), 'Server 1');
+      expect(next('en', {multi.serverId}), 'Server 5 English');
+    });
+
+    test('no language chosen leaves the list order to decide', () {
+      expect(next(null, {multi.serverId}), isNull);
+    });
+
+    test('nothing left is nothing', () {
+      expect(next('en', {for (final s in info.dubServers) s.serverId}), isNull);
+    });
+  });
 
   group('nextPlayableServer', () {
     test('takes the first server when nothing has failed yet', () {

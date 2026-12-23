@@ -206,11 +206,10 @@ class CastService extends GetxService {
   /// Not for an episode of a title that is closed to this viewer now (18+,
   /// with 18+ mode off): the bar would put its poster and name on Home.
   bool get canResume {
+    if (!resumeOffer.value || media.value != null) return false;
     followAdultLock();
     final last = lastCast.value;
-    return resumeOffer.value &&
-        media.value == null &&
-        last != null &&
+    return last != null &&
         last.freshAt(DateTime.now()) &&
         !adultTitleLocked(isAdult: last.isAdult, path: last.titlePath);
   }

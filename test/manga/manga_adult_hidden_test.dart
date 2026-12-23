@@ -234,7 +234,7 @@ void main() {
 
       gate.mark('frieren', adult: true);
       await tester.pump();
-      expect(find.text('No downloads yet'), findsOneWidget);
+      expect(find.text('Nothing to show here'), findsOneWidget);
       expect(find.text('5 downloads are hidden while 18+ mode is off'),
           findsOneWidget);
     });
@@ -332,6 +332,18 @@ void main() {
       expect(c.becauseRow.map((m) => m.slug), ['f1', 'f2', 'f3']);
       expect(c.recExclude.value!.slugs, containsAll(['smut', 'frieren']),
           reason: 'what was read is still not recommended');
+    });
+
+    test('a title only its details call 18+ is marked, not named', () async {
+      final api = recApi();
+      final plain = api.detailFor!;
+      api.detailFor = (s) =>
+          s == 'smut' ? detailWith(['Drama'], isAdult: true) : plain(s);
+      final c = home(api);
+      await c.refreshAll();
+      await c.recommendationsLoaded;
+      expect(gate.isAdult('smut'), isTrue);
+      expect(c.recSeed.value!.title, 'Frieren');
     });
 
     test('with every one in progress closed, the history names it', () async {

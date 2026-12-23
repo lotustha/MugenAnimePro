@@ -975,6 +975,18 @@ void main() {
       expect(started, isEmpty);
     });
 
+    test('a title that becomes known as 18+ has its queued episode paused',
+        () async {
+      mode.turnOff();
+      await pumpEventQueue();
+      hold(_item('k', status: DownloadStatus.queued, detailUrl: _adultPath));
+      titles.mark(_adultPath, adult: true);
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(statusOf('k'), DownloadStatus.paused);
+      expect(started, isEmpty);
+    });
+
     test('an ordinary queued download stays queued', () async {
       // Held in the list only: the queue is not pumped, so its status is
       // whatever turning the mode off leaves it as.

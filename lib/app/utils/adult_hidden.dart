@@ -47,8 +47,8 @@ List<DownloadItem> downloadsShown(
 /// see, which is [all] without the entries [hidden] says are hidden.
 ///
 /// [from] and [to] are positions in the shown list, [to] being where the
-/// entry lands once it has been taken out (what a reorderable list reports
-/// after its own `if (from < to) to -= 1`). The entry is put right before
+/// entry lands once it has been taken out (what a reorderable grid reports;
+/// a ReorderableListView reports one more when `from < to`). The entry is put right before
 /// the shown entry that follows it there, or right after the last shown
 /// entry when it was dropped at the end, so the hidden entries keep their
 /// places among the others. Returns false, and changes nothing, for a

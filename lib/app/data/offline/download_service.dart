@@ -255,6 +255,7 @@ class DownloadService extends GetxService {
   bool Function(DownloadItem item) isLocked = downloadLocked;
 
   Worker? _adultModeWorker;
+  Worker? _adultTitlesWorker;
 
   /// Whether the title at [detailUrl] is 18+, from its own catalogue's
   /// details (which also records an 18+ answer in the known set). Throws
@@ -393,6 +394,13 @@ class DownloadService extends GetxService {
     _resumeWatch = OnAppResume(backfillAdultFlagsOnResume);
     // 18+ mode turned on: whatever the queue was passing over may run now.
     // Turned off: what is queued or running for an 18+ title is paused.
+    final titles = AdultTitles.loaded;
+    if (titles != null) {
+      // The same when the title itself becomes known as 18+: its row has
+      // left the lists, so there is no pause button for it any more.
+      _adultTitlesWorker =
+          ever<int>(titles.revision, (_) => unawaited(pauseLocked()));
+    }
     final mode = AdultMode.loaded;
     if (mode != null) {
       _adultModeWorker = ever<bool>(mode.enabled, (on) {
@@ -557,6 +565,7 @@ class DownloadService extends GetxService {
   void onClose() {
     _resumeWatch?.stop();
     _adultModeWorker?.dispose();
+    _adultTitlesWorker?.dispose();
     _server?.stop();
     super.onClose();
   }

@@ -302,7 +302,7 @@ void main() {
         (tester) async {
       downloads.items.assignAll([_dl('overflow', 1, isAdult: true)]);
       await pumpPage(tester, const DownloadsView());
-      expect(find.text('No downloads yet'), findsOneWidget);
+      expect(find.text('Nothing to show here'), findsOneWidget);
       expect(find.byKey(AdultHiddenNote.unlockKey), findsOneWidget);
       expect(find.byType(KiroSearchField), findsNothing);
       expect(find.byType(KiroPill), findsNothing);
@@ -375,7 +375,8 @@ void main() {
       await tester
           .pumpWidget(const GetMaterialApp(home: WatchAnimeHistoryView()));
       await tester.pump();
-      expect(find.text('No history yet'), findsOneWidget);
+      expect(find.text('No history yet'), findsNothing);
+      expect(find.text(kAdultHiddenTitlesLine), findsOneWidget);
       expect(storage.myWatchedHistoryList, hasLength(1));
 
       mode.setEnabled(true);
@@ -476,7 +477,7 @@ void main() {
     testWidgets('offline home with only hidden downloads: empty, with the line',
         (tester) async {
       await pumpOffline(tester, const [], 2);
-      expect(find.text('No downloads yet'), findsOneWidget);
+      expect(find.text('Nothing to show here'), findsOneWidget);
       expect(find.text('2 downloads are hidden while 18+ mode is off'),
           findsOneWidget);
       expect(find.byKey(AdultHiddenNote.unlockKey), findsOneWidget);

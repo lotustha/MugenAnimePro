@@ -284,6 +284,23 @@ Server? nextPlayableServer(List<Server> ordered, Set<String> deadServerIds) {
   return null;
 }
 
+/// [info] without the servers already proven dead, or with no embed at all.
+/// The multi-audio server stands in for the viewer's language
+/// ([serverForLanguage]); when it fails, the server named in that language
+/// is next, not whichever is first in the list (Hindi).
+EpisodeInfo serversLeft(EpisodeInfo info, Set<String> deadServerIds) {
+  List<Server> left(List<Server> all) => [
+        for (final s in all)
+          if (s.serverId.isNotEmpty && !deadServerIds.contains(s.serverId)) s,
+      ];
+  return EpisodeInfo(
+    status: info.status,
+    subServers: left(info.subServers),
+    dubServers: left(info.dubServers),
+    rawServers: left(info.rawServers),
+  );
+}
+
 class WatchAnimeController extends GetxController
     with PlaybackSurfaceDriver, NativePlaybackDriver, WidgetsBindingObserver
     implements PartyFollowTarget, CastHost {
@@ -651,10 +668,17 @@ class WatchAnimeController extends GetxController
     return serverHost == failedHost;
   }
 
-  /// The next server not yet known to be dead: raw, then sub, then dub.
+  /// The next server not yet known to be dead: on a Hindi title the one for
+  /// the viewer's language first, then raw, sub and dub in order.
   Server? _nextUntriedServer() {
     final info = currentPlayEpisodeInfo.value;
-    return nextPlayableServer(
+    return serverForLanguage(
+          serversLeft(info, _deadServerIds),
+          preferredAudioLanguage,
+          hindiCatalogue: _source.id == CatalogueId.hindi,
+          preferDirect: viewerWantsNative || castingHere,
+        ) ??
+        nextPlayableServer(
       [...info.rawServers, ...info.subServers, ...info.dubServers],
       _deadServerIds,
     );

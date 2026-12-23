@@ -466,6 +466,11 @@ String adultHiddenDownloadsLine(int count) => count == 1
     ? '1 download is hidden while 18+ mode is off'
     : '$count downloads are hidden while 18+ mode is off';
 
+/// Said in My List and the watch history when all that is in them is hidden,
+/// so an emptied list does not look like a lost one.
+const String kAdultHiddenTitlesLine =
+    'Your 18+ titles are hidden while 18+ mode is off';
+
 /// The one line left where downloads of 18+ titles are hidden: how many,
 /// why, and the way to bring them back.
 ///
@@ -475,10 +480,14 @@ String adultHiddenDownloadsLine(int count) => count == 1
 /// says they exist, without a name or a cover. Draws nothing for a [count]
 /// of zero.
 class AdultHiddenNote extends StatefulWidget {
-  const AdultHiddenNote({super.key, required this.count, this.onUnlock});
+  const AdultHiddenNote(
+      {super.key, required this.count, this.line, this.onUnlock});
 
   /// How many downloads are hidden.
   final int count;
+
+  /// What it says in place of [adultHiddenDownloadsLine] (a list of titles).
+  final String? line;
 
   /// What Unlock does in place of asking the phone's lock (tests).
   final Future<void> Function()? onUnlock;
@@ -530,7 +539,7 @@ class _AdultHiddenNoteState extends State<AdultHiddenNote> {
                 padding:
                     const EdgeInsets.symmetric(vertical: KiroTokens.gutterSm),
                 child: Text(
-                  adultHiddenDownloadsLine(widget.count),
+                  widget.line ?? adultHiddenDownloadsLine(widget.count),
                   style: KiroText.bodySm.copyWith(
                     color: KiroTokens.onSurfaceVariant,
                     fontFeatures: KiroText.tabular,

@@ -749,11 +749,11 @@ class OfflineDownloadsBody extends StatelessWidget {
       _gapSection,
     ];
     if (!model.hasAnything) {
-      slivers.add(const SliverToBoxAdapter(
+      slivers.add(SliverToBoxAdapter(
         child: OfflineEmptyCard(
-          key: ValueKey('offline-empty'),
+          key: const ValueKey('offline-empty'),
           icon: Icons.download_for_offline_outlined,
-          title: 'No downloads yet',
+          title: hiddenCount > 0 ? 'Nothing to show here' : 'No downloads yet',
           body: 'Episodes and manga chapters you download show up here '
               'and open without internet.',
         ),

@@ -427,11 +427,20 @@ class MangaHomeController extends GetxController {
   /// viewer now, with its top two genres.
   Future<MangaRecSeed?> _seed(List<MangaContinueEntry> cont,
       List<MangaContinueEntry> hist) async {
-    final entry = mangaShown(cont, (e) => e.slug).firstOrNull ??
-        mangaShown(hist, (e) => e.slug).firstOrNull;
-    if (entry == null || entry.slug.trim().isEmpty) return null;
-    final d = await _detail(entry.slug);
-    if (d == null) return null;
+    MangaContinueEntry? entry;
+    MangaDetail? d;
+    // The detail may be what says a title is 18+ ([_detail] marks it): the
+    // next one is tried then.
+    for (final e in [...cont, ...hist]) {
+      if (mangaTitleLocked(e.slug)) continue;
+      if (e.slug.trim().isEmpty) return null;
+      final detail = await _detail(e.slug);
+      if (mangaTitleLocked(e.slug)) continue;
+      entry = e;
+      d = detail;
+      break;
+    }
+    if (entry == null || d == null) return null;
     final genres = pickSeedGenres(d.genres);
     if (genres.isEmpty) return null;
     return MangaRecSeed(
@@ -453,8 +462,11 @@ class MangaHomeController extends GetxController {
   /// A title's detail, cached; null on failure (retried by the next
   /// [refreshAll]).
   Future<MangaDetail?> _detail(String slug) =>
-      _details[slug] ??= _api.detail(slug).then<MangaDetail?>((d) => d,
-          onError: (Object _) {
+      _details[slug] ??= _api.detail(slug).then<MangaDetail?>((d) {
+        // Only ever adds a mark: the title's own page settles the rest.
+        if (d.isAdult) MangaAdultGate.loaded?.mark(slug, adult: true);
+        return d;
+      }, onError: (Object _) {
         _failedDetails.add(slug);
         return null;
       });

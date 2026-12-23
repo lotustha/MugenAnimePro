@@ -492,7 +492,7 @@ void main() {
       final order = [for (final a in storage.myAnimeList) a.title];
       expect(order.toSet(), _titles(12).toSet());
       expect(order.first, 'T1');
-      expect(order.indexOf('T0'), greaterThan(0));
+      expect(order.indexOf('T0'), 3, reason: 'lands where it was dropped');
       expect(tester.takeException(), isNull);
     });
 

@@ -114,7 +114,9 @@ class MangaHistoryView extends GetView<MangaHistoryController> {
           if (p.error.value != null) {
             return KiroErrorState(
                 title: 'Couldn’t load your history.',
-                onRetry: controller.refreshList);
+                // Pages of hidden rows may be in already: go on from there.
+                onRetry:
+                    p.items.isEmpty ? controller.refreshList : p.loadMore);
           }
           return const KiroEmptyState(
             icon: Icons.history,

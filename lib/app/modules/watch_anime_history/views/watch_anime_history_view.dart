@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/widget/small_anime_list_grid_view.dart';
@@ -73,6 +74,8 @@ class WatchAnimeHistoryView extends GetView<WatchAnimeHistoryController> {
           // Without the titles the 18+ lock hides while 18+ mode is off.
           final history = watchAnimeHistoryController
               .localStorageService.shownWatchedHistory;
+          final hidden = watchAnimeHistoryController
+              .localStorageService.myWatchedHistoryList.length;
           return history.isNotEmpty
               ? Padding(
                   padding: EdgeInsets.only(
@@ -84,6 +87,14 @@ class WatchAnimeHistoryView extends GetView<WatchAnimeHistoryController> {
                       height: height,
                       isManga: false,
                     ),
+                  ),
+                )
+              : hidden > 0
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(KiroTokens.gutterMd),
+                    child: AdultHiddenNote(
+                        count: hidden, line: kAdultHiddenTitlesLine),
                   ),
                 )
               : const KiroEmptyState(
