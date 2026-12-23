@@ -37,8 +37,10 @@ class ProfileController extends GetxController {
   String? get email => user?.email;
   String? get uid => user?.uid;
 
-  int get favouriteCount => _storage.myAnimeList.length;
-  int get historyCount => _storage.myWatchedHistoryList.length;
+  // The numbers of the lists as they are shown: a title the 18+ lock hides
+  // from My List and History is not counted here either.
+  int get favouriteCount => _storage.shownAnimeList.length;
+  int get historyCount => _storage.shownWatchedHistory.length;
 
   @override
   void onInit() {

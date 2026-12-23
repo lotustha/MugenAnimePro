@@ -77,6 +77,17 @@ class MangaAdultGate {
   static const storageKey = 'mangaAdultSlugs';
 
   static MangaAdultGate? _instance;
+
+  /// Builds [instance] from storage. Called by main right after
+  /// `GetStorage.init()`, so the lists that leave closed titles out
+  /// ([loaded]) have it from the first frame.
+  static MangaAdultGate load() => instance;
+
+  /// [instance] if it has been built, without building it. The lists read
+  /// the gate through this, so a page drawn where GetStorage was never
+  /// opened (a widget test) hides nothing and does not try to open it.
+  static MangaAdultGate? get loaded => _instance;
+
   static MangaAdultGate get instance => _instance ??= MangaAdultGate._(
         (k) {
           try {
@@ -112,12 +123,18 @@ class MangaAdultGate {
         for (final s in (_read(storageKey) as List?) ?? const []) s.toString()
       };
 
+  /// Goes up by one each time a mark changes the set, so a list that is on
+  /// screen can follow it from an `Obx` ([followMangaAdultLock]).
+  final RxInt revision = 0.obs;
+
   bool isAdult(String slug) => slug.isNotEmpty && _set.contains(slug);
 
   void mark(String slug, {required bool adult}) {
     if (slug.isEmpty) return;
     final changed = adult ? _set.add(slug) : _set.remove(slug);
-    if (changed) _write(storageKey, _set.toList());
+    if (!changed) return;
+    _write(storageKey, _set.toList());
+    revision.value++;
   }
 
   /// Adult and 18+ mode is off.
@@ -148,4 +165,43 @@ class MangaAdultGate {
     if (ctx == null || !ctx.mounted) return false;
     return askAdultModeQuestion(ctx);
   }
+}
+
+/// Makes the `Obx` (or the getter read inside one) that calls it follow the
+/// manga lock: the 18+ mode switch, and the set of manga marked 18+.
+///
+/// [MangaAdultGate.blocks] reads the mode only for a title that is already
+/// marked, and the marks are a plain set behind a revision counter. So a
+/// list that held no marked title when it was built would never be built
+/// again when one is marked. Call this first, whatever the list holds. With
+/// no gate loaded it follows nothing.
+void followMangaAdultLock({MangaAdultGate? gate}) {
+  final g = gate ?? MangaAdultGate.loaded;
+  if (g == null) return;
+  (g.mode ?? AdultMode.loaded)?.enabled.value;
+  g.revision.value;
+}
+
+/// Whether the manga [slug] is closed to the viewer now: marked 18+, with
+/// 18+ mode off. False with no gate loaded.
+bool mangaTitleLocked(String slug, {MangaAdultGate? gate}) =>
+    (gate ?? MangaAdultGate.loaded)?.blocks(slug) ?? false;
+
+/// What the viewer is shown of a list of manga (reading history, continue
+/// reading, downloaded titles): [all] without the entries whose title,
+/// named by [slugOf], is closed to them now.
+///
+/// The list it is made from is never touched: a hidden entry is still
+/// stored, and is back the moment 18+ mode is on.
+List<T> mangaShown<T>(
+  Iterable<T> all,
+  String Function(T entry) slugOf, {
+  MangaAdultGate? gate,
+}) {
+  final g = gate ?? MangaAdultGate.loaded;
+  if (g == null) return all.toList();
+  return [
+    for (final entry in all)
+      if (!g.blocks(slugOf(entry))) entry,
+  ];
 }

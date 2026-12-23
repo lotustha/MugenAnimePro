@@ -116,8 +116,10 @@ String downloadsEntrySubtitle({
 ///
 /// It costs a count: the figures come from the lists the two downloaders
 /// already keep in memory ([DownloadService.items],
-/// [MangaDownloads.chapterCounts]). Nothing is read from disk, and a
+/// [MangaDownloads.shownChapterCounts]). Nothing is read from disk, and a
 /// download's percent repaints the line at the bottom of the card only.
+/// They count what the Downloads page lists: a download the 18+ lock hides
+/// there is not in these numbers either.
 class MyListDownloadsEntry extends StatelessWidget {
   const MyListDownloadsEntry({
     super.key,
@@ -155,10 +157,10 @@ class MyListDownloadsEntry extends StatelessWidget {
     final Widget card = dl == null && chapters == null
         ? _card(const DownloadsEntryCounts(), null)
         : Obx(() {
-            final manga = chapters?.chapterCounts;
+            final manga = chapters?.shownChapterCounts;
             return _card(
               DownloadsEntryCounts.of(
-                dl?.items ?? const <DownloadItem>[],
+                dl?.shownItems ?? const <DownloadItem>[],
                 chapters: manga?.saved ?? 0,
                 chaptersActive: manga?.active ?? 0,
                 chaptersFailed: manga?.failed ?? 0,

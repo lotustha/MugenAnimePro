@@ -11,6 +11,8 @@ import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_parts.dart';
 import 'package:suraj_anime/app/modules/watch_anime_history/bindings/watch_anime_history_binding.dart';
 import 'package:suraj_anime/app/modules/watch_anime_history/views/watch_anime_history_view.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/adult_hidden.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/responsive.dart';
 import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
@@ -76,6 +78,13 @@ class ResumeEntry {
 
 /// The strip's cards: the title in progress first (the one the player has a
 /// position for), then the watch history, one card a title, newest first.
+///
+/// A title that is closed to this viewer now (18+, with 18+ mode off) gets
+/// no card: the one in progress by the flag stored with it or by its path,
+/// one from the history by its path. They are left out before [max] is
+/// counted, so the cards behind them move up. The title in progress keeps
+/// its name taken even while it is hidden, or the history would put it back
+/// under another path. Nothing stored is changed.
 List<ResumeEntry> resumeEntries({
   required SmallAnimeDetail? short,
   required Anime? main,
@@ -86,8 +95,10 @@ List<ResumeEntry> resumeEntries({
     if (main != null) main.title,
     if (main != null && short != null) short.title,
   };
+  final showInProgress = main != null &&
+      !adultTitleLocked(isAdult: main.isAdult, path: short?.detailUrl ?? '');
   return [
-    if (main != null)
+    if (showInProgress)
       ResumeEntry(
         item: short ??
             SmallAnimeDetail(
@@ -95,7 +106,10 @@ List<ResumeEntry> resumeEntries({
                 subCount: 0),
         inProgress: true,
       ),
-    for (final item in history.where((h) => seen.add(h.title)).take(max))
+    for (final item in history
+        .where((h) =>
+            !adultTitleLocked(path: h.detailUrl) && seen.add(h.title))
+        .take(max))
       ResumeEntry(item: item, inProgress: false),
   ];
 }
@@ -132,6 +146,7 @@ class KiroContinueWatching extends StatelessWidget {
     final settings = Get.find<GlobalSettingsProvider>();
     final storage = Get.find<LocalStorageService>();
     return Obx(() {
+      followAdultLock();
       final entries = resumeEntries(
         short: settings.globalShortAnimeDetail.value,
         main: settings.globalMainAnime.value,

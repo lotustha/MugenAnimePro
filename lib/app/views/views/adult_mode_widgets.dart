@@ -60,6 +60,9 @@ const String kAdultLockedBody =
     'Turn on 18+ mode to watch it and see its comments.';
 const String kAdultUnlockLabel = 'Unlock 18+';
 
+/// The short form, on [AdultHiddenNote]'s button.
+const String kAdultLockedNoticeUnlock = 'Unlock';
+
 /// The comments of a title that is closed while 18+ mode is off: what the
 /// sheet shown in their place, and the thread itself once the backend
 /// refuses it, are headed with and say.
@@ -452,6 +455,101 @@ class _AdultLockedPanelState extends State<AdultLockedPanel> {
       child: Padding(
         padding: const EdgeInsets.all(KiroTokens.gutterLg),
         child: content,
+      ),
+    );
+  }
+}
+
+/// What [AdultHiddenNote] says for [count] hidden downloads. A download is
+/// an anime episode or a manga chapter: the count is of both.
+String adultHiddenDownloadsLine(int count) => count == 1
+    ? '1 download is hidden while 18+ mode is off'
+    : '$count downloads are hidden while 18+ mode is off';
+
+/// The one line left where downloads of 18+ titles are hidden: how many,
+/// why, and the way to bring them back.
+///
+/// The episodes and chapters themselves are not listed while 18+ mode is
+/// off, but they still take room on the phone, and offline this is the only
+/// way to the phone's lock (Settings is not reachable there). So the page
+/// says they exist, without a name or a cover. Draws nothing for a [count]
+/// of zero.
+class AdultHiddenNote extends StatefulWidget {
+  const AdultHiddenNote({super.key, required this.count, this.onUnlock});
+
+  /// How many downloads are hidden.
+  final int count;
+
+  /// What Unlock does in place of asking the phone's lock (tests).
+  final Future<void> Function()? onUnlock;
+
+  static const Key unlockKey = ValueKey('adult-hidden-unlock');
+
+  @override
+  State<AdultHiddenNote> createState() => _AdultHiddenNoteState();
+}
+
+class _AdultHiddenNoteState extends State<AdultHiddenNote> {
+  /// True while the phone is asking, so a second tap starts nothing.
+  bool _busy = false;
+
+  Future<void> _unlock() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final unlock = widget.onUnlock;
+      if (unlock != null) {
+        await unlock();
+      } else {
+        await requestAdultModeOn(context);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.count <= 0) return const SizedBox.shrink();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: KiroTokens.surfaceContainer,
+        borderRadius: KiroTokens.borderMd,
+        border: Border.all(color: KiroTokens.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(KiroTokens.gutterMd,
+            KiroTokens.gutterXs, KiroTokens.gutterSm, KiroTokens.gutterXs),
+        child: Row(
+          children: [
+            const Icon(Icons.lock_outline_rounded,
+                size: 18, color: KiroTokens.tertiary),
+            const SizedBox(width: KiroTokens.gutterSm),
+            Expanded(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(vertical: KiroTokens.gutterSm),
+                child: Text(
+                  adultHiddenDownloadsLine(widget.count),
+                  style: KiroText.bodySm.copyWith(
+                    color: KiroTokens.onSurfaceVariant,
+                    fontFeatures: KiroText.tabular,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: KiroTokens.gutterSm),
+            KiroButton(
+              key: AdultHiddenNote.unlockKey,
+              label: kAdultLockedNoticeUnlock,
+              semanticLabel: 'Unlock 18+ mode',
+              icon: Icons.lock_open_rounded,
+              primary: false,
+              loading: _busy,
+              onPressed: _unlock,
+            ),
+          ],
+        ),
       ),
     );
   }

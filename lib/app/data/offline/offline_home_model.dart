@@ -175,12 +175,17 @@ class OfflineHomeModel {
 /// * Manga: titles with at least one chapter saved -- only those open
 ///   without the internet. By title.
 /// * [query] matches anime titles, episode titles and manga titles.
+/// * [storedItems] and [storedManga] are everything on the device, when
+///   [items] and [manga] leave out what the 18+ lock hides: the storage
+///   figures count them, since they take the room either way.
 OfflineHomeModel buildOfflineHome({
   required List<DownloadItem> items,
   required List<MangaDlTitle> manga,
   required WatchSpotOf spotOf,
   required WatchedOf watchedOf,
   String query = '',
+  List<DownloadItem>? storedItems,
+  List<MangaDlTitle>? storedManga,
 }) {
   final byBadge = <OfflineBadge, List<DownloadItem>>{};
   for (final i in items) {
@@ -208,8 +213,8 @@ OfflineHomeModel buildOfflineHome({
   return OfflineHomeModel(
     series: series,
     manga: savedManga,
-    animeBytes: items.fold(0, (s, i) => s + i.totalBytes),
-    mangaBytes: manga.fold(0, (s, t) => s + _savedBytes(t)),
+    animeBytes: (storedItems ?? items).fold(0, (s, i) => s + i.totalBytes),
+    mangaBytes: (storedManga ?? manga).fold(0, (s, t) => s + _savedBytes(t)),
     hasAnything: items.isNotEmpty || manga.any((t) => t.saved > 0),
   );
 }

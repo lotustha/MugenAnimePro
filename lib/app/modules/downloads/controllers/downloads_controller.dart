@@ -20,9 +20,10 @@ class DownloadsController extends GetxController {
   final collapsed = <String>{}.obs;
 
   /// The downloads, grouped by anime, filtered by [query] and [filter].
-  /// Reactive: reads `downloads.items`, `query`, and `filter`.
+  /// Reactive: reads `downloads.shownItems` (so a title hidden by the 18+
+  /// lock is not listed), `query`, and `filter`.
   List<AnimeDownloadGroup> get groups => groupDownloads(
-        downloads.items,
+        downloads.shownItems,
         query: query.value,
         filter: filter.value,
       );

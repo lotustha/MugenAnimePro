@@ -9,6 +9,8 @@ import 'package:suraj_anime/app/modules/SmallAnimeListGrid/controllers/small_ani
 import 'package:suraj_anime/app/modules/home_screen/controllers/home_screen_controller.dart';
 import 'package:suraj_anime/app/modules/home_screen/home_tabs.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/adult_hidden.dart';
+import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/responsive.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/app/views/views/profile_summary_card.dart';
@@ -37,8 +39,17 @@ class SmallAnimeListGridView extends StatelessWidget {
 
   void reorderList(int oldIndex, int newIndex) {
     if (oldIndex < newIndex) newIndex -= 1;
-    final item = localStorageService.myAnimeList.removeAt(oldIndex);
-    localStorageService.myAnimeList.insert(newIndex, item);
+    // The positions are those of the list on screen, which leaves out the
+    // titles hidden by the 18+ lock; the saved list still holds them.
+    final saved = localStorageService.myAnimeList.toList();
+    final moved = reorderShown<SmallAnimeDetail>(
+      saved,
+      (anime) => adultTitleLocked(path: anime.detailUrl),
+      oldIndex,
+      newIndex,
+    );
+    if (!moved) return;
+    localStorageService.myAnimeList.assignAll(saved);
     localStorageService.reArrangeAnimeList();
   }
 
@@ -123,7 +134,7 @@ class SmallAnimeListGridView extends StatelessWidget {
             const ProfileSummaryCard(),
             Expanded(
               child: Obx(() {
-                final animeList = localStorageService.myAnimeList;
+                final animeList = localStorageService.shownAnimeList;
 
                 if (animeList.isEmpty) {
                   // Centred in what is seen, as the lists below end above

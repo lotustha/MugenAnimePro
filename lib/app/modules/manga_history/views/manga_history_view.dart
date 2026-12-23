@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
+import 'package:suraj_anime/app/data/manga/manga_adult.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
 import 'package:suraj_anime/app/modules/manga_history/controllers/manga_history_controller.dart';
 import 'package:suraj_anime/app/modules/manga_shared/manga_widgets.dart';
@@ -11,7 +12,13 @@ import 'package:suraj_anime/widget/ui/ui_tokens.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
 import 'package:suraj_anime/widget/kiro/kiro_page_parts.dart';
 
-/// Every title opened in the reader, newest first, with delete.
+/// The fewest rows the list tries to show before it waits for a scroll,
+/// while the 18+ lock hides some of what is loaded: about a screenful.
+const int _kFillRows = 12;
+
+/// Every title opened in the reader, newest first, with delete. The titles
+/// the 18+ lock hides are left out here, not in the fetch: the pager stops at
+/// an empty page, and they are back at once when 18+ mode goes on.
 class MangaHistoryView extends GetView<MangaHistoryController> {
   const MangaHistoryView({super.key});
 
@@ -85,13 +92,25 @@ class MangaHistoryView extends GetView<MangaHistoryController> {
       backgroundColor: KiroTokens.background,
       appBar: const KiroPageAppBar(title: 'Reading history'),
       body: Obx(() {
-        final items = p.items.toList();
+        followMangaAdultLock();
+        final items = mangaShown(p.items.toList(), (e) => e.slug);
         if (!p.loaded.value) return const MangaGridSkeleton();
+        // The next page comes on a scroll, and a list with (nearly) all of
+        // its rows hidden is too short to scroll: ask for it here instead.
+        final hidden = p.items.length - items.length;
+        final fill = hidden > 0 &&
+            items.length < _kFillRows &&
+            p.hasNext.value &&
+            p.error.value == null;
+        if (fill) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => p.loadMore());
+        }
         if (p.unsupported.value) {
           return const KiroEmptyState(
               icon: Icons.history, title: 'History isn’t available right now');
         }
         if (items.isEmpty) {
+          if (fill) return const MangaGridSkeleton();
           if (p.error.value != null) {
             return KiroErrorState(
                 title: 'Couldn’t load your history.',

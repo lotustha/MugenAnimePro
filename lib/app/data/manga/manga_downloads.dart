@@ -8,6 +8,7 @@ import 'package:get/get.dart' hide Response;
 import 'package:get_storage/get_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:suraj_anime/app/data/manga/image_headers.dart';
+import 'package:suraj_anime/app/data/manga/manga_adult.dart';
 import 'package:suraj_anime/app/data/manga/manga_api.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
 import 'package:suraj_anime/app/data/manga/manga_shared.dart';
@@ -418,12 +419,47 @@ class MangaDownloads extends GetxService {
   /// ordering. Reads [_rev] alone, so an `Obx` on it rebuilds when a
   /// chapter changes state and not on every page of the one that is
   /// downloading.
-  ({int saved, int active, int failed}) get chapterCounts {
+  ({int saved, int active, int failed}) get chapterCounts => _counts();
+
+  /// [titles] without the ones that are closed to the viewer now (marked
+  /// 18+, with 18+ mode off). The pages that list downloaded manga read
+  /// this; the index itself, the queue and the reader's saved pages are
+  /// untouched. Read in an `Obx` it follows the index, the mode and the
+  /// marks.
+  List<MangaDlTitle> shownTitles() {
+    followMangaAdultLock();
+    return mangaShown(titles(), (t) => t.slug);
+  }
+
+  /// [chapterCounts] of the titles in [shownTitles], counted the same cheap
+  /// way.
+  ({int saved, int active, int failed}) get shownChapterCounts {
+    followMangaAdultLock();
+    return _counts(skip: mangaTitleLocked);
+  }
+
+  /// How many chapters in the index (saved, on their way or failed) belong
+  /// to a title [shownTitles] leaves out.
+  int get hiddenChapterCount {
+    followMangaAdultLock();
+    _rev.value;
+    var hidden = 0;
+    for (final row in _chapters.values) {
+      if (mangaTitleLocked('${row['slug']}')) hidden++;
+    }
+    return hidden;
+  }
+
+  /// The three counts over the index rows, without the rows of a title
+  /// [skip] names (by slug).
+  ({int saved, int active, int failed}) _counts(
+      {bool Function(String slug)? skip}) {
     _rev.value;
     var saved = 0;
     var active = 0;
     var failed = 0;
     for (final row in _chapters.values) {
+      if (skip != null && skip('${row['slug']}')) continue;
       switch (row['state']) {
         case 'done':
           saved++;
@@ -752,3 +788,9 @@ class MangaDownloads extends GetxService {
     return null;
   }
 }
+
+/// [MangaDownloads.hiddenChapterCount] of the registered downloader; none
+/// when it isn't running. Reactive inside an `Obx`.
+int hiddenMangaChapters() => Get.isRegistered<MangaDownloads>()
+    ? Get.find<MangaDownloads>().hiddenChapterCount
+    : 0;

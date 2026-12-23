@@ -648,23 +648,29 @@ void main() {
         await tester.pump();
       }
 
-      testWidgets('${entry.key}: an 18+ title is refused while the mode is off',
-          (tester) async {
+      testWidgets(
+          '${entry.key}: an 18+ title is not offered while the mode is off, '
+          'and is back once it is on', (tester) async {
         settings.globalMainAnime.value = _anime(isAdult: true);
         await pump(tester);
+        expect(card, findsNothing);
+        expect(find.text('Overflow'), findsNothing);
+        expect(fetched, isEmpty);
+
+        mode.setEnabled(true);
+        await tester.pump();
         await tester.tap(card);
         await tester.pump();
-        expect(resumed, isEmpty);
-        expect(notices, hasLength(1));
-        expect(fetched, isEmpty);
+        expect(resumed.single!.title, 'Overflow');
       });
 
       testWidgets('${entry.key}: unlocking from the notice resumes it',
           (tester) async {
-        settings.globalMainAnime.value = _anime(isAdult: true);
+        // Only a title the app did not know as 18+ is still there to tap.
+        settings.globalMainAnime.value = _storedBeforeTheFlag();
         await pump(tester);
         await tester.tap(card);
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(resumed, isEmpty);
         // What the notice's Unlock runs once the phone has confirmed.
         mode.setEnabled(true);
@@ -707,15 +713,15 @@ void main() {
         expect(find.byType(CircularProgressIndicator), findsNothing);
       });
 
-      testWidgets('${entry.key}: a title on the known list is refused',
+      testWidgets('${entry.key}: a title that joins the known list leaves',
           (tester) async {
-        titles.mark(_path, adult: true);
         settings.globalMainAnime.value = _storedBeforeTheFlag();
         await pump(tester);
-        await tester.tap(card);
+        expect(card, findsOneWidget);
+        titles.mark(_path, adult: true);
         await tester.pump();
+        expect(card, findsNothing);
         expect(resumed, isEmpty);
-        expect(notices, hasLength(1));
         expect(fetched, isEmpty);
       });
     }

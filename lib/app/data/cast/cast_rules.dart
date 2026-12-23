@@ -244,6 +244,13 @@ class LastCast {
   final String nextPath;
   final String nextLabel;
 
+  /// The title it belongs to (its detail path or Sub/Dub id) and whether
+  /// that title is 18+, as the cast knew them: what the 18+ lock goes by to
+  /// keep the offer off Home. Empty and false on a record stored before
+  /// these were kept.
+  final String titlePath;
+  final bool isAdult;
+
   const LastCast({
     required this.episodeKey,
     required this.series,
@@ -254,6 +261,8 @@ class LastCast {
     required this.savedAt,
     this.nextPath = '',
     this.nextLabel = '',
+    this.titlePath = '',
+    this.isAdult = false,
   });
 
   bool freshAt(DateTime now) =>
@@ -269,6 +278,8 @@ class LastCast {
         savedAt: now,
         nextPath: nextPath,
         nextLabel: nextLabel,
+        titlePath: titlePath,
+        isAdult: isAdult,
       );
 
   Map<String, Object> toJson() => {
@@ -281,6 +292,8 @@ class LastCast {
         'at': savedAt.millisecondsSinceEpoch,
         'nextPath': nextPath,
         'nextLabel': nextLabel,
+        'title': titlePath,
+        'adult': isAdult,
       };
 
   static LastCast? tryFrom(Object? raw) {
@@ -300,6 +313,8 @@ class LastCast {
       savedAt: DateTime.fromMillisecondsSinceEpoch(at),
       nextPath: str(raw['nextPath']),
       nextLabel: str(raw['nextLabel']),
+      titlePath: str(raw['title']),
+      isAdult: raw['adult'] == true,
     );
   }
 }

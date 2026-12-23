@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/manga/manga_adult.dart';
 import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
 import 'package:suraj_anime/app/data/manga/manga_local.dart';
 import 'package:suraj_anime/app/data/manga/manga_shared.dart';
@@ -14,6 +15,7 @@ import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/app_identity.dart';
 import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
+import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/app/views/views/download_poster.dart';
 import 'package:suraj_anime/theme/kiro_tokens.dart';
@@ -195,9 +197,36 @@ bool Function(DownloadItem) offlineWatchedLookup() {
   return (item) => downloads.watchedToEnd(item.key);
 }
 
-List<MangaDlTitle> _mangaTitles() => Get.isRegistered<MangaDownloads>()
+List<MangaDlTitle> _storedManga() => Get.isRegistered<MangaDownloads>()
     ? Get.find<MangaDownloads>().titles()
     : const [];
+
+/// [buildOfflineHome] from what the viewer is shown, so a title the 18+ lock
+/// hides is in no section, search or count. Only the storage figures count
+/// everything on the device. Read in an Obx it follows the downloads, the
+/// manga index and the lock.
+OfflineHomeModel _shownModel(
+  DownloadService downloads, {
+  required WatchSpotOf spotOf,
+  required WatchedOf watchedOf,
+  String query = '',
+}) {
+  followMangaAdultLock();
+  final stored = _storedManga();
+  return buildOfflineHome(
+    items: downloads.shownItems,
+    manga: mangaShown(stored, (t) => t.slug),
+    storedItems: downloads.items,
+    storedManga: stored,
+    spotOf: spotOf,
+    watchedOf: watchedOf,
+    query: query,
+  );
+}
+
+/// How many downloads [_shownModel] leaves out: episodes and chapters.
+int _hiddenDownloads(DownloadService downloads) =>
+    downloads.hiddenCount + hiddenMangaChapters();
 
 class _DownloadsLive extends StatelessWidget {
   final OfflineModeService mode;
@@ -219,15 +248,15 @@ class _DownloadsLive extends StatelessWidget {
       // Items for the lists, the rev for "14m left" after playback, the
       // manga index through titles().
       downloads.watchProgressRev.value;
-      final model = buildOfflineHome(
-        items: downloads.items,
-        manga: _mangaTitles(),
+      final model = _shownModel(
+        downloads,
         spotOf: downloads.watchPosition,
         watchedOf: offlineWatchedLookup(),
         query: query,
       );
       return OfflineDownloadsBody(
         model: model,
+        hiddenCount: _hiddenDownloads(downloads),
         filter: filter,
         query: query,
         banner: OfflineStatusLive(mode: mode),
@@ -273,14 +302,14 @@ class _StorageLive extends StatelessWidget {
   Widget build(BuildContext context) {
     final downloads = Get.find<DownloadService>();
     return Obx(() {
-      final model = buildOfflineHome(
-        items: downloads.items,
-        manga: _mangaTitles(),
+      final model = _shownModel(
+        downloads,
         spotOf: (_) => null,
         watchedOf: (_) => false,
       );
       return OfflineStorageTab(
         model: model,
+        hiddenCount: _hiddenDownloads(downloads),
         manual: mode.state.value.manual,
         onManual: mode.setManual,
         onManage: () => Get.toNamed(Routes.DOWNLOADS),
@@ -690,6 +719,10 @@ class OfflineDownloadsBody extends StatelessWidget {
   final ValueChanged<DownloadItem> onRemove;
   final ValueChanged<OfflineManga> onOpenManga;
 
+  /// How many downloads the 18+ lock keeps out of [model]. Said in one line
+  /// at the end: offline there is no other way to the phone's lock.
+  final int hiddenCount;
+
   const OfflineDownloadsBody({
     super.key,
     required this.model,
@@ -701,6 +734,7 @@ class OfflineDownloadsBody extends StatelessWidget {
     required this.onRemove,
     required this.onOpenManga,
     this.query = '',
+    this.hiddenCount = 0,
   });
 
   static const _gapSection = SliverToBoxAdapter(
@@ -832,6 +866,11 @@ class OfflineDownloadsBody extends StatelessWidget {
           ));
         }
       }
+    }
+    if (hiddenCount > 0) {
+      slivers
+        ..add(_gapSection)
+        ..add(SliverToBoxAdapter(child: AdultHiddenNote(count: hiddenCount)));
     }
     return CustomScrollView(
       key: const PageStorageKey('offline-downloads'),
@@ -1403,12 +1442,17 @@ class OfflineStorageTab extends StatelessWidget {
   final ValueChanged<bool> onManual;
   final VoidCallback onManage;
 
+  /// How many downloads the 18+ lock keeps out of the counts here. The bytes
+  /// include them, so the line that says so stands under the figures.
+  final int hiddenCount;
+
   const OfflineStorageTab({
     super.key,
     required this.model,
     required this.manual,
     required this.onManual,
     required this.onManage,
+    this.hiddenCount = 0,
   });
 
   @override
@@ -1444,6 +1488,10 @@ class OfflineStorageTab extends StatelessWidget {
             mutedStyle: muted,
           ),
         ]),
+        if (hiddenCount > 0) ...[
+          const SizedBox(height: KiroTokens.gutterMd),
+          AdultHiddenNote(count: hiddenCount),
+        ],
         const SizedBox(height: KiroTokens.gutterXl),
         _Card(children: [
           InkWell(

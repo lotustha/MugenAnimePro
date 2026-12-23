@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/views/views/app_notice.dart';
 import 'package:suraj_anime/widget/small_anime_list_grid_view.dart';
 
@@ -68,16 +69,17 @@ class WatchAnimeHistoryView extends GetView<WatchAnimeHistoryController> {
             ),
           ],
         ),
-        body: Obx(
-          () => watchAnimeHistoryController
-                  .localStorageService.myWatchedHistoryList.isNotEmpty
+        body: Obx(() {
+          // Without the titles the 18+ lock hides while 18+ mode is off.
+          final history = watchAnimeHistoryController
+              .localStorageService.shownWatchedHistory;
+          return history.isNotEmpty
               ? Padding(
                   padding: EdgeInsets.only(
                       bottom: MediaQuery.paddingOf(context).bottom),
                   child: KiroPosterTextClamp(
                     child: SmallAnimeListGridView(
-                      animeList: watchAnimeHistoryController
-                          .localStorageService.myWatchedHistoryList,
+                      animeList: history,
                       width: width,
                       height: height,
                       isManga: false,
@@ -88,8 +90,8 @@ class WatchAnimeHistoryView extends GetView<WatchAnimeHistoryController> {
                   icon: Icons.history_rounded,
                   title: 'No history yet',
                   body: 'Episodes you watch show up here.',
-                ),
-        ),
+                );
+        }),
       ),
     );
   }

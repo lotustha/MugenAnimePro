@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/data/api_transport.dart';
+import 'package:suraj_anime/app/data/manga/manga_adult.dart';
 import 'package:suraj_anime/app/data/manga/manga_local.dart';
 import 'package:suraj_anime/app/data/manga/manga_api.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
@@ -349,11 +350,15 @@ class MangaHomeController extends GetxController {
 
   // ---- recommendations -----------------------------------------------------
 
-  /// "Because you read [recSeed]": hidden (empty) below [mangaRecMinCards].
+  /// "Because you read [recSeed]": hidden (empty) below [mangaRecMinCards],
+  /// and while the seed, which the row is named after, is closed to the
+  /// viewer (marked 18+, with 18+ mode off).
   List<MangaCard> get becauseRow {
+    followMangaAdultLock();
     final ex = recExclude.value;
     final seed = recSeed.value;
     if (ex == null || seed == null) return const [];
+    if (mangaTitleLocked(seed.slug)) return const [];
     final raw = _recsByGenres[genreSeedKey(seed.genres)] ?? const [];
     final row = ex.apply(raw, seed.slugs);
     return row.length < mangaRecMinCards ? const [] : row;
@@ -418,10 +423,12 @@ class MangaHomeController extends GetxController {
     ]);
   }
 
-  /// The most recent continue entry (else history), with its top two genres.
+  /// The most recent continue entry (else history) that is not closed to the
+  /// viewer now, with its top two genres.
   Future<MangaRecSeed?> _seed(List<MangaContinueEntry> cont,
       List<MangaContinueEntry> hist) async {
-    final entry = cont.isNotEmpty ? cont.first : hist.firstOrNull;
+    final entry = mangaShown(cont, (e) => e.slug).firstOrNull ??
+        mangaShown(hist, (e) => e.slug).firstOrNull;
     if (entry == null || entry.slug.trim().isEmpty) return null;
     final d = await _detail(entry.slug);
     if (d == null) return null;

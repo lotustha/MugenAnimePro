@@ -17,6 +17,7 @@ import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
     show audioLanguageCode;
 import 'package:suraj_anime/app/modules/watch-anime/playback/playback_resolver.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/stream_proxy.dart';
+import 'package:suraj_anime/app/utils/adult_hidden.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/adult_titles.dart';
@@ -201,10 +202,18 @@ class CastService extends GetxService {
 
   /// The Home bar's offer after a restart: the session came back, but not
   /// the stream (it ran through this phone, which restarted).
-  bool get canResume =>
-      resumeOffer.value &&
-      media.value == null &&
-      (lastCast.value?.freshAt(DateTime.now()) ?? false);
+  ///
+  /// Not for an episode of a title that is closed to this viewer now (18+,
+  /// with 18+ mode off): the bar would put its poster and name on Home.
+  bool get canResume {
+    followAdultLock();
+    final last = lastCast.value;
+    return resumeOffer.value &&
+        media.value == null &&
+        last != null &&
+        last.freshAt(DateTime.now()) &&
+        !adultTitleLocked(isAdult: last.isAdult, path: last.titlePath);
+  }
 
   /// The app was closed while it was casting: the last cast is offered
   /// back on Home, once. The TV's session does not come back by itself
@@ -608,6 +617,8 @@ class CastService extends GetxService {
           savedAt: DateTime.now(),
           nextPath: m.nextPath,
           nextLabel: m.nextLabel,
+          titlePath: m.titlePath,
+          isAdult: m.isAdult,
         ),
         now: true);
     _loadedUrl = url;

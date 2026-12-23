@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/manga/image_headers.dart';
+import 'package:suraj_anime/app/data/manga/manga_adult.dart';
 import 'package:suraj_anime/app/data/manga/manga_models.dart';
 import 'package:suraj_anime/app/data/manga/manga_shared.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/home_row.dart';
@@ -245,7 +246,8 @@ class MangaGenreChips extends GetView<MangaHomeController> {
 /// "Continue reading" in the anime Home's Continue watching cards (256 wide,
 /// 16:9 art, CH badge, progress along the foot), the streak at the right of
 /// the heading. Hidden when signed out, or with nothing in progress and no
-/// streak.
+/// streak. A title the 18+ lock hides is not on it, and one with nothing
+/// else in progress reads as nothing in progress.
 class MangaContinueSection extends GetView<MangaHomeController> {
   const MangaContinueSection({super.key});
 
@@ -287,9 +289,12 @@ class MangaContinueSection extends GetView<MangaHomeController> {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final entries = controller.continueEntries.value;
+      followMangaAdultLock();
+      final entries = mangaShown(
+          controller.continueEntries.value ?? const <MangaContinueEntry>[],
+          (e) => e.slug);
       final streak = controller.streak.value;
-      final hasEntries = entries != null && entries.isNotEmpty;
+      final hasEntries = entries.isNotEmpty;
       final showStreak = streak != null &&
           (streak.current > 0 ||
               streak.best > 0 ||

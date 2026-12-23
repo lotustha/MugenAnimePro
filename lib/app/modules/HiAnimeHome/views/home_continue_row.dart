@@ -6,15 +6,16 @@ import 'package:suraj_anime/app/data/storage_service_provider.dart';
 import 'package:suraj_anime/app/model/full_anime_detail.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/modules/HiAnimeHome/views/home_row.dart';
+import 'package:suraj_anime/app/modules/HiAnimeHome/views/kiro/kiro_continue_watching.dart'
+    show resumeEntries;
 import 'package:suraj_anime/app/modules/watch_anime_history/bindings/watch_anime_history_binding.dart';
 import 'package:suraj_anime/app/modules/watch_anime_history/views/watch_anime_history_view.dart';
+import 'package:suraj_anime/app/utils/adult_hidden.dart';
 import 'package:suraj_anime/app/views/views/adult_lock_guard.dart';
 import 'package:suraj_anime/theme/app_color.dart';
 import 'package:suraj_anime/widget/ui/poster_card.dart';
 import 'package:suraj_anime/widget/ui/section_header.dart';
 import 'package:suraj_anime/widget/ui/ui_tokens.dart';
-
-const int _kMaxHistory = 15;
 
 /// Test seam: where the in-progress card goes (the router otherwise).
 @visibleForTesting
@@ -22,7 +23,9 @@ void Function(SmallAnimeDetail? short, Anime? main)? continueRowResumeOverride;
 
 /// "Continue watching": the in-progress title first (progress bar, `E<n>`, a
 /// clear button, tap resumes), then the watch history deduped by title. History
-/// posters open the preview sheet. Renders nothing when both are empty.
+/// posters open the preview sheet. Renders nothing when both are empty. The
+/// cards are [resumeEntries], the same as the Kiro strip's, so a title the
+/// 18+ lock hides is in neither.
 class HomeContinueRow extends StatelessWidget {
   const HomeContinueRow({super.key});
 
@@ -31,23 +34,16 @@ class HomeContinueRow extends StatelessWidget {
     final settings = Get.find<GlobalSettingsProvider>();
     final storage = Get.find<LocalStorageService>();
     return Obx(() {
-      final main = settings.globalMainAnime.value;
-      final short = settings.globalShortAnimeDetail.value;
-      final seen = <String>{
-        if (main != null) main.title,
-        if (main != null && short != null) short.title,
-      };
-      final history = <SmallAnimeDetail>[];
-      for (final item in storage.myWatchedHistoryList) {
-        if (history.length >= _kMaxHistory) break;
-        if (seen.add(item.title)) history.add(item);
-      }
-      final hasProgress = main != null;
-      if (!hasProgress && history.isEmpty) return const SizedBox.shrink();
+      followAdultLock();
+      final entries = resumeEntries(
+        short: settings.globalShortAnimeDetail.value,
+        main: settings.globalMainAnime.value,
+        history: storage.myWatchedHistoryList.toList(),
+      );
+      if (entries.isEmpty) return const SizedBox.shrink();
 
       final size = homePosterSize(context);
       final pad = pageGutter(context);
-      final count = history.length + (hasProgress ? 1 : 0);
       return Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Column(
@@ -70,19 +66,19 @@ class HomeContinueRow extends StatelessWidget {
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
                 padding: EdgeInsets.symmetric(horizontal: pad),
-                itemCount: count,
+                itemCount: entries.length,
                 itemBuilder: (context, i) {
+                  final entry = entries[i];
                   final Widget card;
-                  if (hasProgress && i == 0) {
+                  if (entry.inProgress) {
                     card = _InProgressCard(
                       settings: settings,
                       width: size.width,
                       height: size.height,
                     );
                   } else {
-                    final item = history[i - (hasProgress ? 1 : 0)];
                     card = HomePosterCard(
-                      card: MixedCard(item),
+                      card: MixedCard(entry.item),
                       showBadges: false,
                       width: size.width,
                       height: size.height,

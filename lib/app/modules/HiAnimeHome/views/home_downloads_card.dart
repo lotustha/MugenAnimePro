@@ -26,8 +26,10 @@ class DownloadsHomeSection extends StatelessWidget {
       // Track items, active-download progress, and watch-position changes.
       downloads.watchProgressRev.value;
       downloads.progress.length;
-      if (downloads.items.isEmpty) return const SizedBox.shrink();
-      final groups = groupDownloads(downloads.items);
+      // Without the titles the 18+ lock hides: the shelf goes with them.
+      final shown = downloads.shownItems;
+      if (shown.isEmpty) return const SizedBox.shrink();
+      final groups = groupDownloads(shown);
       if (groups.isEmpty) return const SizedBox.shrink();
       // The tablet gutter on a tablet; a phone keeps 16 however it is held.
       final pad = context.isTabletUi ? kPageGutterTablet : kPageGutter;

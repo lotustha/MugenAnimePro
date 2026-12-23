@@ -4,11 +4,13 @@ import 'package:get/get.dart';
 import 'package:suraj_anime/app/data/manga/image_headers.dart';
 import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
 import 'package:suraj_anime/app/data/offline/download_index.dart';
+import 'package:suraj_anime/app/data/offline/download_service.dart';
 import 'package:suraj_anime/app/data/offline/offline_mode_service.dart';
 import 'package:suraj_anime/app/model/download_item.dart';
 import 'package:suraj_anime/app/modules/settings/views/settings_view.dart'
     show OfflineModeRow;
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/views/views/adult_mode_widgets.dart';
 import 'package:suraj_anime/widget/ui/adaptive.dart';
 import 'package:suraj_anime/widget/ui/section_header.dart';
 
@@ -53,15 +55,34 @@ class DownloadsView extends GetView<DownloadsController> {
           const SizedBox(height: 4),
           Expanded(
             child: Obx(() {
-              final total = controller.downloads.items.length;
+              // What is listed leaves out the titles the 18+ lock hides; one
+              // line under the list says how many downloads that is, with
+              // the way back.
+              final total = controller.downloads.shownItems.length;
               final manga = mangaDownloadTitles();
+              final hidden =
+                  controller.downloads.hiddenCount + hiddenMangaChapters();
               if (total == 0 && manga.isEmpty) {
-                return const KiroEmptyState(
+                const empty = KiroEmptyState(
                   icon: Icons.download_for_offline_outlined,
                   title: 'No downloads yet',
                   body:
                       'Tap the download icon on any episode to\nsave it here and watch offline.',
                 );
+                if (hidden == 0) return empty;
+                return LayoutBuilder(builder: (context, box) {
+                  final inset = _sideInset(context, box.maxWidth);
+                  return Column(
+                    children: [
+                      const Expanded(child: empty),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(inset, 0, inset,
+                            24 + MediaQuery.paddingOf(context).bottom),
+                        child: AdultHiddenNote(count: hidden),
+                      ),
+                    ],
+                  );
+                });
               }
               final groups = controller.groups;
               if (groups.isEmpty && manga.isEmpty) {
@@ -72,18 +93,26 @@ class DownloadsView extends GetView<DownloadsController> {
                 );
               }
               // Anime groups, then the Manga section (when anything of
-              // manga is downloaded) as the last item.
+              // manga is downloaded), then the line about hidden downloads.
               final hasManga = manga.isNotEmpty;
+              final noteAt = groups.length + (hasManga ? 1 : 0);
               return LayoutBuilder(builder: (context, box) {
                 final inset = _sideInset(context, box.maxWidth);
                 return ListView.builder(
                   physics: const BouncingScrollPhysics(),
                   padding: EdgeInsets.fromLTRB(inset, 4, inset,
                       24 + MediaQuery.paddingOf(context).bottom),
-                  itemCount: groups.length + (hasManga ? 1 : 0),
-                  itemBuilder: (_, i) => i < groups.length
-                      ? _AnimeSection(group: groups[i])
-                      : const MangaDownloadsSection(),
+                  itemCount: noteAt + (hidden > 0 ? 1 : 0),
+                  itemBuilder: (_, i) {
+                    if (i < groups.length) {
+                      return _AnimeSection(group: groups[i]);
+                    }
+                    if (i < noteAt) return const MangaDownloadsSection();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: KiroTokens.gutterMd),
+                      child: AdultHiddenNote(count: hidden),
+                    );
+                  },
                 );
               });
             }),
@@ -138,7 +167,9 @@ class _SearchBarState extends State<_SearchBar> {
   Widget build(BuildContext context) {
     // Only useful once there's something to search.
     return Obx(() {
-      if (controller.downloads.items.isEmpty) return const SizedBox.shrink();
+      if (controller.downloads.shownItems.isEmpty) {
+        return const SizedBox.shrink();
+      }
       return LayoutBuilder(builder: (context, box) {
         final inset = _sideInset(context, box.maxWidth);
         return Padding(
@@ -167,7 +198,9 @@ class _FilterChips extends GetView<DownloadsController> {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      if (controller.downloads.items.isEmpty) return const SizedBox.shrink();
+      if (controller.downloads.shownItems.isEmpty) {
+        return const SizedBox.shrink();
+      }
       final current = controller.filter.value;
       return SizedBox(
         height: 44,
@@ -450,10 +483,10 @@ class _StatusLine extends GetView<DownloadsController> {
 
 // ---- manga -------------------------------------------------------------------
 
-/// Downloaded manga titles; empty when the manga downloader isn't running.
-/// Reactive inside an `Obx`.
+/// Downloaded manga titles, without the ones the 18+ lock hides; empty when
+/// the manga downloader isn't running. Reactive inside an `Obx`.
 List<MangaDlTitle> mangaDownloadTitles() => Get.isRegistered<MangaDownloads>()
-    ? Get.find<MangaDownloads>().titles()
+    ? Get.find<MangaDownloads>().shownTitles()
     : const [];
 
 /// The Downloads page's "Manga" section: one row per downloaded title,

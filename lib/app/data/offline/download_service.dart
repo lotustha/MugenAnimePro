@@ -25,6 +25,7 @@ import 'package:suraj_anime/app/model/episode_info.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/audio_track_picker.dart'
     show preferredAudioLanguage, sessionAudioPick;
 import 'package:suraj_anime/app/routes/app_pages.dart';
+import 'package:suraj_anime/app/utils/adult_hidden.dart';
 import 'package:suraj_anime/app/utils/adult_lock.dart';
 import 'package:suraj_anime/app/utils/adult_mode.dart';
 import 'package:suraj_anime/app/utils/adult_titles.dart';
@@ -1381,4 +1382,23 @@ class _DownloadPlan {
     this.resolution,
     this.subtitles,
   });
+}
+
+/// The downloads as the viewer is shown them.
+///
+/// An extension, not members: both are plain reads of [DownloadService.items],
+/// and a test's stand-in for the service gets them for free.
+extension ShownDownloads on DownloadService {
+  /// [items] without the episodes of a title that is closed to the viewer
+  /// now ([downloadLocked]: 18+, with 18+ mode off). The pages that list
+  /// downloads read this. [items] itself stays whole: it is the index of
+  /// what is on disk, the queue, and what the players look an episode up
+  /// in. Read in an Obx it follows the list, the mode and the known 18+ set.
+  List<DownloadItem> get shownItems {
+    followAdultLock();
+    return downloadsShown(items);
+  }
+
+  /// How many of [items] the lists leave out ([shownItems]).
+  int get hiddenCount => items.length - shownItems.length;
 }

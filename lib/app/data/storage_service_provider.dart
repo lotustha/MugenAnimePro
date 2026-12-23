@@ -20,6 +20,7 @@ import 'package:suraj_anime/app/model/server_config.dart';
 import 'package:suraj_anime/app/model/small_anime_detail.dart';
 import 'package:suraj_anime/app/utils/account_deletion.dart';
 import 'package:suraj_anime/app/utils/account_sync.dart';
+import 'package:suraj_anime/app/utils/adult_hidden.dart';
 import 'package:suraj_anime/app/utils/crash_reporting.dart';
 import 'package:suraj_anime/app/utils/preferred_language.dart';
 
@@ -1196,4 +1197,26 @@ class PendingRemovals {
         favouritesCleared: favourites ? true : null,
         historyCleared: history ? true : null,
       );
+}
+
+/// The saved lists as the viewer is shown them.
+///
+/// An extension, not members: the lists are plain reads of the service's
+/// own fields, and a test's stand-in for the service gets them for free.
+extension ShownTitles on LocalStorageService {
+  /// [myAnimeList] without the titles that are closed to the viewer now
+  /// (18+, with 18+ mode off). Every page that lists the saved titles reads
+  /// this; everything that stores, syncs or looks a title up reads
+  /// [myAnimeList], which is never filtered. Read in an Obx it follows the
+  /// list, the mode and the known 18+ set.
+  List<SmallAnimeDetail> get shownAnimeList {
+    followAdultLock();
+    return titlesShown(myAnimeList);
+  }
+
+  /// [myWatchedHistoryList] the same way (see [shownAnimeList]).
+  List<SmallAnimeDetail> get shownWatchedHistory {
+    followAdultLock();
+    return titlesShown(myWatchedHistoryList);
+  }
 }

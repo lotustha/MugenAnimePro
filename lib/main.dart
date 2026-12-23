@@ -25,6 +25,7 @@ import 'package:suraj_anime/app/data/firebase_storage.dart';
 import 'package:suraj_anime/app/data/global_settings_provider.dart';
 import 'package:suraj_anime/app/data/notification_service_provider.dart';
 import 'package:suraj_anime/app/data/storage_service_provider.dart';
+import 'package:suraj_anime/app/data/manga/manga_adult.dart';
 import 'package:suraj_anime/app/data/manga/manga_local.dart';
 import 'package:suraj_anime/app/data/manga/manga_downloads.dart';
 import 'package:suraj_anime/generated/locales.g.dart';
@@ -196,6 +197,9 @@ Future<void> ensureInitialized() async {
   // The titles known to be 18+, read once here so no page reads storage to
   // decide whether a title is locked.
   AdultTitles.load();
+  // The manga marked 18+, the same way: the lists of the viewer's own manga
+  // leave the closed ones out from the first frame.
+  MangaAdultGate.load();
   // Every player's audio order: the preferred language, and the last track
   // changed to by hand, kept across launches.
   final box = GetStorage();
