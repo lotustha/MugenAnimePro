@@ -808,6 +808,53 @@ void main() {
         await t.pump(const Duration(seconds: 5));
       });
 
+      testWidgets(
+          'details that did not come the first time: Retry brings the '
+          'thread the tap was for, once', (t) async {
+        final c = await _pump(t, fail: true, openComments: intent);
+        await t.pump(const Duration(seconds: 7));
+        expect(_threads, isEmpty);
+
+        c.fail = false;
+        _detailsGate = Completer<void>();
+        await t.tap(find.text('Retry'));
+        await t.pump();
+        expect(c.detailCalls, 2);
+        expect(_threads, isEmpty, reason: 'nobody knows yet if it is 18+');
+
+        _detailsGate!.complete();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expect(_threads, [intent]);
+        expectOpen();
+        expect(lock.prompts, 0);
+        await t.pump(const Duration(milliseconds: 300));
+        expect(_threads, hasLength(1), reason: 'opened once');
+      });
+
+      testWidgets(
+          'details that did not come the first time, of a title that turns '
+          'out 18+: Retry shows the locked page and no thread', (t) async {
+        final c = await _pump(t,
+            fail: true, details: _details(isAdult: true), openComments: intent);
+        await t.pump(const Duration(seconds: 7));
+
+        c.fail = false;
+        await t.tap(find.text('Retry'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expectClosed();
+        expect(_threads, isEmpty);
+        expect(lock.prompts, 0);
+
+        // Unlocking later does not bring the old tap back.
+        mode.setEnabled(true);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expectOpen();
+        expect(_threads, isEmpty);
+      });
+
       testWidgets('an ordinary open of the page opens no thread', (t) async {
         await _pump(t);
         expect(_threads, isEmpty);
@@ -1028,6 +1075,27 @@ void main() {
           c.fail = false;
           await tap(t, _item);
           expect(c.detailCalls, 2);
+          expect(_threads, hasLength(1));
+          expect(_threads.single.targetId, episode);
+        });
+
+        testWidgets(
+            'the open title\'s details fail again: nothing opens, the page '
+            'says it could not load, and Retry is the way back to the '
+            'thread', (t) async {
+          final c = await _pump(t, pushed: true, fail: true);
+          await t.pump(const Duration(seconds: 7));
+          await tap(t, _item);
+          expect(c.detailCalls, 2);
+          expect(_threads, isEmpty);
+          expect(find.text("Couldn't load this title"), findsOneWidget);
+          await t.pump(const Duration(seconds: 7));
+
+          c.fail = false;
+          await t.tap(find.text('Retry'));
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 300));
+          expect(c.detailCalls, 3);
           expect(_threads, hasLength(1));
           expect(_threads.single.targetId, episode);
         });

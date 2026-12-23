@@ -293,9 +293,9 @@ class AnimeDetailController extends GetxController {
     _releaseCommentsIntent();
     if (_commentsIntent == null || isLoadingDetails.value) return;
     // Neither open nor about to be known: the details failed, so nothing
-    // would ever decide it. The tap asks for them again, and the thread
-    // opens if they come this time; if they do not, the page says so and
-    // the thread goes (see [getAnimeDetails]).
+    // would decide it. The tap asks for them again, and the thread opens if
+    // they come this time; if they do not, the page says so and the thread
+    // waits for the page's own Retry (see [getAnimeDetails]).
     if (loadFailed.value) {
       retry();
     } else {
@@ -526,9 +526,10 @@ class AnimeDetailController extends GetxController {
       loadFailed.value = true;
       // Still unknown whether this title is 18+: its rating and comments
       // stay unasked, and their placeholders come down. A thread asked for
-      // by a notification is not opened on a guess either.
+      // by a notification is not opened on a guess either, and is not
+      // forgotten: it stays for Retry ([retry]), whose answer opens it, or
+      // drops it if the title turns out closed.
       _loadSocialWhenOpen();
-      _commentsIntent = null;
       // Reported, because catching it hid it. The notice below blames the
       // connection, and the time it was wrong nobody could tell: a favourite
       // with an absolute detailUrl fetched the source site's html, the parser
