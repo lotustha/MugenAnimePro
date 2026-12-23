@@ -2618,6 +2618,7 @@ class WatchAnimeController extends GetxController
           savedIsFiled: savedIsFiled,
           hindiCatalogue: hindiTitle,
           preferredLanguage: preferredAudioLanguage,
+          preferDirect: viewerWantsNative || castingHere,
         ) ??
         _noServer;
 

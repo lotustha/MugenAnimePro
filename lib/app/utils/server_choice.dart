@@ -94,6 +94,9 @@ bool hasPlayableServer(EpisodeInfo info) {
 /// `ta`). Where no pick of theirs applies, it picks the server
 /// ([serverForLanguage]) before [defaultServer] does. Null (never asked, or
 /// Skip) is today's rule.
+///
+/// [preferDirect] is for a viewer on the built-in player, or casting: see
+/// [serverForLanguage].
 Server? chooseServer(
   EpisodeInfo info,
   Server? saved, {
@@ -101,10 +104,11 @@ Server? chooseServer(
   bool savedIsFiled = true,
   bool hindiCatalogue = false,
   String? preferredLanguage,
+  bool preferDirect = false,
 }) {
   Server? fallback() =>
       serverForLanguage(info, preferredLanguage,
-          hindiCatalogue: hindiCatalogue) ??
+          hindiCatalogue: hindiCatalogue, preferDirect: preferDirect) ??
       defaultServer(info);
 
   var pick = saved;
@@ -130,6 +134,23 @@ Server? chooseServer(
 /// picks the track ([pickStartAudio]).
 const kMultiAudioServerLanguages = <String>{'hi', 'en', 'ja', 'ta', 'te'};
 
+/// The languages for which the multi-audio server may stand in for a
+/// web-only server named in them ([serverForLanguage], `preferDirect`).
+///
+/// Measured on 158 live episodes (2026-12-23): where the list names one of
+/// these, the multi-audio stream carries it too (253 of 254 times). Japanese
+/// is carried as well but left out: its viewers read subtitles, and the
+/// multi-audio stream's are drawn by the host's own page only, not by the
+/// built-in player.
+const _directStandInLanguages = <String>{'en', 'ta', 'te'};
+
+/// Whether the app can play [server] itself: an HLS source, or a fireplayer
+/// embed whose stream it looks up. Anything else plays only in the host's
+/// own page.
+bool _hasDirectStream(Server server) =>
+    server.sources.any((s) => s.type == 'hls' && s.file.isNotEmpty) ||
+    fireplayerVideoId(server.serverId) != null;
+
 /// The server of [info] for a viewer who watches in [language] (a code), or
 /// null when the language picks none and the default should.
 ///
@@ -146,10 +167,18 @@ const kMultiAudioServerLanguages = <String>{'hi', 'en', 'ja', 'ta', 'te'};
 /// first, as the catalogue is Hindi and the multi-audio server always has
 /// it. Null when none is. A language the app was not built with is matched
 /// by the name in the server's list ([audioLanguageWord]).
+///
+/// [preferDirect]: the server is for the built-in player (or a TV), which
+/// needs a direct stream. When the server named in the language plays only in
+/// its host's page and the multi-audio one has a direct stream, the
+/// multi-audio one is taken instead ([_directStandInLanguages]) and the
+/// player starts it on that language's track. Without it, choosing English
+/// put every Hindi title in the host's web player.
 Server? serverForLanguage(
   EpisodeInfo info,
   String? language, {
   required bool hindiCatalogue,
+  bool preferDirect = false,
 }) {
   final code = audioLanguageCode(language);
   if (code == null) return null;
@@ -170,6 +199,14 @@ Server? serverForLanguage(
       if (named(s) || bare(s)) return s;
     }
     return null;
+  }
+  if (preferDirect && _directStandInLanguages.contains(code)) {
+    for (final s in offered) {
+      if (named(s) && _hasDirectStream(s)) return s;
+    }
+    for (final s in offered) {
+      if (bare(s) && _hasDirectStream(s)) return s;
+    }
   }
   for (final s in offered) {
     if (named(s)) return s;

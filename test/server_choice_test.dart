@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
 import 'package:suraj_anime/app/modules/watch-anime/playback/player_format.dart'
     show extraLanguageNameLookup;
+import 'package:suraj_anime/app/modules/watch-anime/playback/playback_resolver.dart';
 import 'package:suraj_anime/app/utils/server_choice.dart';
 
 Server _s(String type, String label) =>
@@ -193,6 +194,67 @@ void main() {
                   hindiCatalogue: true, preferredLanguage: 'hi')
               ?.label,
           'Server 1');
+    });
+
+    group('Hindi title, for the built-in player (preferDirect)', () {
+      // What the backend sends for most episodes: the multi-audio stream,
+      // then one web-only server per language.
+      const abyss = 'https://player.abyssplayer.com/G7JIrbOhL?p=1';
+      final info = _hindi([
+        _h(1, '', _fire),
+        _h(2, 'Hindi', abyss),
+        _h(3, 'Tamil', abyss),
+        _h(4, 'Telugu', abyss),
+        _h(5, 'English', abyss),
+        _h(6, 'Japanese', abyss),
+        _h(7, 'Malayalam', abyss),
+      ]);
+      String? pick(EpisodeInfo info, String? code,
+              {bool direct = true, Server? saved}) =>
+          chooseServer(info, saved,
+                  hindiCatalogue: true,
+                  preferredLanguage: code,
+                  preferDirect: direct)
+              ?.label;
+
+      test('the multi-audio stream, not the web-only server of the language',
+          () {
+        for (final code in ['en', 'ta', 'te', 'hi', null]) {
+          expect(pick(info, code), 'Server 1', reason: '$code');
+        }
+      });
+
+      test('Japanese and languages the stream may lack keep their server', () {
+        expect(pick(info, 'ja'), 'Server 6 Japanese');
+        expect(pick(info, 'ml'), 'Server 7 Malayalam');
+      });
+
+      test('the web player keeps the server named in the language', () {
+        expect(pick(info, 'en', direct: false), 'Server 5 English');
+      });
+
+      test('a server picked by hand still wins', () {
+        expect(pick(info, 'en', saved: _h(5, 'English', abyss)),
+            'Server 5 English');
+      });
+
+      test('a named server that has a direct stream itself is kept', () {
+        final named = _hindi([_h(1, '', _fire), _h(2, 'English', _fire)]);
+        expect(pick(named, 'en'), 'Server 2 English');
+      });
+
+      test('a multi-audio server on a web-only host does not jump ahead', () {
+        final web = _hindi([_h(1, '', abyss), _h(2, 'English', abyss)]);
+        expect(pick(web, 'en'), 'Server 2 English');
+      });
+
+      test('it plays in the built-in player', () async {
+        final server = chooseServer(info, null,
+            hindiCatalogue: true, preferredLanguage: 'en', preferDirect: true)!;
+        final plan = await resolvePlayback(server, PlayerPreference.native,
+            fireplayerLink: (_) async => 'https://cdn.example/master.m3u8');
+        expect(plan, isA<NativePlan>());
+      });
     });
 
     test('Hindi title: Gujarati, a language newer than the first list', () {
