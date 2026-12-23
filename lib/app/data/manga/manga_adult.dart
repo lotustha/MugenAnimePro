@@ -123,6 +123,9 @@ class MangaAdultGate {
   /// Adult and 18+ mode is off.
   bool blocks(String slug) => isAdult(slug) && !_mode.isOn;
 
+  /// Whether 18+ mode is on: no title is closed then, known or not.
+  bool get modeOn => _mode.isOn;
+
   /// True when [slug] may be read or downloaded now; asks first if needed.
   Future<bool> allow(String slug) async {
     if (!blocks(slug)) return true;

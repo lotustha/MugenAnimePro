@@ -131,15 +131,28 @@ class _MangaDetailViewState extends State<MangaDetailView> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // This page's standing in the stack changed (see below): a thread
-    // released while something covered the page opens now.
+    // released while another page covered this one opens now.
     if (_threadWorker == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _showRequestedThread());
   }
 
+  /// Whether another page covers this one. A sheet or a dialog of this page
+  /// does not: the page is still the one on screen under it, and a thread
+  /// held back for it would open by itself when the viewer closed what they
+  /// were reading. Reading the route here makes this page hear when its
+  /// standing changes ([didChangeDependencies]).
+  ///
+  /// GetX names the top page as its current route whatever is drawn over
+  /// that page.
+  bool get _underAnotherPage {
+    final route = ModalRoute.of(context);
+    if (route == null || route.isCurrent) return false;
+    return Get.currentRoute != route.settings.name;
+  }
+
   /// Opens the thread the controller released, once, over this page and
-  /// only while it is the page on screen. Released while the page is
-  /// covered, it stays asked for: reading the route here makes this page
-  /// hear when it is back on top ([didChangeDependencies]).
+  /// only while it is the page on screen. Released while another page
+  /// covers this one, it stays asked for until this page is back on top.
   void _showRequestedThread() {
     if (!mounted || !c.commentsToOpen.value) return;
     final m = c.detail.value;
@@ -147,7 +160,7 @@ class _MangaDetailViewState extends State<MangaDetailView> {
       c.commentsToOpen.value = false;
       return;
     }
-    if (ModalRoute.of(context)?.isCurrent == false) return;
+    if (_underAnotherPage) return;
     c.commentsToOpen.value = false;
     // The sheet talks to the comment service the moment it builds; a push
     // can land before that is registered.

@@ -163,7 +163,8 @@ class MangaDetailController extends GetxController {
   /// The page was opened from a reply notification: its thread opens once
   /// the title has loaded and is not closed to this viewer. An 18+ title
   /// with 18+ mode off stays on its page, where the Comments button offers
-  /// the unlock; a title that did not load opens nothing.
+  /// the unlock. A title that did not load opens nothing yet: the thread
+  /// stays asked for, and the page's Retry ([load]) is what decides it.
   void openCommentsWhenAllowed() {
     _commentsAsked = true;
     if (!loading.value) _releaseComments();
@@ -171,6 +172,10 @@ class MangaDetailController extends GetxController {
 
   void _releaseComments() {
     if (!_commentsAsked) return;
+    // The load failed and can be tried again: nothing is known about the
+    // title yet, so the thread is neither opened on a guess nor forgotten.
+    // A title the server will not serve has no Retry, and its thread goes.
+    if (detail.value == null && failed.value) return;
     _commentsAsked = false;
     if (detail.value == null || MangaAdultGate.instance.blocks(slug)) return;
     commentsToOpen.value = true;

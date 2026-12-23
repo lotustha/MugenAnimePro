@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -17,6 +18,8 @@ import 'package:suraj_anime/app/modules/AnimeDetail/controllers/anime_detail_con
 import 'package:suraj_anime/app/modules/AnimeDetail/views/anime_detail_view.dart';
 import 'package:suraj_anime/app/modules/manga_detail/controllers/manga_detail_controller.dart'
     show kMangaOpenCommentsArg;
+import 'package:suraj_anime/app/modules/manga_detail/views/manga_comments_sheet.dart'
+    show openMangaReplyThread;
 import 'package:suraj_anime/app/data/mugen_api_service.dart';
 import 'package:suraj_anime/app/routes/app_pages.dart';
 import 'package:suraj_anime/app/utils/preferred_language.dart';
@@ -235,11 +238,37 @@ String? mangaSlugFromPush(Map<String, dynamic> data) {
 /// Opens a manga detail from a push. For a reply its comment thread is asked
 /// for in the route arguments ([mangaPushDetailArguments]) and opened by the
 /// page itself, once the title has loaded and is not closed to this viewer;
-/// see [_openCommentTarget].
+/// see [_openCommentTarget]. With a manga's page already on screen the
+/// thread is opened over it instead ([handMangaReplyToOpenDetailPage]).
 void _openMangaTarget(String slug, Map<String, dynamic> data,
     {required bool openSheet}) {
+  if (openSheet &&
+      handMangaReplyToOpenDetailPage(slug,
+          title: (data['title'] ?? '').toString())) {
+    return;
+  }
   Get.toNamed(Routes.MANGA_DETAIL,
       arguments: mangaPushDetailArguments(slug, openSheet: openSheet));
+}
+
+/// A reply's manga thread, when a manga's page is already the page on
+/// screen.
+///
+/// `Get.toNamed` does not push a second copy of the route that is current,
+/// so the page that would have opened the thread is never built. The thread
+/// of [slug] is opened over the page that is there instead, once its title
+/// is known not to be closed to this viewer ([openMangaReplyThread]). True
+/// when the reply was taken care of here.
+///
+/// [currentRoute] replaces the app's own (tests).
+bool handMangaReplyToOpenDetailPage(
+  String slug, {
+  required String title,
+  String? currentRoute,
+}) {
+  if ((currentRoute ?? Get.currentRoute) != Routes.MANGA_DETAIL) return false;
+  unawaited(openMangaReplyThread(slug: slug, title: title));
+  return true;
 }
 
 /// The manga detail's route arguments for a push about [slug]: the bare
