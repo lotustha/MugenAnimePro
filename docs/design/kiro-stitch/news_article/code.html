@@ -1,0 +1,129 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>News Article — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <main class="min-h-[884px] w-full max-w-[390px] mx-auto bg-background flex flex-col gap-gutter-lg px-page-margin py-gutter-md" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <header class="flex items-center justify-between">
+      <button type="button" aria-label="Back" class="w-10 h-10 inline-flex items-center justify-center rounded-full text-on-surface hover:bg-surface-card">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">arrow_back</span>
+      </button>
+      <button type="button" aria-label="Share article" class="w-10 h-10 inline-flex items-center justify-center rounded-full text-on-surface hover:bg-surface-card">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">share</span>
+      </button>
+    </header>
+
+    <img src="https://lh3.googleusercontent.com/aida/ALJJyrDgF7zPKkYWFNdXAMvlGu4l0wh1GP7Ma9uNMDLw4l8xH3UbxkNA0p3m0JjWXC9MTPPpmRvX0QcoAGyo9rzr2zGlJdVjgEyn3IFeKy4SuvQ1Jhj5FoFFHJ28yPY_VAhlM8zyQSJ5vys2IqJh5PNI67VpDLSgj3gaPU1oWRYWKLaxKLvyuCLyKnQ8cWZL_El4HHjHWilqE5Wk7DDKaR8xBBM0LBRAKCw3XVXydkm6WGSyb8lNHqFu" alt="Studio storyboard desk" class="w-full h-52 rounded-card object-cover">
+
+    <article class="flex flex-col gap-gutter-md">
+      <div class="flex flex-col gap-gutter-xs">
+        <span class="font-body text-body-sm text-secondary-text tabular-nums" data-design-text-token="body-sm">6 Dec 2026 • Kiro Editorial</span>
+        <h1 class="font-headline text-headline-lg text-on-surface text-balance" data-design-text-token="headline-lg">Crimson Horizon Season 2 confirmed for Autumn</h1>
+      </div>
+
+      <p class="font-body text-body-lg text-on-surface text-pretty" data-design-text-token="body-lg">
+        The production committee announced a 24-episode second season arriving with day-one Hindi, English, and Japanese audio.
+      </p>
+
+      <p class="font-body text-body-md text-secondary-text text-pretty max-w-prose" data-design-text-token="body-md">
+        Following strong reception across India and Nepal, the returning staff will expand the northern valley arc with hand-painted backgrounds and an original score recorded in Tokyo and Mumbai.
+      </p>
+
+      <div class="grid grid-cols-2 gap-gutter-sm mt-gutter-sm">
+        <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="rounded-full bg-primary text-on-primary py-3.5 font-label text-label-lg">
+          <span data-design-text-token="label-lg">Read story</span>
+        </button>
+        <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-2 rounded-full bg-primary/20 text-primary py-3.5 font-label text-label-lg">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">bookmark_border</span>
+          <span data-design-text-token="label-lg">Save</span>
+        </button>
+      </div>
+    </article>
+  </main>
+
+
+</body></html>

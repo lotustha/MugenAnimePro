@@ -32,6 +32,9 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+# Gradle writes here too, and `/build/` is root-relative so it did not match.
+android/build/
+android/.gradle/
 
 # Symbolication related
 app.*.symbols
@@ -43,8 +46,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+.superpowers/
+cache/manga/
 
-android/build/
-
-# Reference code from another app (suge_anime) — not part of this app
-watch-anime/
+# Release signing: never commit the keystore or its passwords.
+android/key.properties
+*.jks
+*.keystore
+*.jkd

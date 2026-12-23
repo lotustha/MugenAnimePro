@@ -1,0 +1,198 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Watch Page — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <main class="min-h-[884px] w-full max-w-[390px] mx-auto bg-background flex flex-col gap-gutter-lg pb-gutter-xl" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Modern Apple-Style Inline Video Player -->
+    <section class="relative w-full aspect-video bg-surface-card">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrA8xntQW5fvjAzo7g4A1VOXGHiC6vL8WdpgNnLQmIVLSUeILMjAbbEBXaxT7SYqm8XAOAyYNnwCzYJCKMcLclBRjrKMqd2V-5w2naWFeJoPjBCbzuz0a0cuzm3G5JCjd67RfmneJ3O6I_lBZldaSLahndSV4vQUIY_nrQoKVwUoLTIezYVW9kucEai7iAoOUEn5lw2uNzSbwKzseqDtV71C01vhMhORYGe4l2zxLMnkvsPmEJr5FNA1gg" alt="Video frame" class="w-full h-full object-cover">
+      <div class="absolute inset-0 bg-gradient-to-t from-background/90 via-background/20 to-background/60 flex flex-col justify-between p-gutter-sm">
+        <div class="flex items-center justify-between">
+          <button type="button" aria-label="Back" class="w-8 h-8 rounded-full bg-surface-card/85 text-on-surface inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+          </button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" aria-label="AirPlay" class="w-8 h-8 rounded-full bg-surface-card/85 text-on-surface inline-flex items-center justify-center">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">airplay</span>
+            </button>
+            <button type="button" aria-label="Player settings" class="w-8 h-8 rounded-full bg-surface-card/85 text-on-surface inline-flex items-center justify-center">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">settings</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-center gap-gutter-lg">
+          <button type="button" aria-label="Rewind 10s" class="w-9 h-9 rounded-full bg-surface-card/80 text-on-surface inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">replay_10</span>
+          </button>
+          <button type="button" aria-label="Pause" class="w-12 h-12 rounded-full bg-primary text-on-primary inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-headline-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">pause</span>
+          </button>
+          <button type="button" aria-label="Forward 10s" class="w-9 h-9 rounded-full bg-surface-card/80 text-on-surface inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">forward_10</span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm">
+          <span class="font-body text-label-sm text-on-surface tabular-nums" data-design-text-token="label-sm">08:14</span>
+          <div class="flex-1 h-1 rounded-full bg-outline overflow-hidden">
+            <div class="w-1/3 h-full bg-accent rounded-full"></div>
+          </div>
+          <span class="font-body text-label-sm text-secondary-text tabular-nums" data-design-text-token="label-sm">24:05</span>
+          <button type="button" aria-label="Fullscreen" class="w-7 h-7 rounded-full bg-surface-card/85 text-on-surface inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">fullscreen</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <div class="px-page-margin flex flex-col gap-gutter-lg">
+      <!-- Now Playing -->
+      <section class="flex flex-col gap-1">
+        <span class="font-label text-label-sm text-secondary-text uppercase tracking-wider" data-design-text-token="label-sm">Now playing</span>
+        <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Crimson Horizon</h1>
+        <p class="font-body text-body-md text-secondary-text tabular-nums" data-design-text-token="body-md">Episode 01 — The Silent Ridge</p>
+      </section>
+
+      <!-- Apple Segmented Server Control -->
+      <div class="grid grid-cols-3 gap-1 p-1 rounded-full bg-surface-card border border-outline">
+        <button type="button" class="py-1.5 rounded-full bg-primary text-on-primary font-label text-label-sm" data-design-text-token="label-sm">Server 1 (IN)</button>
+        <button type="button" class="py-1.5 rounded-full font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Server 2</button>
+        <button type="button" class="py-1.5 rounded-full font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Backup</button>
+      </div>
+
+      <!-- Action Pills -->
+      <div class="grid grid-cols-3 gap-gutter-sm text-center">
+        <button type="button" class="flex flex-col items-center gap-1 py-3 rounded-card bg-surface-card border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">skip_next</span>
+          <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Next episode</span>
+        </button>
+        <button type="button" class="flex flex-col items-center gap-1 py-3 rounded-card bg-surface-card border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
+          <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Download</span>
+        </button>
+        <button type="button" class="flex flex-col items-center gap-1 py-3 rounded-card bg-surface-card border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">flag</span>
+          <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Report</span>
+        </button>
+      </div>
+
+      <!-- Grouped Episode List -->
+      <section class="flex flex-col gap-gutter-sm">
+        <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Up next</h2>
+        <div class="rounded-card bg-surface-card border border-outline divide-y divide-outline overflow-hidden">
+          <article class="flex items-center gap-gutter-sm p-gutter-sm bg-surface-sheet">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDxp3GIVHVZ8pYPg8i-a-IiF_-9lKSMtmPPzasg3aFSXVKBfLf2RgJXAlpK-fgWe3P50AacFr-mooFul99AocDzBeKow2uT7vLLkTymi8WAuODdh8RhIbMWtOCDo4eWuVRZadovTUBzdh1O8Trv6R6Y_Pqm4rn6UvjHDdUNyM9McyBbS6ZKHxwQD9C2n94a4u7AP3-ZXLnbcN04JnrIdewMch-kqoKy-NVlBX0SFtPrtpQVcifmUQ" alt="Ep 1" class="w-20 h-12 rounded-poster object-cover shrink-0">
+            <div class="min-w-0 flex-1">
+              <span class="font-label text-label-sm text-secondary-text tabular-nums" data-design-text-token="label-sm">EP 01 • Playing</span>
+              <h3 class="font-label text-label-md text-on-surface truncate" data-design-text-token="label-md">The Silent Ridge</h3>
+            </div>
+          </article>
+          <article class="flex items-center gap-gutter-sm p-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBGjfftn8JL-6FumJHAXPNozJcQa2_2aT2Rc9EYLCYigbOkGSx7kKcLxf6MrmK6j9ycP8K81-1pEE-e6kTptb9jCfTNn9P65YPHcPgNukpNn7LDrv4mTdT6LyKzQwtUBxn1OmStnz8fV0Vo0ASg3uxbfBsvMuE4hYCWpU8LvY1yYEeb8CDj_KzQIn1hxQYMDrHN3K0_io60G952wvSqpkhjV5bw4pCmnvAUhMDhITxjef4K7v8" alt="Ep 2" class="w-20 h-12 rounded-poster object-cover shrink-0">
+            <div class="min-w-0 flex-1">
+              <span class="font-label text-label-sm text-secondary-text tabular-nums" data-design-text-token="label-sm">EP 02 • 24m</span>
+              <h3 class="font-label text-label-md text-on-surface truncate" data-design-text-token="label-md">Lanterns in Mist</h3>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Comments -->
+      <section class="flex flex-col gap-gutter-sm">
+        <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Comments</h2>
+        <div class="p-gutter-md rounded-card bg-surface-card border border-outline flex flex-col gap-1">
+          <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Ananya Rai</span>
+          <p class="font-body text-body-md text-secondary-text" data-design-text-token="body-md">Streams smoothly even on 4G without buffering.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+
+</body></html>

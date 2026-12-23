@@ -3,13 +3,13 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  cloud_firestore
+  firebase_auth
   firebase_core
-  firebase_remote_config
   flutter_inappwebview_windows
-  flutter_timezone
   gal
-  media_kit_libs_windows_video
-  media_kit_video
+  screen_brightness_windows
+  share_plus
   url_launcher_windows
 )
 

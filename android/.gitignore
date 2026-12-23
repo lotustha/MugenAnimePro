@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Mugen Pro never commits its signing files (Kiro did, for its own key).
+**/*.jkd

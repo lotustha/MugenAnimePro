@@ -1,0 +1,340 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kiro — News</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#B4C5FF',
+        'on-primary': '#002A78',
+        'primary-container': '#2563EB',
+        'on-primary-container': '#EEEFFF',
+        'secondary': '#B4C5FF',
+        'on-secondary': '#182D63',
+        'secondary-container': '#33467E',
+        'on-secondary-container': '#A4B6F5',
+        'tertiary': '#7BD0FF',
+        'on-tertiary': '#00354A',
+        'tertiary-container': '#00759F',
+        'on-tertiary-container': '#E1F2FF',
+        'error': '#FFB4AB',
+        'on-error': '#690005',
+        'error-container': '#93000A',
+        'on-error-container': '#FFDAD6',
+        'background': '#10141A',
+        'on-background': '#DFE2EB',
+        'surface': '#10141A',
+        'surface-dim': '#10141A',
+        'surface-bright': '#353940',
+        'surface-container-lowest': '#0A0E14',
+        'surface-container-low': '#181C22',
+        'surface-container': '#1C2026',
+        'surface-container-high': '#262A31',
+        'surface-container-highest': '#31353C',
+        'on-surface': '#DFE2EB',
+        'surface-variant': '#434655',
+        'on-surface-variant': '#C3C6D7',
+        'outline': '#8D90A0',
+        'outline-variant': '#434655',
+        'inverse-surface': '#DFE2EB',
+        'inverse-on-surface': '#2D3137',
+        'inverse-primary': '#0053DB',
+        'shadow': '#000000',
+        'scrim': '#000000',
+      },
+      borderRadius: {
+        'xs': '4px',
+        'sm': '6px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '28px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '40px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '28px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '24px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary-container selection:text-on-primary-container">
+
+  <div class="min-h-[884px] w-full max-w-md mx-auto bg-surface flex flex-col relative" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top App Header (Identical Shell) -->
+    <header class="sticky top-0 z-30 bg-surface-container-lowest/95 border-b border-outline-variant px-page-margin py-gutter-md flex items-center justify-between">
+      <a href="#home" class="flex items-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary rounded-xs">
+        <svg width="28" height="20" viewBox="0 0 28 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M2 17C2 10.3726 7.37258 5 14 5C20.6274 5 26 10.3726 26 17" fill="#2563EB"></path>
+          <path d="M1 17.5H27" stroke="#7BD0FF" stroke-width="1.5" stroke-linecap="round"></path>
+          <path d="M12.2 14.5V9.5H13.4V11.6L15.4 9.5H16.9L14.6 11.9L17 14.5H15.4L13.4 12.2V14.5H12.2Z" fill="#EEEFFF"></path>
+        </svg>
+        <span class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Kiro</span>
+      </a>
+
+      <div class="flex items-center gap-gutter-sm">
+        <!-- COMPONENT: button-icon -->
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Search anime and manga" class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-surface-container border border-outline-variant text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-container-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">search</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="flex-1 flex flex-col gap-gutter-xl px-page-margin pt-gutter-md pb-24">
+
+      <!-- News Category Filter Chips -->
+      <nav aria-label="News filters" class="flex items-center gap-gutter-sm overflow-x-auto no-scrollbar">
+        <!-- COMPONENT: chip-filter-selected -->
+        <button data-component-id="chip-filter-selected" data-component-type="chip" data-component-variant="filter" data-news-filter="all" type="button" aria-pressed="true" class="shrink-0 inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-inverse-surface text-inverse-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary">
+          <span data-design-text-token="label-md">All</span>
+        </button>
+
+        <!-- COMPONENT: chip-action -->
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" data-news-filter="anime" type="button" aria-pressed="false" class="shrink-0 inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary">
+          <span data-design-text-token="label-md">Anime</span>
+        </button>
+
+        <!-- COMPONENT: chip-action -->
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" data-news-filter="manga" type="button" aria-pressed="false" class="shrink-0 inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary">
+          <span data-design-text-token="label-md">Manga</span>
+        </button>
+
+        <!-- COMPONENT: chip-action -->
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" data-news-filter="dub" type="button" aria-pressed="false" class="shrink-0 inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary">
+          <span data-design-text-token="label-md">Simulcast</span>
+        </button>
+      </nav>
+
+      <!-- Lead Story -->
+      <section aria-label="Featured news" class="flex flex-col gap-gutter-md">
+        <article class="rounded-md bg-surface-container border border-outline-variant overflow-hidden">
+          <a href="#story-solo-leveling" class="block group focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary">
+            <div class="relative aspect-video w-full bg-surface-container-high overflow-hidden">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCtc1ZmxGIkxXL2XbYZUEglDh3XjKfk5Y6ArJa6LTvsnpQxx9xjI-_A4vwFEAeb0n504yqrf0sF3aTnNtq2kT0kPvAjnEfpxPNG2WajBubSfkUk0DvSQbApApAlGyUEJvDI81zRUVk3kLxm5D-Fw4c1QJPEiUehYIxErWnLqaB3v5ErUvsI6Qr-WsMPluwknvkxG7lTYw05MaQXUJ0Hpvn_i8KOBVXFTVvzLmzsg2uGIcw1jAK6F_Aaxtwv5Lo" alt="Solo Leveling Season 2 key visual" class="w-full h-full object-cover">
+              <div class="absolute inset-0 bg-gradient-to-t from-surface-container-lowest via-surface-container-lowest/40 to-transparent pointer-events-none"></div>
+              <span class="absolute top-gutter-sm left-gutter-sm px-gutter-sm py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">BREAKING</span>
+              <span class="absolute bottom-gutter-sm right-gutter-sm font-label text-label-sm text-on-surface-variant tabular-nums" data-design-text-token="label-sm">2h ago</span>
+            </div>
+
+            <div class="p-gutter-md flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-tertiary" data-design-text-token="label-sm">ANIME · PREMIERE</span>
+              <h1 class="font-headline text-headline-md text-on-surface group-hover:text-primary transition-colors text-balance" data-design-text-token="headline-md">
+                Solo Leveling Season 2: Arise from the Shadow Sets January Premiere
+              </h1>
+              <p class="font-body text-body-sm text-on-surface-variant line-clamp-2 text-pretty" data-design-text-token="body-sm">
+                A-1 Pictures reveals a new trailer, returning cast, and simultaneous Hindi and English dub streaming on Kiro.
+              </p>
+            </div>
+          </a>
+        </article>
+      </section>
+
+      <!-- Latest Updates Feed -->
+      <section aria-labelledby="latest-news-heading" class="flex flex-col gap-gutter-md">
+        <div class="flex items-baseline justify-between">
+          <h2 id="latest-news-heading" class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Latest updates</h2>
+          <span class="font-label text-label-sm text-on-surface-variant tabular-nums" data-design-text-token="label-sm">DEC 14</span>
+        </div>
+
+        <div class="flex flex-col gap-gutter-md">
+          <!-- Story 1 -->
+          <article data-news-category="anime" class="rounded-md bg-surface-container border border-outline-variant p-gutter-sm">
+            <a href="#story-frieren" class="flex items-center gap-gutter-md group focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary rounded-xs">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrA90v2Ps-rco2YY_vLUV03JAwUXpLUGTRud0WmmFXG23VrYSvSb7vlwIqOAZ7X_7pEtZYHI183UOjnXFO-b7ERov8PxFVKlccdq3R-9gElfoTjv6tOkDOMn3Ylv-5eESWcjwoyZOqt4QvmQVJygtFDRk8fp9FU3fs0c98uATjfe6dzs3YH7EpmkucRvJEs3yZn-YUihbRS3qEeIcQh013g90Ne5UZbb3QPcsUGoyKJvdkDmPJkfhrjB" alt="Frieren Season 2 announcement" class="w-20 h-20 shrink-0 rounded-sm object-cover border border-outline-variant">
+              <div class="min-w-0 flex-1 flex flex-col gap-gutter-xs">
+                <div class="flex items-center gap-gutter-xs">
+                  <span class="px-1.5 py-0.5 rounded-xs bg-surface-container-high border border-outline-variant font-label text-label-sm text-tertiary" data-design-text-token="label-sm">ANIME</span>
+                  <span class="font-label text-label-sm text-on-surface-variant tabular-nums" data-design-text-token="label-sm">4h ago</span>
+                </div>
+                <h3 class="font-title text-title-md text-on-surface line-clamp-2 group-hover:text-primary transition-colors text-pretty" data-design-text-token="title-md">
+                  Frieren Season 2 Confirmed With Returning Madhouse Staff
+                </h3>
+              </div>
+            </a>
+          </article>
+
+          <!-- Story 2 -->
+          <article data-news-category="dub" class="rounded-md bg-surface-container border border-outline-variant p-gutter-sm">
+            <a href="#story-kaiju" class="flex items-center gap-gutter-md group focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary rounded-xs">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCUXFGRSWGQbPi5VZGW8uZ2UcAxAAsqq6MYVpUJnJI2-siI9ltcjbClKLUy7WlPkzybKZRxiMvM2gX3wxVv9tcAFxgRVaiXqLMjua0KU7Pw320YKmInGvLWVfE54GCUKWtjZwBTCMnf3X6C7O4XMawpWhqN9UPedZfPDfHgvS4pMpxq0X5p2QNHK6gGyCITZXVN0SCVY9YvpZFrLHPjTJuc1CNP4kFNM5WM6fgQuhQB48jyU9at" alt="Kaiju No. 8 simulcast dub schedule" class="w-20 h-20 shrink-0 rounded-sm object-cover border border-outline-variant">
+              <div class="min-w-0 flex-1 flex flex-col gap-gutter-xs">
+                <div class="flex items-center gap-gutter-xs">
+                  <span class="px-1.5 py-0.5 rounded-xs bg-surface-container-high border border-outline-variant font-label text-label-sm text-on-surface" data-design-text-token="label-sm">SIMULCAST</span>
+                  <span class="font-label text-label-sm text-on-surface-variant tabular-nums" data-design-text-token="label-sm">6h ago</span>
+                </div>
+                <h3 class="font-title text-title-md text-on-surface line-clamp-2 group-hover:text-primary transition-colors text-pretty" data-design-text-token="title-md">
+                  Kaiju No. 8 Announces Same-Day Hindi Dub for New Arc
+                </h3>
+              </div>
+            </a>
+          </article>
+
+          <!-- Story 3 -->
+          <article data-news-category="manga" class="rounded-md bg-surface-container border border-outline-variant p-gutter-sm">
+            <a href="#story-overgeared" class="flex items-center gap-gutter-md group focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary rounded-xs">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAouTegCLGwcnNq6gOyeQVYOSGb6-NySZVi1L05XyOV4KxjQoWJeiS-7QjuwAhY7RlWjvHvV6S_VvUQbHKdX8XPSrdqo-WwR2dmVOZcJDEOMNeryZeC-s_Dss1w9aInIIK0yhamPMIQHAUrloIhhn0haAbrXpkG4pxAfXQ8Tpd8KfAmAf6PZuEJZdgX3D-D9V0-17GWuT8z4sJBOypBTSahvpTOkBrZCnlM3fqHsAP_1pTa-L0AynOI6A" alt="Overgeared manga milestone" class="w-20 h-20 shrink-0 rounded-sm object-cover object-top border border-outline-variant">
+              <div class="min-w-0 flex-1 flex flex-col gap-gutter-xs">
+                <div class="flex items-center gap-gutter-xs">
+                  <span class="px-1.5 py-0.5 rounded-xs bg-surface-container-high border border-outline-variant font-label text-label-sm text-tertiary" data-design-text-token="label-sm">MANGA</span>
+                  <span class="font-label text-label-sm text-on-surface-variant tabular-nums" data-design-text-token="label-sm">1d ago</span>
+                </div>
+                <h3 class="font-title text-title-md text-on-surface line-clamp-2 group-hover:text-primary transition-colors text-pretty" data-design-text-token="title-md">
+                  Overgeared Hits Chapter 250 Ahead of Season Finale
+                </h3>
+              </div>
+            </a>
+          </article>
+
+          <!-- Story 4 -->
+          <article data-news-category="anime" class="rounded-md bg-surface-container border border-outline-variant p-gutter-sm">
+            <a href="#story-dandadan" class="flex items-center gap-gutter-md group focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary rounded-xs">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrA16zJmoRSPDS_MKFJFsUTOtyEnR10-bggQ9OEEn1AUCXgq8xlDVnZRgMmToUdYEZnF_yx_sEMomIcJfUSWB1y6vuW8oPKPpzGT_9jqWqNUpLwYKdtgVXvVPP76_qfSi8JIAIq4zHcHL-r4--pukS6HIzlEuy9LCa0wMeslYl1lFSKI2aQEe40QJDAs9fDROm4vn13uXxw734QOO1MZU2pt7nl7DkTJg4yiBibkJFo3xgTqnmJurbkl" alt="DAN DA DAN new key visual" class="w-20 h-20 shrink-0 rounded-sm object-cover border border-outline-variant">
+              <div class="min-w-0 flex-1 flex flex-col gap-gutter-xs">
+                <div class="flex items-center gap-gutter-xs">
+                  <span class="px-1.5 py-0.5 rounded-xs bg-surface-container-high border border-outline-variant font-label text-label-sm text-tertiary" data-design-text-token="label-sm">ANIME</span>
+                  <span class="font-label text-label-sm text-on-surface-variant tabular-nums" data-design-text-token="label-sm">1d ago</span>
+                </div>
+                <h3 class="font-title text-title-md text-on-surface line-clamp-2 group-hover:text-primary transition-colors text-pretty" data-design-text-token="title-md">
+                  DAN DA DAN Unveils New Key Visual &amp; Opening Theme Preview
+                </h3>
+              </div>
+            </a>
+          </article>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Navigation Bar (Identical Shell, News Active) -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 inset-x-0 z-30 max-w-md mx-auto bg-surface-container-lowest border-t border-outline-variant px-gutter-sm py-gutter-sm">
+      <div class="grid grid-cols-5 items-center">
+        <a href="#home" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-on-surface-variant hover:text-on-surface transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary rounded-xs">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">home</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Home</span>
+          <span class="w-5 h-0.5 rounded-full bg-transparent" aria-hidden="true"></span>
+        </a>
+
+        <a href="#manga" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-on-surface-variant hover:text-on-surface transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary rounded-xs">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">menu_book</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Manga</span>
+          <span class="w-5 h-0.5 rounded-full bg-transparent" aria-hidden="true"></span>
+        </a>
+
+        <a href="#news" aria-current="page" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary rounded-xs">
+          <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">newspaper</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">News</span>
+          <span class="w-5 h-0.5 rounded-full bg-primary-container" aria-hidden="true"></span>
+        </a>
+
+        <a href="#wallpapers" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-on-surface-variant hover:text-on-surface transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary rounded-xs">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">wallpaper</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Wallpapers</span>
+          <span class="w-5 h-0.5 rounded-full bg-transparent" aria-hidden="true"></span>
+        </a>
+
+        <a href="#mylist" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-on-surface-variant hover:text-on-surface transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-tertiary rounded-xs">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">bookmark</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">My List</span>
+          <span class="w-5 h-0.5 rounded-full bg-transparent" aria-hidden="true"></span>
+        </a>
+      </div>
+    </nav>
+
+  </div>
+
+  <script>
+    (function () {
+      const filters = document.querySelectorAll('[data-news-filter]');
+      const stories = document.querySelectorAll('[data-news-category]');
+
+      filters.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-news-filter');
+          filters.forEach((b) => {
+            b.setAttribute('aria-pressed', 'false');
+            b.classList.remove('bg-inverse-surface', 'text-inverse-on-surface');
+            b.classList.add('bg-surface-container', 'border', 'border-outline-variant', 'text-on-surface-variant');
+          });
+          btn.setAttribute('aria-pressed', 'true');
+          btn.classList.remove('bg-surface-container', 'border', 'border-outline-variant', 'text-on-surface-variant');
+          btn.classList.add('bg-inverse-surface', 'text-inverse-on-surface');
+
+          stories.forEach((story) => {
+            const cat = story.getAttribute('data-news-category');
+            story.hidden = target !== 'all' && cat !== target;
+          });
+        });
+      });
+    })();
+  </script>
+
+
+
+</body></html>

@@ -1,0 +1,3 @@
+tags:
+  live:
+    description: Talks to a real network service; opt in with LIVE=1.

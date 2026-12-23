@@ -1,0 +1,208 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Player — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <main class="relative min-h-[884px] w-full max-w-[390px] mx-auto bg-background flex flex-col justify-between overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Full-bleed Cinema Frame -->
+    <img src="https://lh3.googleusercontent.com/aida/ALJJyrA8xntQW5fvjAzo7g4A1VOXGHiC6vL8WdpgNnLQmIVLSUeILMjAbbEBXaxT7SYqm8XAOAyYNnwCzYJCKMcLclBRjrKMqd2V-5w2naWFeJoPjBCbzuz0a0cuzm3G5JCjd67RfmneJ3O6I_lBZldaSLahndSV4vQUIY_nrQoKVwUoLTIezYVW9kucEai7iAoOUEn5lw2uNzSbwKzseqDtV71C01vhMhORYGe4l2zxLMnkvsPmEJr5FNA1gg" alt="Crimson Horizon playback" class="absolute inset-0 w-full h-full object-cover">
+    <div class="absolute inset-0 bg-gradient-to-b from-background/80 via-background/30 to-background/95"></div>
+
+    <!-- Apple TV+ Style Floating Top Bar -->
+    <header class="relative z-10 flex items-center justify-between px-page-margin pt-gutter-lg">
+      <button type="button" aria-label="Minimize player" class="w-10 h-10 rounded-full bg-surface-card/90 border border-outline text-on-surface inline-flex items-center justify-center">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">expand_more</span>
+      </button>
+
+      <div class="px-3.5 py-1.5 rounded-full bg-surface-card/90 border border-outline flex items-center gap-2 min-w-0 max-w-[200px]">
+        <span class="font-headline text-label-md text-on-surface truncate" data-design-text-token="label-md">Crimson Horizon</span>
+        <span class="font-body text-label-sm text-secondary-text shrink-0 tabular-nums" data-design-text-token="label-sm">S1 E1</span>
+      </div>
+
+      <div class="flex items-center gap-gutter-xs">
+        <button type="button" aria-label="AirPlay" class="w-10 h-10 rounded-full bg-surface-card/90 border border-outline text-on-surface inline-flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">airplay</span>
+        </button>
+        <button type="button" aria-label="More options" class="w-10 h-10 rounded-full bg-surface-card/90 border border-outline text-on-surface inline-flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">more_horiz</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Tactile Center Transport Controls -->
+    <section id="center-controls" class="relative z-10 flex items-center justify-center gap-gutter-xl">
+      <button type="button" aria-label="Rewind 10 seconds" class="w-12 h-12 rounded-full bg-surface-card/85 border border-outline text-on-surface inline-flex items-center justify-center">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">replay_10</span>
+      </button>
+      <button id="play-toggle" type="button" aria-label="Pause" class="w-16 h-16 rounded-full bg-primary text-on-primary inline-flex items-center justify-center">
+        <span id="play-icon" class="material-symbols-outlined text-display-lg-mobile" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">pause</span>
+      </button>
+      <button type="button" aria-label="Forward 10 seconds" class="w-12 h-12 rounded-full bg-surface-card/85 border border-outline text-on-surface inline-flex items-center justify-center">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">forward_10</span>
+      </button>
+    </section>
+
+    <!-- Modern Apple TV+ Bottom Control Dock -->
+    <footer class="relative z-10 px-page-margin pb-gutter-xl flex flex-col gap-gutter-sm">
+      <div class="flex items-center justify-between">
+        <span class="px-3 py-1 rounded-full bg-surface-card/90 border border-outline font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Hindi • 1080p</span>
+        <button type="button" class="px-4 py-1.5 rounded-full bg-primary text-on-primary font-label text-label-md" data-design-text-token="label-md">Skip intro</button>
+      </div>
+
+      <div class="rounded-card bg-surface-card/95 border border-outline p-gutter-md flex flex-col gap-gutter-md">
+        <!-- Scrubber with Buffered Track & Chapter Marks -->
+        <div class="flex flex-col gap-2">
+          <div class="relative w-full h-1.5 rounded-full bg-outline">
+            <div class="w-2/3 h-full bg-secondary-text/30 rounded-full"></div>
+            <div class="absolute top-0 left-[10%] w-[12%] h-full bg-gold/70 rounded-full" title="Intro"></div>
+            <div class="absolute top-0 right-[6%] w-[8%] h-full bg-gold/70 rounded-full" title="Outro"></div>
+            <div class="absolute top-0 left-0 w-1/3 h-full bg-accent rounded-full">
+              <span class="absolute right-0 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-primary"></span>
+            </div>
+          </div>
+          <div class="flex justify-between font-body text-body-sm text-secondary-text tabular-nums">
+            <span data-design-text-token="body-sm">08:14</span>
+            <span data-design-text-token="body-sm">-15:51</span>
+          </div>
+        </div>
+
+        <!-- Clean Apple-Style Action Dock -->
+        <div class="grid grid-cols-6 gap-gutter-xs text-center pt-1 border-t border-outline">
+          <button type="button" aria-label="Subtitles and audio" class="flex flex-col items-center gap-0.5 pt-2 text-on-surface">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">subtitles</span>
+            <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Audio</span>
+          </button>
+          <button type="button" aria-label="Quality" class="flex flex-col items-center gap-0.5 pt-2 text-on-surface">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">hd</span>
+            <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">1080p</span>
+          </button>
+          <button type="button" aria-label="Playback speed" class="flex flex-col items-center gap-0.5 pt-2 text-on-surface">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">speed</span>
+            <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">1.0x</span>
+          </button>
+          <button type="button" aria-label="Picture in picture" class="flex flex-col items-center gap-0.5 pt-2 text-on-surface">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">picture_in_picture_alt</span>
+            <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">PiP</span>
+          </button>
+          <button id="lock-btn" type="button" aria-label="Lock screen" class="flex flex-col items-center gap-0.5 pt-2 text-on-surface">
+            <span id="lock-icon" class="material-symbols-outlined text-title-md" aria-hidden="true">lock_open</span>
+            <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Lock</span>
+          </button>
+          <button type="button" aria-label="Next episode" class="flex flex-col items-center gap-0.5 pt-2 text-on-surface">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">skip_next</span>
+            <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Next</span>
+          </button>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      var playBtn = document.getElementById('play-toggle');
+      var playIcon = document.getElementById('play-icon');
+      var playing = true;
+      playBtn.addEventListener('click', function () {
+        playing = !playing;
+        playIcon.textContent = playing ? 'pause' : 'play_arrow';
+        playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+      });
+
+      var lockBtn = document.getElementById('lock-btn');
+      var lockIcon = document.getElementById('lock-icon');
+      var center = document.getElementById('center-controls');
+      var locked = false;
+      lockBtn.addEventListener('click', function () {
+        locked = !locked;
+        lockIcon.textContent = locked ? 'lock' : 'lock_open';
+        center.classList.toggle('opacity-20', locked);
+      });
+    })();
+  </script>
+
+
+</body></html>

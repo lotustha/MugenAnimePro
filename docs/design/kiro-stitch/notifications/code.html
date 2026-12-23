@@ -1,0 +1,141 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Notifications — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <main class="min-h-[884px] w-full max-w-[390px] mx-auto bg-background flex flex-col gap-gutter-md px-page-margin py-gutter-md" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <header class="flex flex-col gap-gutter-sm">
+      <div class="flex items-center justify-between">
+        <button type="button" aria-label="Back" class="w-9 h-9 inline-flex items-center justify-center rounded-full bg-surface-card border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back_ios_new</span>
+        </button>
+        <button id="mark-all-read" type="button" class="px-3 py-1 rounded-full bg-surface-card border border-outline font-label text-label-sm text-secondary-text hover:text-on-surface" data-design-text-token="label-sm">Mark all read</button>
+      </div>
+      <h1 class="font-headline text-headline-lg text-on-surface tracking-tight" data-design-text-token="headline-lg">Notifications</h1>
+    </header>
+
+    <section class="rounded-card bg-surface-card border border-outline divide-y divide-outline overflow-hidden">
+      <article class="flex items-center gap-gutter-sm p-gutter-md">
+        <span class="w-2 h-2 rounded-full bg-accent shrink-0" aria-label="Unread"></span>
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDxp3GIVHVZ8pYPg8i-a-IiF_-9lKSMtmPPzasg3aFSXVKBfLf2RgJXAlpK-fgWe3P50AacFr-mooFul99AocDzBeKow2uT7vLLkTymi8WAuODdh8RhIbMWtOCDo4eWuVRZadovTUBzdh1O8Trv6R6Y_Pqm4rn6UvjHDdUNyM9McyBbS6ZKHxwQD9C2n94a4u7AP3-ZXLnbcN04JnrIdewMch-kqoKy-NVlBX0SFtPrtpQVcifmUQ" alt="Azure Blade" class="w-12 h-16 rounded-poster object-cover shrink-0">
+        <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+          <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md"><strong>Azure Blade</strong> Episode 15 is now streaming in Hindi.</p>
+          <span class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">18m ago</span>
+        </div>
+      </article>
+      <article class="flex items-center gap-gutter-sm p-gutter-md">
+        <span class="w-2 h-2 rounded-full bg-accent shrink-0" aria-label="Unread"></span>
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrBGjfftn8JL-6FumJHAXPNozJcQa2_2aT2Rc9EYLCYigbOkGSx7kKcLxf6MrmK6j9ycP8K81-1pEE-e6kTptb9jCfTNn9P65YPHcPgNukpNn7LDrv4mTdT6LyKzQwtUBxn1OmStnz8fV0Vo0ASg3uxbfBsvMuE4hYCWpU8LvY1yYEeb8CDj_KzQIn1hxQYMDrHN3K0_io60G952wvSqpkhjV5bw4pCmnvAUhMDhITxjef4K7v8" alt="Skyward Drift" class="w-12 h-16 rounded-poster object-cover shrink-0">
+        <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+          <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md"><strong>Rohan</strong> replied to your comment on Skyward Drift.</p>
+          <span class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">2h ago</span>
+        </div>
+      </article>
+      <article class="flex items-center gap-gutter-sm p-gutter-md pl-8">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDMOGcRetBp7txbHRllSFJUNd1ccIeeLKrDaXBrSiLiy7oWet5VK6iZCyKSn_ciT32M5sY9YgZTGoDOy-HNL4O1MlCMfkEXHhMSxNrbPma_H4MQdlRgqQp6wLvXrNjWMmtWoHQEXDKSxNe3r4yT2qX8E5Ve-4u4nRR0peKhoIymThpLkqj52JjRa3ZHlxM_VxHJAjvxriIw2e0Pkt_u9pJNuNTpaKs8JpIfxI5byYIe4aNSRMfJXng" alt="Iron Fist" class="w-12 h-16 rounded-poster object-cover shrink-0">
+        <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+          <p class="font-body text-body-md text-secondary-text text-pretty" data-design-text-token="body-md"><strong>Iron Fist Chronicles</strong> Chapter 49 is out now.</p>
+          <span class="font-body text-body-sm text-hint-text" data-design-text-token="body-sm">Yesterday</span>
+        </div>
+      </article>
+    </section>
+  </main>
+  <script>
+    (function () {
+      var markBtn = document.querySelector('header button:last-child');
+      if (markBtn) {
+        markBtn.addEventListener('click', function () {
+          document.querySelectorAll('[aria-label="Unread"]').forEach(function (dot) {
+            dot.classList.add('hidden');
+          });
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

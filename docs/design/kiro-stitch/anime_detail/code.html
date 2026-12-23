@@ -1,0 +1,233 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Anime Detail — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <main class="min-h-[884px] w-full max-w-[390px] mx-auto bg-background flex flex-col gap-gutter-lg pb-gutter-xl" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Top Key Art -->
+    <section class="relative">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrA8xntQW5fvjAzo7g4A1VOXGHiC6vL8WdpgNnLQmIVLSUeILMjAbbEBXaxT7SYqm8XAOAyYNnwCzYJCKMcLclBRjrKMqd2V-5w2naWFeJoPjBCbzuz0a0cuzm3G5JCjd67RfmneJ3O6I_lBZldaSLahndSV4vQUIY_nrQoKVwUoLTIezYVW9kucEai7iAoOUEn5lw2uNzSbwKzseqDtV71C01vhMhORYGe4l2zxLMnkvsPmEJr5FNA1gg" alt="Crimson Horizon key art" class="w-full h-64 object-cover">
+      <div class="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-background/20"></div>
+      <header class="absolute top-0 inset-x-0 flex items-center justify-between px-page-margin pt-gutter-md">
+        <button type="button" aria-label="Back" class="w-9 h-9 inline-flex items-center justify-center rounded-full bg-surface-sheet border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back_ios_new</span>
+        </button>
+        <button type="button" aria-label="More" class="w-9 h-9 inline-flex items-center justify-center rounded-full bg-surface-sheet border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">more_horiz</span>
+        </button>
+      </header>
+      <div class="px-page-margin -mt-10 relative z-10 flex flex-col gap-gutter-xs">
+        <h1 class="font-display text-display-lg-mobile text-on-surface tracking-tight" data-design-text-token="display-lg-mobile">Crimson Horizon</h1>
+        <p class="font-body text-body-sm text-secondary-text tabular-nums" data-design-text-token="body-sm">2026 • 4.8 ★ • 24 Episodes • Action, Fantasy</p>
+      </div>
+    </section>
+
+    <!-- Primary Play + Icon Actions -->
+    <section class="px-page-margin flex flex-col gap-gutter-md">
+      <div class="grid grid-cols-2 gap-gutter-sm">
+        <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-2 rounded-full bg-primary text-on-primary py-3.5 font-label text-label-lg">
+          <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_arrow</span>
+          <span data-design-text-token="label-lg">Play Ep 1</span>
+        </button>
+        <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-2 rounded-full bg-primary/20 text-primary py-3.5 font-label text-label-lg">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">movie</span>
+          <span data-design-text-token="label-lg">Trailer</span>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-4 gap-gutter-sm text-center">
+        <button type="button" class="flex flex-col items-center gap-1.5 py-2.5 rounded-card bg-surface-card border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">add</span>
+          <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">My List</span>
+        </button>
+        <button type="button" class="flex flex-col items-center gap-1.5 py-2.5 rounded-card bg-surface-card border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
+          <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Download</span>
+        </button>
+        <button type="button" class="flex flex-col items-center gap-1.5 py-2.5 rounded-card bg-surface-card border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">ios_share</span>
+          <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Share</span>
+        </button>
+        <button type="button" class="flex flex-col items-center gap-1.5 py-2.5 rounded-card bg-surface-card border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">groups</span>
+          <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Party</span>
+        </button>
+      </div>
+
+      <!-- Collapsible Synopsis -->
+      <details class="rounded-card bg-surface-card border border-outline p-gutter-md">
+        <summary class="font-label text-label-md text-on-surface cursor-pointer" data-design-text-token="label-md">Synopsis</summary>
+        <p class="font-body text-body-md text-secondary-text mt-gutter-sm text-pretty" data-design-text-token="body-md">
+          When the valley shrines fall silent, a lone courier sets out across the northern ridge carrying a sealed blade that awakens once every century.
+        </p>
+      </details>
+
+      <!-- Language & Season Switch -->
+      <div class="flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-1 p-1 rounded-full bg-surface-sheet border border-outline">
+          <button type="button" class="px-3.5 py-1 rounded-full bg-primary text-on-primary font-label text-label-sm" data-design-text-token="label-sm">Sub</button>
+          <button type="button" class="px-3.5 py-1 rounded-full font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Dub</button>
+          <button type="button" class="px-3.5 py-1 rounded-full font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Hindi</button>
+        </div>
+        <select aria-label="Season" class="rounded-full bg-surface-card border border-outline px-3.5 py-1.5 font-label text-label-sm text-on-surface focus:ring-0 focus:border-primary">
+          <option>Season 1</option>
+          <option>Season 2</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Episode List (iOS Inset Grouped) -->
+    <section class="px-page-margin flex flex-col gap-gutter-sm">
+      <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Episodes</h2>
+      <div class="rounded-card bg-surface-card border border-outline divide-y divide-outline overflow-hidden">
+        <article class="flex items-center gap-gutter-sm p-gutter-sm">
+          <div class="relative w-28 h-16 rounded-poster overflow-hidden shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDxp3GIVHVZ8pYPg8i-a-IiF_-9lKSMtmPPzasg3aFSXVKBfLf2RgJXAlpK-fgWe3P50AacFr-mooFul99AocDzBeKow2uT7vLLkTymi8WAuODdh8RhIbMWtOCDo4eWuVRZadovTUBzdh1O8Trv6R6Y_Pqm4rn6UvjHDdUNyM9McyBbS6ZKHxwQD9C2n94a4u7AP3-ZXLnbcN04JnrIdewMch-kqoKy-NVlBX0SFtPrtpQVcifmUQ" alt="Episode 1" class="w-full h-full object-cover">
+            <div class="absolute bottom-0 inset-x-0 h-1 bg-outline"><div class="w-full h-full bg-accent"></div></div>
+          </div>
+          <div class="flex-1 min-w-0">
+            <span class="font-label text-label-sm text-secondary-text tabular-nums" data-design-text-token="label-sm">EP 01 • 24m</span>
+            <h3 class="font-label text-label-md text-on-surface truncate" data-design-text-token="label-md">The Silent Ridge</h3>
+          </div>
+          <button type="button" aria-label="Download Episode 1" class="w-9 h-9 inline-flex items-center justify-center rounded-full text-secondary-text hover:text-on-surface">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
+          </button>
+        </article>
+        <article class="flex items-center gap-gutter-sm p-gutter-sm">
+          <div class="relative w-28 h-16 rounded-poster overflow-hidden shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBGjfftn8JL-6FumJHAXPNozJcQa2_2aT2Rc9EYLCYigbOkGSx7kKcLxf6MrmK6j9ycP8K81-1pEE-e6kTptb9jCfTNn9P65YPHcPgNukpNn7LDrv4mTdT6LyKzQwtUBxn1OmStnz8fV0Vo0ASg3uxbfBsvMuE4hYCWpU8LvY1yYEeb8CDj_KzQIn1hxQYMDrHN3K0_io60G952wvSqpkhjV5bw4pCmnvAUhMDhITxjef4K7v8" alt="Episode 2" class="w-full h-full object-cover">
+            <div class="absolute bottom-0 inset-x-0 h-1 bg-outline"><div class="w-1/2 h-full bg-accent"></div></div>
+          </div>
+          <div class="flex-1 min-w-0">
+            <span class="font-label text-label-sm text-secondary-text tabular-nums" data-design-text-token="label-sm">EP 02 • 24m</span>
+            <h3 class="font-label text-label-md text-on-surface truncate" data-design-text-token="label-md">Lanterns in Mist</h3>
+          </div>
+          <button type="button" aria-label="Download Episode 2" class="w-9 h-9 inline-flex items-center justify-center rounded-full text-secondary-text hover:text-on-surface">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
+          </button>
+        </article>
+      </div>
+    </section>
+
+    <!-- More Like This -->
+    <section class="flex flex-col gap-gutter-sm">
+      <h2 class="px-page-margin font-headline text-title-md text-on-surface" data-design-text-token="title-md">More like this</h2>
+      <div class="flex gap-gutter-sm px-page-margin overflow-x-auto">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrB1ztpMccOvwJ2IGbx-6QoG9Z9IJIxqmr9XTv22r21gQkjV_jNlS-7rlgNzVHcg30qYYGXIdTiElicOpdmpa5uH66AnFGHGgTWdamxVmRQ9WKMsUfN8BPUFMAS6tfUz4XliWccG7M9klQizM2BNKvFePDQEII04w6rEk5RlWAyQJvoV-Mr4K0leJZpvEJvutCRXwEnW5b7J2NrxyAyhzv9LL0yiuRD53may0vebgSlzqsUSYJZSRFS0" alt="Shadow Temple" class="w-28 h-40 rounded-poster object-cover shrink-0">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrBbaaZD3cq9WYYSZ0FZVJeUurkYOFn9jwNOcRdIamsvXaJamiVrT5ie6WuD6E3T5KCLHztDjYGlbgbiq2ToBsA44LKPuOkteqMN2Lf0e1EyuKxVHzdxIOBWeIvJRjB0gDRVFfEikR4v8LYf1JpaRa6xWxR4JsJM1iB_6gswtfdfX7jokzsMojJfmnMP6ENwPp6srRpSnmsmTfYyd40P_gdMKPuJ6shRwxjzV35v9kmEmBF1Bo1ijsfD" alt="Fox Shrine" class="w-28 h-40 rounded-poster object-cover shrink-0">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrCf9K1MuGtPMxfK4-w9BQ3Ls0_Hp9ZaC6EYGSiFjZjSbE_S34aCIHGHM9hD30_pe5AP8zLvHIrrKflhqOTQDgwRiC8BeI_P4qvlQ1bPfRFWA-srftxmwhNZIAslAypUvhF2U00515l1PEQQU_Ef1G_28rkDyj5dKRfpXQLmO9mVyXr7A6kejxtX3VEoXlQPdkY2W0Ta2bEUAu6E-J-yh4L23oX2OFJXu-CWNxzm27tE__wZQN3BFA" alt="Unit Zero" class="w-28 h-40 rounded-poster object-cover shrink-0">
+      </div>
+    </section>
+
+    <!-- Rating & Comments -->
+    <section class="px-page-margin flex flex-col gap-gutter-sm">
+      <div class="flex items-center justify-between">
+        <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Comments</h2>
+        <span class="font-label text-label-md text-gold tabular-nums" data-design-text-token="label-md">★★★★☆ 4.8</span>
+      </div>
+      <div class="p-gutter-md rounded-card bg-surface-card border border-outline flex flex-col gap-1">
+        <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Rohan Verma</span>
+        <p class="font-body text-body-md text-secondary-text" data-design-text-token="body-md">Hindi dub voice acting feels super natural in episode 1.</p>
+      </div>
+    </section>
+  </main>
+  <script>
+    (function () {
+      var langs = document.querySelectorAll('select[aria-label="Season"]')[0].previousElementSibling.querySelectorAll('button');
+      langs.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          langs.forEach(function (b) {
+            b.className = 'px-3.5 py-1 rounded-full font-label text-label-sm text-secondary-text';
+          });
+          btn.className = 'px-3.5 py-1 rounded-full bg-primary text-on-primary font-label text-label-sm';
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

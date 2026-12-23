@@ -1,0 +1,21 @@
+<?php
+/**
+ * Template for admin_config.php (the real file lives ONLY on the server at
+ * /www/wwwroot/hindianime.mugenstream.fun/admin_config.php, chmod 640).
+ * Copy this to admin_config.php on the server and set a strong password.
+ * Do NOT commit the real password.
+ */
+define('ADMIN_PANEL_PASSWORD', 'CHANGE_ME');
+
+/**
+ * Shared secret for the Play RTDN webhook, passed as ?key=... on the Pub/Sub
+ * push endpoint URL. This is how Google documents securing a push endpoint.
+ *
+ * It is a trigger guard, not the authorization for a grant: handlePlayRtdn()
+ * re-reads every notification's subscription from the Play Developer API before
+ * changing anything, so a leaked secret cannot forge an entitlement — it can
+ * only cost a redundant API call.
+ *
+ * Generate with: openssl rand -hex 32
+ */
+define('RTDN_SHARED_SECRET', 'CHANGE_ME');

@@ -1,0 +1,152 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Watch Parties — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <main class="min-h-[884px] w-full max-w-[390px] mx-auto bg-background flex flex-col justify-between px-page-margin py-gutter-md" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <div class="flex flex-col gap-gutter-lg">
+      <header class="flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <button type="button" aria-label="Back" class="w-9 h-9 inline-flex items-center justify-center rounded-full bg-surface-card border border-outline text-on-surface">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back_ios_new</span>
+          </button>
+        </div>
+        <h1 class="font-headline text-headline-lg text-on-surface tracking-tight" data-design-text-token="headline-lg">Watch parties</h1>
+      </header>
+
+      <section class="rounded-card bg-surface-card border border-outline divide-y divide-outline overflow-hidden">
+        <article class="flex items-center gap-gutter-md p-gutter-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDxp3GIVHVZ8pYPg8i-a-IiF_-9lKSMtmPPzasg3aFSXVKBfLf2RgJXAlpK-fgWe3P50AacFr-mooFul99AocDzBeKow2uT7vLLkTymi8WAuODdh8RhIbMWtOCDo4eWuVRZadovTUBzdh1O8Trv6R6Y_Pqm4rn6UvjHDdUNyM9McyBbS6ZKHxwQD9C2n94a4u7AP3-ZXLnbcN04JnrIdewMch-kqoKy-NVlBX0SFtPrtpQVcifmUQ" alt="Azure Blade" class="w-14 h-20 rounded-poster object-cover shrink-0">
+          <div class="flex-1 min-w-0 flex flex-col gap-1">
+            <h2 class="font-headline text-title-md text-on-surface truncate" data-design-text-token="title-md">Azure Blade • Ep 14</h2>
+            <span class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">Host: Aarav • Hindi</span>
+            <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-on-surface tabular-nums" data-design-text-token="label-sm">
+              <span class="w-2 h-2 rounded-full bg-accent"></span>
+              18 watching
+            </span>
+          </div>
+          <span class="material-symbols-outlined text-hint-text text-title-md" aria-hidden="true">chevron_right</span>
+        </article>
+        <article class="flex items-center gap-gutter-md p-gutter-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBGjfftn8JL-6FumJHAXPNozJcQa2_2aT2Rc9EYLCYigbOkGSx7kKcLxf6MrmK6j9ycP8K81-1pEE-e6kTptb9jCfTNn9P65YPHcPgNukpNn7LDrv4mTdT6LyKzQwtUBxn1OmStnz8fV0Vo0ASg3uxbfBsvMuE4hYCWpU8LvY1yYEeb8CDj_KzQIn1hxQYMDrHN3K0_io60G952wvSqpkhjV5bw4pCmnvAUhMDhITxjef4K7v8" alt="Skyward Drift" class="w-14 h-20 rounded-poster object-cover shrink-0">
+          <div class="flex-1 min-w-0 flex flex-col gap-1">
+            <h2 class="font-headline text-title-md text-on-surface truncate" data-design-text-token="title-md">Skyward Drift • Ep 06</h2>
+            <span class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">Host: Priya • Sub</span>
+            <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-on-surface tabular-nums" data-design-text-token="label-sm">
+              <span class="w-2 h-2 rounded-full bg-accent"></span>
+              9 watching
+            </span>
+          </div>
+          <span class="material-symbols-outlined text-hint-text text-title-md" aria-hidden="true">chevron_right</span>
+        </article>
+        <article class="flex items-center gap-gutter-md p-gutter-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrB1ztpMccOvwJ2IGbx-6QoG9Z9IJIxqmr9XTv22r21gQkjV_jNlS-7rlgNzVHcg30qYYGXIdTiElicOpdmpa5uH66AnFGHGgTWdamxVmRQ9WKMsUfN8BPUFMAS6tfUz4XliWccG7M9klQizM2BNKvFePDQEII04w6rEk5RlWAyQJvoV-Mr4K0leJZpvEJvutCRXwEnW5b7J2NrxyAyhzv9LL0yiuRD53may0vebgSlzqsUSYJZSRFS0" alt="Shadow Temple" class="w-14 h-20 rounded-poster object-cover shrink-0">
+          <div class="flex-1 min-w-0 flex flex-col gap-1">
+            <h2 class="font-headline text-title-md text-on-surface truncate" data-design-text-token="title-md">Shadow Temple • Ep 11</h2>
+            <span class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">Host: Kabir • Hindi</span>
+            <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-on-surface tabular-nums" data-design-text-token="label-sm">
+              <span class="w-2 h-2 rounded-full bg-accent"></span>
+              24 watching
+            </span>
+          </div>
+          <span class="material-symbols-outlined text-hint-text text-title-md" aria-hidden="true">chevron_right</span>
+        </article>
+      </section>
+    </div>
+
+    <footer class="pt-gutter-lg pb-gutter-md grid grid-cols-2 gap-gutter-sm">
+      <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="rounded-full bg-primary/20 text-primary py-3.5 font-label text-label-lg">
+        <span data-design-text-token="label-lg">Join code</span>
+      </button>
+      <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="rounded-full bg-primary text-on-primary py-3.5 font-label text-label-lg">
+        <span data-design-text-token="label-lg">Start party</span>
+      </button>
+    </footer>
+  </main>
+
+
+</body></html>

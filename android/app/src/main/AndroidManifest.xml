@@ -1,19 +1,47 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Local notifications for upcoming-episode reminders (Android 13+). -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <!-- Set downloaded image as device wallpaper (async_wallpaper). -->
-    <uses-permission android:name="android.permission.SET_WALLPAPER"/>
-    <!-- Save wallpapers to the gallery on Android 9 and below (gal). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- FOREGROUND_SERVICE_MEDIA_PLAYBACK deliberately NOT declared.
+         Playback happens in a WebView inside MainActivity: there is no media
+         foreground service anywhere in this app or in any plugin it depends on
+         (checked against every AndroidManifest in the pub cache), so the
+         permission granted nothing and could not be honestly justified in the
+         Play Console declaration it triggers. If background or PiP playback is
+         ever built, this comes back together with the MediaSessionService that
+         would make it true. -->
+    <!-- Required for push notifications on Android 13+ -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- gal (manga reader: save a page to the gallery) needs this only on
+         API <= 29 (minSdk is 24); on 30+ MediaStore writes need no permission. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="29"/>
-    <!-- Android 13+ scoped media access for saving to a gallery album (gal). -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+        android:maxSdkVersion="29" />
+    <!-- Normal permission (no prompt): the wallpaper preview's Set as wallpaper. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Normal permission (no prompt): the system fingerprint/face/PIN sheet
+         that turning 18+ on asks for (DeviceLockChannel.kt). The system
+         refuses BiometricPrompt.authenticate without it. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- Play Store treats uses-feature as a HARD device filter. wifi is
+         *implied* required by the ACCESS_WIFI_STATE / CHANGE_WIFI_MULTICAST_STATE
+         permissions above (from bonsoir), and implied features filter exactly
+         like declared ones: left alone it blocks cellular-only tablets, which
+         stream fine. Verify after building with:
+           aapt2 dump badging <apk> | grep feature -->
+    <uses-feature
+        android:name="android.hardware.wifi"
+        android:required="false" />
+
     <application
         android:label="Mugen Pro"
         android:name="${applicationName}"
-        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
@@ -23,7 +51,9 @@
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
+            android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize">
+
             <!-- Specifies an Android theme to apply to this Activity as soon as
                  the Android process has started. This theme is visible to the user
                  while the Flutter UI initializes. After that, this theme continues
@@ -32,66 +62,68 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+
+            
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- FCM tray notifications set click_action=FLUTTER_NOTIFICATION_CLICK
-                 (see the website's push-notifications.ts). Without a matching
-                 intent-filter the tap can't resolve an activity, so the app never
-                 opens and onMessageOpenedApp / getInitialMessage never fire — the
-                 deep link is silently dropped. This filter routes that tap into
-                 MainActivity so firebase_messaging can deliver the payload. -->
-            <intent-filter>
-                <action android:name="FLUTTER_NOTIFICATION_CLICK"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-            </intent-filter>
         </activity>
-        <!-- Live (video) wallpaper engine — loops a downloaded mp4 as wallpaper.
-             Bound by the system live-wallpaper picker (see setLiveWallpaper). -->
-        <service
-            android:name=".VideoWallpaperService"
-            android:exported="true"
-            android:label="Mugenstream Live"
-            android:permission="android.permission.BIND_WALLPAPER">
-            <intent-filter>
-                <action android:name="android.service.wallpaper.WallpaperService"/>
-            </intent-filter>
-            <meta-data
-                android:name="android.service.wallpaper"
-                android:resource="@xml/video_wallpaper"/>
-        </service>
-        <!-- media_kit's video texture renders black under Impeller on Android
-             emulators; force the Skia (OpenGL) backend so video composites. -->
+        <!-- Google Cast: options (receiver id, lock-screen notification) for
+             the cast session, see CastBridge.kt. -->
         <meta-data
-            android:name="io.flutter.embedding.android.EnableImpeller"
-            android:value="false" />
-        <!-- FCM: channel used when a background/tray notification doesn't name
-             its own channel. Created in NotificationService. -->
-        <meta-data
-            android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="general" />
-        <!-- AdMob application ID (provider switch handled at runtime via the
-             mugenpro_ads_provider Remote Config key; this manifest entry is
-             required by the SDK and can't be remote). -->
-        <meta-data
-            android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-1368455939381864~6115946233" />
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.mugenstream.pro.CastOptionsProvider" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-    </application>
-    <!-- Required to query activities that can process text, see:
-         https://developer.android.com/training/package-visibility and
-         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
 
-         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+        <!-- FCM: default notification channel & icon color -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="high_importance_channel" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/kiro_accent" />
+        <!-- The small icon must be a flat alpha shape: the launcher icon is
+             adaptive, which Android cannot draw in the status bar. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_kiro" />
+
+        <!-- AdMob App ID: Google's sample TEST app id. Mugen Pro has no AdMob
+             app yet; replace this with its real App ID when the owner creates
+             one (ad *unit* ids are server-driven, mugenPro/appConfig
+             noonMLAdmobInterstitialID / noonMLAdmobRewardID). The SDK reads
+             this from the manifest before any config is available. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-1368455939381864~6115946233" />
+
+    </application>
+    
     <queries>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Package visibility for url_launcher. Without these, Android 11+
+             hides every browser and mail app from us, so canLaunchUrl() is
+             false and launchUrl() throws ACTIVITY_NOT_FOUND, which is what
+             the Discord invite in the app was dying on. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="http"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO"/>
+            <data android:scheme="mailto"/>
         </intent>
     </queries>
 </manifest>

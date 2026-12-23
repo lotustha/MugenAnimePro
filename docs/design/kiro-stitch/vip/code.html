@@ -1,0 +1,166 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VIP — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <main class="min-h-[884px] w-full max-w-[390px] mx-auto bg-background flex flex-col justify-between px-page-margin py-gutter-md" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <div class="flex flex-col gap-gutter-lg">
+      <header class="flex items-center justify-between">
+        <button type="button" aria-label="Close" class="w-9 h-9 inline-flex items-center justify-center rounded-full bg-surface-card border border-outline text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <section class="flex flex-col gap-gutter-xs">
+        <div class="flex items-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-gold text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">workspace_premium</span>
+          <span class="font-label text-label-sm text-gold uppercase tracking-wider" data-design-text-token="label-sm">Kiro VIP</span>
+        </div>
+        <h1 class="font-display text-display-lg-mobile text-on-surface tracking-tight" data-design-text-token="display-lg-mobile">Watch without limits</h1>
+        <p class="font-body text-body-md text-secondary-text" data-design-text-token="body-md">Quiet, uninterrupted anime in Sub, Dub, and Hindi.</p>
+      </section>
+
+      <!-- Benefits (iOS Inset Grouped) -->
+      <ul class="rounded-card bg-surface-card border border-outline divide-y divide-outline overflow-hidden">
+        <li class="flex items-center gap-gutter-sm px-gutter-md py-3.5">
+          <span class="material-symbols-outlined text-gold text-title-md" aria-hidden="true">check_circle</span>
+          <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Zero ads before or during episodes</span>
+        </li>
+        <li class="flex items-center gap-gutter-sm px-gutter-md py-3.5">
+          <span class="material-symbols-outlined text-gold text-title-md" aria-hidden="true">check_circle</span>
+          <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Unlimited offline episode &amp; manga downloads</span>
+        </li>
+        <li class="flex items-center gap-gutter-sm px-gutter-md py-3.5">
+          <span class="material-symbols-outlined text-gold text-title-md" aria-hidden="true">check_circle</span>
+          <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Early access to simulcast Hindi episodes</span>
+        </li>
+      </ul>
+
+      <!-- Plan Cards -->
+      <section class="grid grid-cols-2 gap-gutter-sm">
+        <button id="plan-monthly" type="button" class="text-left p-gutter-md rounded-card bg-surface-card border border-outline flex flex-col gap-1">
+          <span class="font-label text-label-md text-secondary-text" data-design-text-token="label-md">Monthly</span>
+          <span class="font-headline text-headline-lg text-on-surface tabular-nums" data-design-text-token="headline-lg">₹149</span>
+          <span class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">Cancel anytime</span>
+        </button>
+        <button id="plan-yearly" type="button" class="text-left p-gutter-md rounded-card bg-surface-sheet border border-gold flex flex-col gap-1">
+          <span class="font-label text-label-md text-gold" data-design-text-token="label-md">Yearly • Save 44%</span>
+          <span class="font-headline text-headline-lg text-on-surface tabular-nums" data-design-text-token="headline-lg">₹999</span>
+          <span class="font-body text-body-sm text-secondary-text tabular-nums" data-design-text-token="body-sm">₹83 / month</span>
+        </button>
+      </section>
+    </div>
+
+    <footer class="pt-gutter-xl pb-gutter-md grid grid-cols-2 gap-gutter-sm">
+      <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="rounded-full bg-primary/20 text-primary py-3.5 font-label text-label-lg">
+        <span data-design-text-token="label-lg">Restore</span>
+      </button>
+      <button id="vip-cta" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="rounded-full bg-primary text-on-primary py-3.5 font-label text-label-lg">
+        <span id="vip-cta-label" data-design-text-token="label-lg">Go VIP — ₹999</span>
+      </button>
+    </footer>
+  </main>
+  <script>
+    (function () {
+      var m = document.getElementById('plan-monthly');
+      var y = document.getElementById('plan-yearly');
+      var cta = document.getElementById('vip-cta-label');
+      m.addEventListener('click', function () {
+        m.className = 'text-left p-gutter-md rounded-card bg-surface-sheet border border-gold flex flex-col gap-1';
+        y.className = 'text-left p-gutter-md rounded-card bg-surface-card border border-outline flex flex-col gap-1';
+        cta.textContent = 'Go VIP — ₹149/mo';
+      });
+      y.addEventListener('click', function () {
+        y.className = 'text-left p-gutter-md rounded-card bg-surface-sheet border border-gold flex flex-col gap-1';
+        m.className = 'text-left p-gutter-md rounded-card bg-surface-card border border-outline flex flex-col gap-1';
+        cta.textContent = 'Go VIP — ₹999/yr';
+      });
+    })();
+  </script>
+
+
+</body></html>

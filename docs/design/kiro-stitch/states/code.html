@@ -1,0 +1,197 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>States — Kiro</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#1D1D1F',
+        'surface': '#1D1D1F',
+        'on-surface': '#F5F5F7',
+        'surface-card': '#262629',
+        'on-surface-card': '#F5F5F7',
+        'surface-sheet': '#303034',
+        'on-surface-sheet': '#F5F5F7',
+        'outline': '#3A3A3E',
+        'secondary-text': '#AAAAAA',
+        'hint-text': '#8E8E93',
+        'primary': '#F5F5F7',
+        'on-primary': '#1D1D1F',
+        'accent': '#007AFF',
+        'on-accent': '#161616',
+        'gold': '#FFC107',
+      },
+      borderRadius: {
+        'poster': '6px',
+        'DEFAULT': '8px',
+        'card': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Mulish"', 'sans-serif'],
+        'label': ['"Mulish"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600&amp;family=Poppins:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-background flex flex-col pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Top App Header -->
+    <header class="flex items-center justify-between px-page-margin py-gutter-md bg-background">
+      <div class="flex items-center gap-gutter-sm">
+        <svg width="32" height="20" viewBox="0 0 88 54" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Kiro logo">
+          <path d="M16 44C16 28.536 28.536 16 44 16C59.464 16 72 28.536 72 44H16Z" fill="#007AFF"></path>
+          <path d="M36 44V28H40.5V35.2L47.8 28H53.2L44.8 36L53.6 44H48.1L40.5 36.8V44H36Z" fill="#1D1D1F"></path>
+          <rect x="4" y="45" width="80" height="2" rx="1" fill="#F5F5F7"></rect>
+        </svg>
+        <span class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Kiro</span>
+      </div>
+      <div class="flex items-center gap-1" role="tablist" aria-label="State preview">
+        <button type="button" data-state="loading" class="px-2.5 py-1 rounded-full bg-primary text-on-primary font-label text-label-sm" data-design-text-token="label-sm">Loading</button>
+        <button type="button" data-state="empty" class="px-2.5 py-1 rounded-full bg-surface-card border border-outline font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Empty</button>
+        <button type="button" data-state="error" class="px-2.5 py-1 rounded-full bg-surface-card border border-outline font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Error</button>
+      </div>
+    </header>
+
+    <main class="px-page-margin flex-1 flex flex-col">
+      <!-- Loading State (plain grey placeholders, no shimmer) -->
+      <section id="state-loading" class="flex flex-col gap-gutter-lg" aria-label="Loading state">
+        <div class="w-full h-80 rounded-card bg-surface-card"></div>
+        <div class="flex flex-col gap-gutter-sm">
+          <div class="w-32 h-4 rounded bg-surface-card"></div>
+          <div class="grid grid-cols-3 gap-gutter-sm">
+            <div class="h-36 rounded-poster bg-surface-card"></div>
+            <div class="h-36 rounded-poster bg-surface-card"></div>
+            <div class="h-36 rounded-poster bg-surface-card"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Empty State -->
+      <section id="state-empty" class="hidden flex-1 flex flex-col items-center justify-center text-center gap-gutter-sm py-gutter-xl" aria-label="Empty state">
+        <span class="material-symbols-outlined text-display-lg text-secondary-text" aria-hidden="true">movie</span>
+        <h1 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Nothing here yet</h1>
+        <p class="font-body text-body-md text-secondary-text max-w-xs" data-design-text-token="body-md">Try switching language filters or check back for new episodes.</p>
+      </section>
+
+      <!-- Error State -->
+      <section id="state-error" class="hidden flex-1 flex flex-col items-center justify-center text-center gap-gutter-md py-gutter-xl" aria-label="Error state">
+        <span class="material-symbols-outlined text-display-lg text-secondary-text" aria-hidden="true">wifi_off</span>
+        <div class="flex flex-col gap-gutter-xs">
+          <h1 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Couldn&#39;t load Home</h1>
+          <p class="font-body text-body-md text-secondary-text max-w-xs" data-design-text-token="body-md">Check your connection and try again.</p>
+        </div>
+        <div class="w-full max-w-xs grid grid-cols-2 gap-gutter-sm">
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="py-3 rounded-full bg-primary/20 text-primary font-label text-label-lg">
+            <span data-design-text-token="label-lg">Go Home</span>
+          </button>
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="py-3 rounded-full bg-primary text-on-primary font-label text-label-lg">
+            <span data-design-text-token="label-lg">Retry</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Apple-Style Pill Tab Bar -->
+    <nav aria-label="Primary navigation" class="fixed bottom-4 inset-x-0 max-w-[358px] mx-auto rounded-full bg-surface-sheet border border-outline grid grid-cols-5 py-2 px-2 z-20">
+      <a href="#home" class="flex flex-col items-center gap-0.5 py-1 rounded-full bg-primary/10 text-on-surface" aria-current="page">
+        <span class="material-symbols-outlined text-title-md text-accent" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">Home</span>
+      </a>
+      <a href="#manga" class="flex flex-col items-center gap-0.5 py-1 rounded-full text-secondary-text hover:text-on-surface">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">menu_book</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">Manga</span>
+      </a>
+      <a href="#news" class="flex flex-col items-center gap-0.5 py-1 rounded-full text-secondary-text hover:text-on-surface">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">newspaper</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">News</span>
+      </a>
+      <a href="#wallpapers" class="flex flex-col items-center gap-0.5 py-1 rounded-full text-secondary-text hover:text-on-surface">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">wallpaper</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">Walls</span>
+      </a>
+      <a href="#my-list" class="flex flex-col items-center gap-0.5 py-1 rounded-full text-secondary-text hover:text-on-surface">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">bookmark</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">My List</span>
+      </a>
+    </nav>
+  </div>
+  <script>
+    (function () {
+      var btns = document.querySelectorAll('[data-state]');
+      var panels = {
+        loading: document.getElementById('state-loading'),
+        empty: document.getElementById('state-empty'),
+        error: document.getElementById('state-error')
+      };
+      btns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = btn.getAttribute('data-state');
+          Object.keys(panels).forEach(function (k) {
+            panels[k].classList.toggle('hidden', k !== target);
+          });
+          btns.forEach(function (b) {
+            var active = b.getAttribute('data-state') === target;
+            b.className = active
+              ? 'px-2.5 py-1 rounded-full bg-primary text-on-primary font-label text-label-sm'
+              : 'px-2.5 py-1 rounded-full bg-surface-card border border-outline font-label text-label-sm text-secondary-text';
+          });
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
