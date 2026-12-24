@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -37,13 +38,13 @@ class _Dns {
 }
 
 void main() {
-  group('pinnedAddress', () {
+  group('pinnedAddresses', () {
     test('IPv4 when the host has both families', () async {
       final dns = _Dns({
         InternetAddressType.IPv4: [_v4],
         InternetAddressType.IPv6: [_v6],
       });
-      expect(await pinnedAddress('ravok.buzz', lookup: dns.lookup), _v4);
+      expect(await pinnedAddresses('ravok.buzz', lookup: dns.lookup), [_v4]);
       expect(dns.asked, [('ravok.buzz', InternetAddressType.IPv4)]);
     });
 
@@ -51,7 +52,7 @@ void main() {
       final dns = _Dns({
         InternetAddressType.IPv6: [_v6],
       });
-      expect(await pinnedAddress('ravok.buzz', lookup: dns.lookup), _v6);
+      expect(await pinnedAddresses('ravok.buzz', lookup: dns.lookup), [_v6]);
       expect(dns.asked, [
         ('ravok.buzz', InternetAddressType.IPv4),
         ('ravok.buzz', InternetAddressType.any),
@@ -63,24 +64,100 @@ void main() {
         InternetAddressType.IPv6: [_v6],
       })
         ..throwsWhenEmpty = false;
-      expect(await pinnedAddress('ravok.buzz', lookup: dns.lookup), _v6);
+      expect(await pinnedAddresses('ravok.buzz', lookup: dns.lookup), [_v6]);
     });
 
     test('a host that does not resolve at all is a SocketException', () async {
       final dns = _Dns({});
-      await expectLater(pinnedAddress('nowhere.invalid', lookup: dns.lookup),
+      await expectLater(pinnedAddresses('nowhere.invalid', lookup: dns.lookup),
           throwsA(isA<SocketException>()));
       dns.throwsWhenEmpty = false;
-      await expectLater(pinnedAddress('nowhere.invalid', lookup: dns.lookup),
+      await expectLater(pinnedAddresses('nowhere.invalid', lookup: dns.lookup),
           throwsA(isA<SocketException>()));
     });
 
     test('an address is used as it is, without a lookup', () async {
       final dns = _Dns({});
-      expect((await pinnedAddress('127.0.0.1', lookup: dns.lookup)).address,
-          '127.0.0.1');
-      expect((await pinnedAddress('::1', lookup: dns.lookup)).address, '::1');
+      Future<String> of(String host) async =>
+          (await pinnedAddresses(host, lookup: dns.lookup)).single.address;
+      expect(await of('127.0.0.1'), '127.0.0.1');
+      expect(await of('::1'), '::1');
       expect(dns.asked, isEmpty);
+    });
+  });
+
+  group('pinnedConnect', () {
+    final a = InternetAddress('10.0.0.1');
+    final b = InternetAddress('10.0.0.2');
+    late ServerSocket server;
+    late List<String> tried;
+    late List<String> dropped;
+
+    setUp(() async {
+      server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((s) => s.listen(null));
+      tried = [];
+      dropped = [];
+    });
+    tearDown(() => server.close());
+
+    /// Opens to the local server, or per address never answers or fails.
+    SocketOpener opener({Set<int> hang = const {}, Set<int> fail = const {}}) =>
+        (uri, address) async {
+          final n = tried.length;
+          tried.add(address.address);
+          if (fail.contains(n)) throw const SocketException('refused');
+          final socket = hang.contains(n)
+              ? Completer<Socket>().future
+              : Socket.connect(InternetAddress.loopbackIPv4, server.port);
+          return ConnectionTask.fromSocket<Socket>(
+              socket, () => dropped.add(address.address));
+        };
+
+    Future<ConnectionTask<Socket>> connect(SocketOpener open,
+            [List<InternetAddress>? to]) =>
+        pinnedConnect(Uri.parse('https://cdn.example/x'),
+            lookup: _Dns({InternetAddressType.IPv4: to ?? [a, b]}).lookup,
+            open: open,
+            stagger: const Duration(milliseconds: 40));
+
+    test('one attempt when it is answered in time', () async {
+      (await (await connect(opener())).socket).destroy();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(tried, ['10.0.0.1']);
+      expect(dropped, isEmpty);
+    });
+
+    test('a lost attempt is overtaken by the next address', () async {
+      (await (await connect(opener(hang: {0}))).socket).destroy();
+      expect(tried, ['10.0.0.1', '10.0.0.2']);
+      expect(dropped, ['10.0.0.1']);
+    });
+
+    test('with one address, it is tried again', () async {
+      (await (await connect(opener(hang: {0, 1}), [a])).socket).destroy();
+      expect(tried, ['10.0.0.1', '10.0.0.1', '10.0.0.1']);
+    });
+
+    test('a refused one is followed at once; all refused is an error',
+        () async {
+      (await (await connect(opener(fail: {0}))).socket).destroy();
+      expect(tried, ['10.0.0.1', '10.0.0.2']);
+      tried.clear();
+      await expectLater((await connect(opener(fail: {0, 1, 2}))).socket,
+          throwsA(isA<SocketException>()));
+      expect(tried, hasLength(3));
+    });
+
+    test('cancelled: every attempt is dropped and none is added', () async {
+      final task = await connect(opener(hang: {0, 1, 2}));
+      final ended = expectLater(task.socket, throwsA(isA<SocketException>()));
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      task.cancel();
+      await ended;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(tried, hasLength(2));
+      expect(dropped, hasLength(2));
     });
   });
 

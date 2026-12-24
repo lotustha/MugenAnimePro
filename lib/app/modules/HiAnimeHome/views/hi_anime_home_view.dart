@@ -120,6 +120,24 @@ class HiAnimeHomeView extends GetView<HiAnimeHomeController> {
               )),
               // ---- The shelves from before the redesign. ----
               _box(const SizedBox(height: KiroTokens.gutterMd)),
+              // Picked from the viewer's own list, so above what everyone else is
+              // watching. Absent until there is a profile to build it from: an empty
+              // "Recommended for you" row advertises a feature that isn't
+              // working.
+              _box(Obx(() {
+                if (!Get.isRegistered<RecommendationService>()) {
+                  return const SizedBox.shrink();
+                }
+                // With Hindi off, Hindi picks are left out here too.
+                final recs = filterItems(
+                    Get.find<RecommendationService>().recommendations,
+                    switchFilter(showHindi: Get.find<HomeFilter>().hindiOn));
+                return HomeRow(
+                  title: 'Recommended for you',
+                  cards: [for (final e in recs) MixedCard(e)],
+                  showBadges: _badges,
+                );
+              })),
               // Community trending is Hindi-keyed on the shared backend.
               _box(Obx(() => c.showHindiShelves
                   ? HomeTop10Row(
@@ -184,23 +202,6 @@ class HiAnimeHomeView extends GetView<HiAnimeHomeController> {
                           _listing(CatalogueId.hindi, HomeShelf.movies)
                     }),
                   ))),
-              // Absent until there is a profile to build it from: an empty
-              // "Recommended for you" row advertises a feature that isn't
-              // working.
-              _box(Obx(() {
-                if (!Get.isRegistered<RecommendationService>()) {
-                  return const SizedBox.shrink();
-                }
-                // With Hindi off, Hindi picks are left out here too.
-                final recs = filterItems(
-                    Get.find<RecommendationService>().recommendations,
-                    switchFilter(showHindi: Get.find<HomeFilter>().hindiOn));
-                return HomeRow(
-                  title: 'Recommended for you',
-                  cards: [for (final e in recs) MixedCard(e)],
-                  showBadges: _badges,
-                );
-              })),
               // The scroll view runs behind the bottom bar (extendBody):
               // clear the bar and the safe-area inset, plus a little air.
               // Tablets get a side rail instead, so there is no bar to clear.

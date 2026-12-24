@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 
-import '../model/genera.dart';
 import '../model/small_anime_detail.dart';
 import 'api_service_provider.dart';
 import 'api_transport.dart';
@@ -48,6 +47,82 @@ Map<String, double> genreAffinity({
   return affinity;
 }
 
+/// Genres so common here that sharing one says little about taste. Counted in
+/// the live catalogue on 2026-12-24: each covers about 350 titles, cartoons and
+/// family films included, where Thriller covers 15 and Isekai 38.
+const _broadGenres = {'action', 'adventure', 'comedy', 'fantasy'};
+
+/// In between (80 to 250 titles, still mixing anime with everything else).
+const _commonGenres = {
+  'animation',
+  'drama',
+  'family',
+  'kids',
+  'mystery',
+  'sci-fi',
+};
+
+/// Genres that in this catalogue are practically only given to anime (same
+/// count: at most a stray cartoon in each). Listings do not say what is anime
+/// and what is a cartoon, and many cartoon films are in neither category, so
+/// this is what tells them apart.
+const _animeGenres = {
+  'gourmet',
+  'isekai',
+  'josei',
+  'martial arts',
+  'psychological',
+  'romance',
+  'school',
+  'seinen',
+  'shoujo',
+  'shounen',
+  'slice of life',
+  'sports',
+  'supernatural',
+  'suspense',
+  'thriller',
+};
+
+bool _isAnimeGenre(String genre) =>
+    _animeGenres.contains(genre.trim().toLowerCase());
+
+/// [affinity] with common genres counting for less.
+///
+/// Without it a Death Note fan was a Fantasy fan first, and the shelf opened
+/// with Barbie films.
+Map<String, double> weighByRarity(Map<String, double> affinity) =>
+    affinity.map((genre, value) {
+      final g = genre.trim().toLowerCase();
+      final weight = _broadGenres.contains(g)
+          ? 0.35
+          : _commonGenres.contains(g)
+              ? 0.6
+              : 1.0;
+      return MapEntry(genre, value * weight);
+    });
+
+/// Whether most of the favourites whose genres are known are anime.
+bool prefersAnime({
+  required Iterable<String> favouriteDetailUrls,
+  required Map<String, List<String>> genresByDetailUrl,
+}) {
+  var known = 0;
+  var anime = 0;
+  for (final url in favouriteDetailUrls) {
+    final genres = genresByDetailUrl[url];
+    if (genres == null || genres.isEmpty) continue;
+    known++;
+    if (genres.any(_isAnimeGenre)) anime++;
+  }
+  return anime * 2 > known;
+}
+
+/// A community rating as one number to sort by. A few votes barely move it from
+/// the middle, so one five-star vote does not beat 300 votes averaging 4.6.
+double communityScore({required double average, required int count}) =>
+    count <= 0 ? 3.5 : (average * count + 3.5 * 10) / (count + 10);
+
 /// The genres worth spending a request on, strongest first.
 ///
 /// Ties break on name so the same profile always yields the same shelf; a
@@ -61,15 +136,36 @@ List<String> topGenres(Map<String, double> affinity, {int limit = 3}) {
   return entries.take(limit).map((e) => e.key).toList();
 }
 
+/// The backend's listing for a genre, by the name a title's detail page gives
+/// it: 'Slice of Life' is `/category/genre/slice-of-life`. Empty for a name
+/// with nothing usable in it.
+///
+/// Built from the name, not looked up: `Genres.globalGenresMap` holds the
+/// numeric ids of a source this backend no longer uses, and has no entry for
+/// many genres it serves (Suspense, Gourmet, Time Travel).
+String genreListingPath(String genre) {
+  final slug = genre
+      .toLowerCase()
+      .replaceAll(RegExp('[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  return slug.isEmpty ? '' : '/category/genre/$slug';
+}
+
 /// Orders candidates by how well they match the profile.
 ///
 /// [candidateGenres] maps a candidate to the liked genres it was found under, so
 /// a title surfacing under several of them scores higher than one matching a
 /// single stronger genre.
+///
+/// Equal matches are common, and go to the better [communityScores] entry, then
+/// to the order of [candidateGenres] (the listings' own, newest first). With
+/// [animeFirst], titles found under an anime genre come before the rest.
 List<String> rankRecommendations({
   required Map<String, List<String>> candidateGenres,
   required Map<String, double> affinity,
   required Set<String> exclude,
+  Map<String, double> communityScores = const {},
+  bool animeFirst = false,
   int limit = 20,
 }) {
   // No profile means no honest recommendation. A shelf built from an empty
@@ -77,22 +173,35 @@ List<String> rankRecommendations({
   // than showing no shelf at all.
   if (affinity.isEmpty) return const [];
 
-  final scored = <String, double>{};
+  final unrated = communityScore(average: 0, count: 0);
+  final scored =
+      <({String url, bool anime, double match, double rating, int order})>[];
+  var order = 0;
   for (final entry in candidateGenres.entries) {
+    order++;
     if (exclude.contains(entry.key)) continue;
-    var score = 0.0;
+    var match = 0.0;
     for (final g in entry.value) {
-      score += affinity[g] ?? 0;
+      match += affinity[g] ?? 0;
     }
-    if (score > 0) scored[entry.key] = score;
+    if (match <= 0) continue;
+    scored.add((
+      url: entry.key,
+      anime: entry.value.any(_isAnimeGenre),
+      match: match,
+      rating: communityScores[entry.key] ?? unrated,
+      order: order,
+    ));
   }
 
-  final ranked = scored.entries.toList()
-    ..sort((a, b) {
-      final byScore = b.value.compareTo(a.value);
-      return byScore != 0 ? byScore : a.key.compareTo(b.key);
-    });
-  return ranked.take(limit).map((e) => e.key).toList();
+  scored.sort((a, b) {
+    if (animeFirst && a.anime != b.anime) return a.anime ? -1 : 1;
+    // Sums of the same weights in another order differ in the last digit.
+    if ((a.match - b.match).abs() > 1e-9) return b.match.compareTo(a.match);
+    final byRating = b.rating.compareTo(a.rating);
+    return byRating != 0 ? byRating : a.order.compareTo(b.order);
+  });
+  return scored.take(limit).map((e) => e.url).toList();
 }
 
 // ── Service ──────────────────────────────────────────────────────────────────
@@ -110,8 +219,9 @@ class RecommendationService extends GetxService {
   static const _genreCacheKey = 'animeGenreCache';
 
   /// Cap on genres queried per rebuild. Each is a network round trip, and past
-  /// the top few the affinity scores are mostly noise.
-  static const _genresToQuery = 3;
+  /// the top few the affinity scores are mostly noise. Five covers nearly all
+  /// of one title's genres, which is what a short list has to go on.
+  static const _genresToQuery = 5;
 
   /// Ceiling on remembered titles. Far more than anyone's favourites list, but
   /// bounded so the per-open write cannot grow without limit.
@@ -122,10 +232,44 @@ class RecommendationService extends GetxService {
 
   Map<String, List<String>> _genreCache = {};
 
+  /// What the shelf on screen was built from; null when it was not built.
+  String? _builtFrom;
+  bool _refreshAgain = false;
+  Worker? _listWorker;
+
   @override
   void onInit() {
     super.onInit();
     _loadGenreCache();
+    // Adding or removing a title moves the profile, so the shelf follows.
+    // Debounced: clearing or syncing a list changes it many times in a row.
+    if (Get.isRegistered<LocalStorageService>()) {
+      _listWorker = debounce(
+        Get.find<LocalStorageService>().myAnimeList,
+        (_) => refreshIfProfileChanged(),
+        time: const Duration(milliseconds: 800),
+      );
+    }
+  }
+
+  @override
+  void onClose() {
+    _listWorker?.dispose();
+    super.onClose();
+  }
+
+  /// The favourites and the genres known for them: all the shelf depends on
+  /// that changes while the app is open.
+  String _profileKey() => Get.find<LocalStorageService>()
+      .myAnimeList
+      .map((a) => '${a.detailUrl}=${_genreCache[a.detailUrl]?.join(',') ?? ''}')
+      .join('|');
+
+  /// Rebuilds the shelf only if the list it was built from is no longer the
+  /// viewer's list, so the sync at launch does not fetch everything twice.
+  Future<void> refreshIfProfileChanged() async {
+    if (!isLoading.value && _builtFrom == _profileKey()) return;
+    await refresh();
   }
 
   void _loadGenreCache() {
@@ -165,7 +309,11 @@ class RecommendationService extends GetxService {
   /// Rebuilds the shelf. Never throws — a failed shelf is an empty shelf, not a
   /// broken home page.
   Future<void> refresh() async {
-    if (isLoading.value) return;
+    if (isLoading.value) {
+      // The list may have changed since the running rebuild read it.
+      _refreshAgain = true;
+      return;
+    }
     isLoading.value = true;
     try {
       await _rebuild();
@@ -174,23 +322,30 @@ class RecommendationService extends GetxService {
     } finally {
       isLoading.value = false;
     }
+    if (_refreshAgain) {
+      _refreshAgain = false;
+      await refreshIfProfileChanged();
+    }
   }
 
   Future<void> _rebuild() async {
     final storage = Get.find<LocalStorageService>();
     final favourites = storage.myAnimeList.toList();
+    final builtFrom = _profileKey();
+    _builtFrom = null;
     if (favourites.isEmpty) {
+      _builtFrom = builtFrom;
       recommendations.clear();
       return;
     }
 
-    final affinity = genreAffinity(
+    final affinity = weighByRarity(genreAffinity(
       favouriteDetailUrls: favourites.map((a) => a.detailUrl).toList(),
       genresByDetailUrl: _genreCache,
       // Scores come from the rating cache only. Fetching one per favourite would
       // be a request each, and an unrated favourite already has a sane default.
       scoreByDetailUrl: _cachedScores(favourites),
-    );
+    ));
 
     final wanted = topGenres(affinity, limit: _genresToQuery);
     if (wanted.isEmpty) {
@@ -205,6 +360,13 @@ class RecommendationService extends GetxService {
       ...storage.myWatchedHistoryList.map((a) => a.detailUrl),
     };
 
+    // By name too: the catalogue has some titles under two addresses.
+    String nameOf(SmallAnimeDetail a) => a.title.trim().toLowerCase();
+    final seenNames = <String, String>{
+      for (final a in favourites) nameOf(a): a.detailUrl,
+      for (final a in storage.myWatchedHistoryList) nameOf(a): a.detailUrl,
+    };
+
     final candidateGenres = <String, List<String>>{};
     final byUrl = <String, SmallAnimeDetail>{};
 
@@ -212,13 +374,13 @@ class RecommendationService extends GetxService {
     // awaiting them one at a time made the shelf cost three round trips of
     // latency on a connection where one already hurts.
     final queries = wanted
-        .map((g) => MapEntry(g, Genres.globalGenresMap[g]))
-        .where((e) => (e.value ?? '').isNotEmpty)
+        .map((g) => MapEntry(g, genreListingPath(g)))
+        .where((e) => e.value.isNotEmpty)
         .toList();
 
     final results = await Future.wait(
       queries.map((e) => _api
-              .getSearchAnimeList(query: '', filterList: e.value!, page: 1)
+              .getSearchAnimeList(query: '', filterList: e.value, page: 1)
               // One failing genre must not empty the whole shelf.
               .catchError((Object err) {
             debugPrint('[recommend] genre ${e.key} failed: $err');
@@ -229,6 +391,8 @@ class RecommendationService extends GetxService {
     for (var i = 0; i < queries.length; i++) {
       for (final anime in results[i]) {
         if (anime.detailUrl.isEmpty) continue;
+        final first = seenNames.putIfAbsent(nameOf(anime), () => anime.detailUrl);
+        if (first != anime.detailUrl) continue;
         byUrl[anime.detailUrl] = anime;
         (candidateGenres[anime.detailUrl] ??= <String>[]).add(queries[i].key);
       }
@@ -238,9 +402,33 @@ class RecommendationService extends GetxService {
       candidateGenres: candidateGenres,
       affinity: affinity,
       exclude: exclude,
+      communityScores: await _communityScores(candidateGenres.keys),
+      animeFirst: prefersAnime(
+        favouriteDetailUrls: favourites.map((a) => a.detailUrl),
+        genresByDetailUrl: _genreCache,
+      ),
     );
+    // Nothing answered (offline): keep the shelf that is there, try again on
+    // the next refresh.
+    if (candidateGenres.isEmpty) return;
     recommendations.assignAll(
         ranked.map((url) => byUrl[url]).whereType<SmallAnimeDetail>());
+    _builtFrom = builtFrom;
+  }
+
+  /// One request for all candidates. Only settles ties, so a slow or failed
+  /// answer costs nothing but the order of equal matches.
+  Future<Map<String, double>> _communityScores(Iterable<String> urls) async {
+    if (urls.isEmpty || !Get.isRegistered<RatingService>()) return const {};
+    try {
+      final ratings = await Get.find<RatingService>()
+          .bulkFor(targetType: 'anime', ids: urls.toList())
+          .timeout(const Duration(seconds: 6));
+      return ratings.map((url, r) =>
+          MapEntry(url, communityScore(average: r.average, count: r.count)));
+    } catch (_) {
+      return const {};
+    }
   }
 
   Map<String, int> _cachedScores(List<SmallAnimeDetail> favourites) {

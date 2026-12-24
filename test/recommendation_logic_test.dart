@@ -14,6 +14,22 @@ void main() {
     '/a/fruits': ['Romance', 'Slice of Life'],
   };
 
+  // The shelf was empty for months: it asked for '<base url>1/page/1/', a
+  // genre number glued onto the host name.
+  group('genreListingPath', () {
+    test('is the path the backend serves for that genre', () {
+      expect(genreListingPath('Action'), '/category/genre/action');
+      expect(genreListingPath('Sci-Fi'), '/category/genre/sci-fi');
+      expect(genreListingPath('Slice of Life'), '/category/genre/slice-of-life');
+      expect(genreListingPath(' Time Travel '), '/category/genre/time-travel');
+    });
+
+    test('nothing usable gives no path, so no request', () {
+      expect(genreListingPath(''), '');
+      expect(genreListingPath(' & '), '');
+    });
+  });
+
   group('genreAffinity', () {
     test('counts genres across favourites', () {
       final a = genreAffinity(
@@ -155,6 +171,74 @@ void main() {
         rankRecommendations(candidateGenres: c, affinity: affinity, exclude: const {}),
         rankRecommendations(candidateGenres: c, affinity: affinity, exclude: const {}),
       );
+    });
+  });
+
+  group('weighByRarity', () {
+    test('a genre half the catalogue has counts for less than a rare one', () {
+      final w = weighByRarity(
+          {'Fantasy': 1, 'Mystery': 1, 'Thriller': 1, 'Shounen': 1});
+      expect(topGenres(w, limit: 4),
+          ['Shounen', 'Thriller', 'Mystery', 'Fantasy']);
+    });
+
+    test('a clear taste for a common genre still wins', () {
+      final w = weighByRarity({'Action': 9, 'Romance': 1});
+      expect(topGenres(w, limit: 1), ['Action']);
+    });
+  });
+
+  group('prefersAnime', () {
+    bool prefers(List<String> urls) =>
+        prefersAnime(favouriteDetailUrls: urls, genresByDetailUrl: const {
+          'anime': ['Action', 'Shounen'],
+          'anime2': ['Slice of Life'],
+          'cartoon': ['Action', 'Family'],
+        });
+
+    test('goes by the majority of the titles whose genres are known', () {
+      expect(prefers(['anime', 'anime2', 'cartoon', 'unknown']), isTrue);
+      expect(prefers(['anime', 'cartoon']), isFalse);
+      expect(prefers(['cartoon']), isFalse);
+      expect(prefers(['unknown']), isFalse);
+    });
+  });
+
+  test('communityScore: many good votes beat one perfect vote', () {
+    expect(communityScore(average: 4.6, count: 314),
+        greaterThan(communityScore(average: 5, count: 1)));
+    expect(communityScore(average: 1, count: 50),
+        lessThan(communityScore(average: 0, count: 0)));
+  });
+
+  group('rankRecommendations, equal matches', () {
+    List<String> rank(Map<String, List<String>> c,
+            {Map<String, double> scores = const {}, bool animeFirst = false}) =>
+        rankRecommendations(
+          candidateGenres: c,
+          affinity: const {'Fantasy': 2, 'Shounen': 1},
+          exclude: const {},
+          communityScores: scores,
+          animeFirst: animeFirst,
+        );
+
+    test('go to the better rated, then to the listing order, not A to Z', () {
+      final c = {
+        '/a/zeta': ['Fantasy'],
+        '/a/alpha': ['Fantasy'],
+        '/a/liked': ['Fantasy'],
+      };
+      expect(rank(c, scores: {'/a/liked': 4.5}),
+          ['/a/liked', '/a/zeta', '/a/alpha']);
+    });
+
+    test('anime comes first only for someone whose list is mostly anime', () {
+      final c = {
+        '/a/barbie': ['Fantasy'],
+        '/a/naruto': ['Shounen'],
+      };
+      expect(rank(c, animeFirst: true), ['/a/naruto', '/a/barbie']);
+      expect(rank(c), ['/a/barbie', '/a/naruto']);
     });
   });
 }

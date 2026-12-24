@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:suraj_anime/app/data/offline/fireplayer_client.dart';
+import 'package:suraj_anime/app/data/offline/fireplayer_page.dart';
 import 'package:suraj_anime/app/data/offline/pinned_http_client.dart';
 import 'package:suraj_anime/app/model/app_settings.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
@@ -27,8 +28,19 @@ class NativePlan extends PlaybackPlan {
   /// lookup was made over.
   final bool viaProxy;
 
+  /// The [subtitles] come from a fireplayer page, beside a stream that is
+  /// mostly watched dubbed: they are off until the viewer picks one or
+  /// listens in Japanese, and their files need [fireplayerCaptionsToVtt].
+  final bool fireplayerSubtitles;
+
   const NativePlan(this.url, this.headers, this.subtitles,
-      {this.viaProxy = false});
+      {this.viaProxy = false, this.fireplayerSubtitles = false});
+
+  /// This plan for a TV. A Cast receiver reads WebVTT only, so subtitles that
+  /// have to be rewritten first are left out.
+  NativePlan get forCast => fireplayerSubtitles
+      ? NativePlan(url, headers, const [], viaProxy: viaProxy)
+      : this;
 }
 
 /// The existing web player, loading [embedUrl] (the server's `serverId`).
@@ -114,20 +126,46 @@ Future<FireplayerLookup> lookUpFireplayer(
   }
 }
 
+/// How long the fireplayer page (its subtitles) may still take once the link
+/// is in: it is asked for alongside the link, and a slow one must not hold
+/// the video back.
+const kFireplayerPageGrace = Duration(milliseconds: 1500);
+
 /// The native plan for a fireplayer embed's [link]: fetched with
 /// [fireplayerMediaHeaders] (what the downloads send; the ajax
 /// [fireplayerHeaders] get a 403 on the playlist), and through the proxy.
-NativePlan fireplayerNativePlan(
-        String link, String embedUrl, List<SubtitleTrack> subtitles) =>
-    NativePlan(link, fireplayerMediaHeaders(embedUrl), subtitles,
-        viaProxy: true);
+///
+/// [own] are the subtitles the backend gave the server. With none, those of
+/// the embed's [page] ([startFireplayerPage]) are used, if they are in time.
+Future<NativePlan> fireplayerPlan(
+  String link,
+  String embedUrl, {
+  List<SubtitleTrack> own = const [],
+  Future<List<SubtitleTrack>>? page,
+  Duration pageGrace = kFireplayerPageGrace,
+}) async {
+  var subtitles = own;
+  if (own.isEmpty && page != null) {
+    subtitles = await page.timeout(pageGrace, onTimeout: () => const []);
+  }
+  return NativePlan(link, fireplayerMediaHeaders(embedUrl), subtitles,
+      viaProxy: true, fireplayerSubtitles: own.isEmpty);
+}
+
+/// Asks [lookup] for the subtitles on [embedUrl]'s page. Best effort: a
+/// failure is no subtitles.
+Future<List<SubtitleTrack>> startFireplayerPage(String embedUrl,
+        Future<List<SubtitleTrack>> Function(String embedUrl) lookup) =>
+    Future.sync(() => lookup(embedUrl))
+        .then((r) => r, onError: (_) => const <SubtitleTrack>[]);
 
 /// Decides native vs web for [server]:
 ///
 ///  1. [pref] is web -> web.
 ///  2. the server has an `hls` source -> native with it and the server's headers.
 ///  3. the server is a fireplayer embed -> ask [fireplayerLink]; a link means
-///     native through the proxy ([fireplayerNativePlan]); null, any error
+///     native through the proxy ([fireplayerPlan]), with the subtitles
+///     [fireplayerSubtitles] finds on its page; null, any error
 ///     or no answer within [fireplayerTimeout] means web, marked
 ///     [WebPlan.nativeRetryable] when the host was never reached.
 ///  4. otherwise -> web.
@@ -138,7 +176,9 @@ Future<PlaybackPlan> resolvePlayback(
   Server server,
   PlayerPreference pref, {
   required Future<String?> Function(String embedUrl) fireplayerLink,
+  Future<List<SubtitleTrack>> Function(String embedUrl)? fireplayerSubtitles,
   Duration fireplayerTimeout = const Duration(seconds: 8),
+  Duration pageGrace = kFireplayerPageGrace,
 }) async {
   final embedUrl = server.serverId;
   if (pref == PlayerPreference.web) return WebPlan(embedUrl);
@@ -150,11 +190,16 @@ Future<PlaybackPlan> resolvePlayback(
   }
 
   if (fireplayerVideoId(embedUrl) != null) {
+    // Started first and never waited on alone.
+    final page = fireplayerSubtitles == null || server.subtitles.isNotEmpty
+        ? null
+        : startFireplayerPage(embedUrl, fireplayerSubtitles);
     final found = await lookUpFireplayer(embedUrl,
         fireplayerLink: fireplayerLink, timeout: fireplayerTimeout);
     final link = found.link;
     if (link != null) {
-      return fireplayerNativePlan(link, embedUrl, server.subtitles);
+      return fireplayerPlan(link, embedUrl,
+          own: server.subtitles, page: page, pageGrace: pageGrace);
     }
     return WebPlan(embedUrl, nativeRetryable: found.unreachable);
   }
@@ -175,3 +220,17 @@ final Dio _fireplayerDio = Dio(BaseOptions(
 /// the same IP family the stream proxy uses for the media.
 Future<String?> fetchFireplayerLink(String embedUrl) async =>
     (await fetchVideo(_fireplayerDio, embedUrl)).securedLink;
+
+/// Production [resolvePlayback] `fireplayerSubtitles`: the embed page itself,
+/// as the web player would load it ([referer] is the page's).
+Future<List<SubtitleTrack>> fetchFireplayerSubtitles(String embedUrl,
+    {required String referer}) async {
+  final res = await _fireplayerDio.getUri<String>(
+    Uri.parse(embedUrl),
+    options: Options(
+      responseType: ResponseType.plain,
+      headers: {'User-Agent': fireplayerDesktopUa, 'Referer': referer},
+    ),
+  );
+  return fireplayerSubtitles(res.data ?? '');
+}

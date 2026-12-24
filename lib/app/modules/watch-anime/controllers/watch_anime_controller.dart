@@ -1118,6 +1118,10 @@ class WatchAnimeController extends GetxController
     );
   }
 
+  @override
+  Future<List<SubtitleTrack>> fireplayerSubtitlesOf(String embedUrl) =>
+      fetchFireplayerSubtitles(embedUrl, referer: hindiReferer);
+
   /// The quality the viewer picked in the built-in player for the episode
   /// on screen; null is Auto. Every video starts on Auto -- a new episode
   /// clears this -- but a pick made in this episode carries over a server
@@ -2687,7 +2691,9 @@ class WatchAnimeController extends GetxController
     PlaybackPlan plan;
     try {
       plan =
-          await resolvePlayback(fresh, pref, fireplayerLink: fireplayerLookup);
+          await resolvePlayback(fresh, pref,
+              fireplayerLink: fireplayerLookup,
+              fireplayerSubtitles: fireplayerSubtitlesOf);
     } catch (e, st) {
       debugPrint('Resolving the player for ${fresh.label} failed: $e');
       recordNonFatal(e, st,
@@ -3465,7 +3471,7 @@ class WatchAnimeController extends GetxController
     try {
       await _cast.load(
         CastMedia(
-          plan: plan,
+          plan: plan.forCast,
           title: mainAnime.title,
           series: mainAnime.title,
           episodeLabel: formatEpisodeLine(episode) ?? '',

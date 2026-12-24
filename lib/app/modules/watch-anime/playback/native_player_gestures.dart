@@ -390,7 +390,10 @@ class _NativePlayerGesturesState extends State<NativePlayerGestures> {
       _cancelSeek();
       return;
     }
-    final delta = ((x - _dragStartX) / _width * _kDragSpanSeconds).round();
+    final moved = (x - _dragStartX) / _width * _kDragSpanSeconds;
+    // Some Android 10/11 phones report a touch position that is not a number.
+    if (!moved.isFinite) return;
+    final delta = moved.round();
     _seekTarget = _clamp(_seekFrom + delta);
     _interact();
     setState(() => _dragText = '${formatSeekDelta(_seekTarget - _seekFrom)} / '
@@ -455,6 +458,7 @@ class _NativePlayerGesturesState extends State<NativePlayerGestures> {
     if (levels == null || start == null || kind == null) return;
     final h = context.size?.height ?? 0;
     var v = (start - _levelDy / (h > 0 ? h : 1)).clamp(0.0, 1.0).toDouble();
+    if (!v.isFinite) return; // the same phones, on a vertical swipe
     if (kind == _LevelKind.brightness) {
       if (v < _kBrightnessFloor) v = _kBrightnessFloor;
       _brightnessChanged = true;

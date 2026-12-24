@@ -69,6 +69,38 @@ void main() {
     expect(n.subtitles, subs);
   });
 
+  group("the page's own subtitles", () {
+    const track = SubtitleTrack(url: 'https://s/en', lang: 'English');
+    Future<NativePlan> plan(
+            Future<List<SubtitleTrack>> Function(String) page,
+            {List<SubtitleTrack> own = const []}) async =>
+        await resolvePlayback(_server(_fire, subs: own), PlayerPreference.native,
+            fireplayerLink: (_) async => 'https://cdn/x.m3u8',
+            fireplayerSubtitles: page,
+            pageGrace: const Duration(milliseconds: 20)) as NativePlan;
+
+    test('come with the stream, but not to a TV', () async {
+      final p = await plan((_) async => [track]);
+      expect(p.subtitles, [track]);
+      expect(p.fireplayerSubtitles, isTrue);
+      expect(p.forCast.subtitles, isEmpty);
+      expect(p.forCast.viaProxy, isTrue);
+    });
+
+    test('a failing or slow page does not hold the video back', () async {
+      expect((await plan((_) async => throw 'x')).subtitles, isEmpty);
+      expect((await plan((_) => Completer<List<SubtitleTrack>>().future))
+          .subtitles, isEmpty);
+    });
+
+    test("are not asked for when the server has its own", () async {
+      final p = await plan((_) async => fail('not needed'), own: const [track]);
+      expect(p.subtitles, [track]);
+      expect(p.fireplayerSubtitles, isFalse);
+      expect(p.forCast.subtitles, [track]);
+    });
+  });
+
   test('non-hls sources are ignored', () async {
     final plan = await resolvePlayback(
         _server(_plain,

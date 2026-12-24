@@ -228,6 +228,25 @@ void main() {
       expect(toggles, 0);
     });
 
+    // Some Android 10/11 phones report a touch position that is not a number.
+    testWidgets('a non-finite touch position is ignored mid-seek',
+        (tester) async {
+      final c = await start(tester);
+      await pump(tester, c, fullscreen: true);
+
+      final g = await tester.startGesture(left);
+      await g.moveBy(const Offset(40, 0));
+      await g.moveBy(const Offset(40, 0));
+      await tester.pump();
+      await g.moveTo(const Offset(double.nan, double.nan));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await g.up();
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      expect(c.playheadSeconds, greaterThan(100));
+    });
+
     testWidgets('dragging past the end stops a second short', (tester) async {
       final c = await start(tester, at: 1380);
       await pump(tester, c);

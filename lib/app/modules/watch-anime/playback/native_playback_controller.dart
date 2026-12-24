@@ -8,7 +8,9 @@ import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:suraj_anime/app/data/offline/fireplayer_client.dart';
+import 'package:suraj_anime/app/data/offline/fireplayer_page.dart';
 import 'package:suraj_anime/app/data/offline/hls_playlists.dart';
+import 'package:suraj_anime/app/data/offline/offline_captions.dart';
 import 'package:suraj_anime/app/model/episode_info.dart';
 import 'package:video_player/video_player.dart';
 
@@ -642,8 +644,11 @@ class NativePlaybackController implements PlaybackSurface {
     await _loadAudioTracks(c, gen);
     if (gen != _generation || _disposed || _failed) return;
     await c.setPlaybackSpeed(speed.value);
-    final caption = _captionFor(subtitle.value);
-    if (caption != null) unawaited(c.setClosedCaptionFile(caption));
+    if (gen != _generation || _disposed || _failed) return;
+    if (plan.fireplayerSubtitles && prefs.subtitle == null) {
+      _pickInitialSubtitle(); // now that the audio is known
+    }
+    if (subtitle.value != null) unawaited(_showSubtitle());
     if (gen != _generation || _disposed) return;
     _reporting = true;
     if (play && !_pauseRequested) {
@@ -913,6 +918,7 @@ class NativePlaybackController implements PlaybackSurface {
     final kept = _acceptedAudio;
     _pickedAudio = kept;
     if (kept != null) _rememberAudioLanguage(kept);
+    _subtitleFollowsAudio();
   }
 
   void _rememberAudioLanguage(PlayerAudioTrack track) {
@@ -929,9 +935,52 @@ class NativePlaybackController implements PlaybackSurface {
       subtitle.value = null;
       return;
     }
+    if (plan.fireplayerSubtitles) {
+      // The viewer's own pick, or English under Japanese audio. Nothing in
+      // place of a language that is not there: over a dub that is not help.
+      final want =
+          pref ?? (audioChoice?.language == 'ja' ? 'English' : null);
+      subtitle.value = want == null
+          ? null
+          : (tracks.firstWhereOrNull((t) => t.lang == want) ??
+                  tracks.firstWhereOrNull(
+                      (t) => _trackName(t.lang) == _trackName(want)))
+              ?.lang;
+      return;
+    }
     final chosen = tracks.firstWhereOrNull((t) => t.lang == pref) ??
         tracks.firstWhereOrNull((t) => _isEnglish(t.lang));
     subtitle.value = chosen?.lang;
+  }
+
+  /// `English 2` -> `English`: the number tells tracks of one name apart
+  /// ([fireplayerSubtitles]).
+  static String _trackName(String lang) =>
+      lang.replaceFirst(RegExp(r' \d+$'), '');
+
+  /// The audio changed: subtitles nobody picked follow it.
+  void _subtitleFollowsAudio() {
+    if (!plan.fireplayerSubtitles || prefs.subtitle != null || _disposed) {
+      return;
+    }
+    final before = subtitle.value;
+    _pickInitialSubtitle();
+    if (subtitle.value == before) return;
+    unawaited(_showSubtitle());
+  }
+
+  /// The cues of fireplayer [track]. Some of its files are empty: then those
+  /// of the next track of the same name.
+  Future<ClosedCaptionFile> _fireplayerCaptions(SubtitleTrack track) async {
+    final name = _trackName(track.lang);
+    final from = plan.subtitles.indexOf(track);
+    for (final t in plan.subtitles.skip(from)) {
+      if (_trackName(t.lang) != name) continue;
+      final text = await _fetch(Uri.parse(t.url), const {});
+      final file = await parseOfflineCaptions(fireplayerCaptionsToVtt(text));
+      if (file.captions.isNotEmpty) return file;
+    }
+    return _NoCaptions();
   }
 
   static bool _isEnglish(String lang) {
@@ -946,6 +995,7 @@ class NativePlaybackController implements PlaybackSurface {
     if (track == null) return null;
     return _captions.putIfAbsent(lang, () async {
       try {
+        if (plan.fireplayerSubtitles) return await _fireplayerCaptions(track);
         // Mugen's proxy needs no header, and the stream's headers must not
         // leak to another host.
         final text = await _fetch(Uri.parse(track.url), const {});
@@ -956,12 +1006,24 @@ class NativePlaybackController implements PlaybackSurface {
     });
   }
 
+  /// Puts the chosen subtitles on the player on screen. The file is waited
+  /// for here, not by the player: one that arrives after the player has gone,
+  /// or after the viewer chose something else, is dropped.
+  Future<void> _showSubtitle() async {
+    final c = player.value;
+    final lang = subtitle.value;
+    final file = await _captionFor(lang);
+    if (_disposed || c == null) return;
+    if (!identical(c, player.value) || subtitle.value != lang) return;
+    await c.setClosedCaptionFile(file == null ? null : Future.value(file));
+  }
+
   /// [lang] null turns subtitles off.
   Future<void> selectSubtitle(String? lang) async {
     subtitle.value = lang;
     prefs.subtitle = lang ?? 'off';
     onPrefsChanged?.call(prefs);
-    await player.value?.setClosedCaptionFile(_captionFor(lang));
+    await _showSubtitle();
   }
 
   Future<void> setSpeed(double value) async {
@@ -1180,6 +1242,11 @@ mixin NativePlaybackDriver on PlaybackSurfaceDriver {
   Future<String?> Function(String embedUrl) fireplayerLookup =
       fetchFireplayerLink;
 
+  /// The subtitles a fireplayer embed's own page offers: asked for with the
+  /// stream link, by the resolver call and by the background retries.
+  Future<List<SubtitleTrack>> fireplayerSubtitlesOf(String embedUrl) async =>
+      const [];
+
   /// See [kNativeRetryDelays]. Tests replace it.
   List<Duration> nativeRetryDelays = kNativeRetryDelays;
 
@@ -1235,20 +1302,27 @@ mixin NativePlaybackDriver on PlaybackSurfaceDriver {
       if (identical(_nativeRetry, retry)) cancelNativeRetry();
       return;
     }
+    final page = retry.subtitles.isEmpty
+        ? startFireplayerPage(retry.embedUrl, fireplayerSubtitlesOf)
+        : null;
     final found = await lookUpFireplayer(retry.embedUrl,
         fireplayerLink: fireplayerLookup);
+    final link = found.link;
+    final plan = link == null
+        ? null
+        : await fireplayerPlan(link, retry.embedUrl,
+            own: retry.subtitles, page: page);
     // Checked again: the lookup took time, and the viewer may have moved on,
     // chosen the web player, or be watching it by now.
     if (!_nativeRetryWanted(retry)) {
       if (identical(_nativeRetry, retry)) cancelNativeRetry();
       return;
     }
-    final link = found.link;
-    if (link != null) {
+    if (plan != null) {
       cancelNativeRetry();
       leaveWebForNative();
       showPlan(
-        fireplayerNativePlan(link, retry.embedUrl, retry.subtitles),
+        plan,
         startAt: webSurface.playheadSeconds ?? 0,
         serverId: retry.serverId,
         subtitles: retry.subtitles,
