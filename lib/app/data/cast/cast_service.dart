@@ -91,7 +91,10 @@ abstract class CastHost {
 
 class CastLoadError implements Exception {
   final String message;
-  const CastLoadError(this.message);
+
+  /// The TV was asked and said no, so what it was playing is gone too.
+  final bool refused;
+  const CastLoadError(this.message, {this.refused = false});
   @override
   String toString() => message;
 }
@@ -103,8 +106,13 @@ class CastLoadError implements Exception {
 /// swapped (the GetX fenix trap). The SDK is started on the first [start],
 /// which the first cast button calls, never at launch.
 class CastService extends GetxService {
-  CastService({CastPlatform? platform})
-      : _platform = platform ?? MethodChannelCast();
+  /// [lanAddress] finds the address the TV reaches this phone on; tests pass
+  /// their own.
+  CastService({CastPlatform? platform, Future<String?> Function()? lanAddress})
+      : _platform = platform ?? MethodChannelCast(),
+        _lanAddress = lanAddress ?? findLanAddress;
+
+  final Future<String?> Function() _lanAddress;
 
   static CastService get to => Get.isRegistered<CastService>()
       ? Get.find<CastService>()
@@ -551,8 +559,22 @@ class CastService extends GetxService {
     } catch (_) {}
   }
 
+  /// Counts loads: one that finds a newer number after a wait was overtaken
+  /// (or the session ended) and stops there, touching nothing.
+  int _loadNo = 0;
+
+  /// The stream the last load asked for, while it is still on its way too.
+  String? _target;
+
+  /// The stream the proxies and the quality and audio lists belong to.
+  String? _preparedFor;
+
+  /// The quality and audio the TV last accepted for [_preparedFor].
+  ({int? quality, String? audio})? _accepted;
+
   /// Puts [m] on the TV from [startAt]. Throws [CastLoadError] with a
-  /// message for the viewer.
+  /// message for the viewer. A load overtaken by a newer one just ends: the
+  /// newer one has the TV, and its own caller hears how it went.
   Future<void> load(CastMedia m,
       {Duration startAt = Duration.zero,
       String? subtitlePref,
@@ -560,12 +582,34 @@ class CastService extends GetxService {
       int? variant,
       String? audioName}) async {
     if (!connected) throw const CastLoadError('Not connected to a TV.');
-    final lan = await findLanAddress();
+    final no = ++_loadNo;
+    _target = m.plan.url;
+    try {
+      await _load(m, () => no != _loadNo,
+          startAt: startAt,
+          subtitlePref: subtitlePref,
+          rate: rate,
+          variant: variant,
+          audioName: audioName);
+    } on CastLoadError {
+      _target = media.value?.plan.url;
+      rethrow;
+    }
+  }
+
+  Future<void> _load(CastMedia m, bool Function() overtaken,
+      {required Duration startAt,
+      required String? subtitlePref,
+      required double rate,
+      required int? variant,
+      required String? audioName}) async {
+    final lan = await _lanAddress();
+    if (overtaken()) return;
     if (lan == null) {
       throw const CastLoadError(
           'Connect the phone to the same Wi-Fi as the TV to cast.');
     }
-    final sameMedia = media.value?.plan.url == m.plan.url;
+    final sameMedia = _preparedFor == m.plan.url;
     if (!sameMedia) {
       await _closeProxies();
       qualities.clear();
@@ -573,28 +617,52 @@ class CastService extends GetxService {
       audio.value = null;
       quality.value = null;
       subtitle.value = castSubtitleIndex(m.plan.subtitles, subtitlePref);
+      if (overtaken()) return;
     }
+    // Held here, not read back from the fields: a newer load may close and
+    // clear those during any wait below.
+    var mediaProxy = _mediaProxy;
+    var subsProxy = _subsProxy;
     try {
-      _mediaProxy ??= await StreamProxy.start(m.plan.headers, lanAddress: lan);
+      if (mediaProxy == null) {
+        mediaProxy = await StreamProxy.start(m.plan.headers, lanAddress: lan);
+        if (overtaken()) {
+          unawaited(mediaProxy.close());
+          return;
+        }
+        _mediaProxy = mediaProxy;
+      }
       // Subtitles are fetched without the stream's headers, as the phone's
       // own player does: they must not leak to another host.
-      _subsProxy ??= await StreamProxy.start(const {}, lanAddress: lan);
+      if (subsProxy == null) {
+        subsProxy = await StreamProxy.start(const {}, lanAddress: lan);
+        if (overtaken()) {
+          unawaited(subsProxy.close());
+          return;
+        }
+        _subsProxy = subsProxy;
+      }
     } catch (e) {
+      if (overtaken()) return;
       throw const CastLoadError(
           "Couldn't start casting on this network. Check the Wi-Fi.");
     }
     final upstream = Uri.parse(m.plan.url);
     // The master first: its qualities, and which audio the TV must start on
     // (the receiver plays the master's default rendition and cannot switch).
-    if (!sameMedia) await _readMaster(upstream);
+    if (!sameMedia) {
+      await _readMaster(upstream);
+      if (overtaken()) return;
+      _preparedFor = m.plan.url;
+    }
     if (audioName != null) audio.value = audioName;
-    final url = _mediaProxy!
+    final url = mediaProxy
         .urlFor(upstream, variant: variant, audio: audio.value)
         .toString();
     final subs = [
       for (final t in m.plan.subtitles)
         {
-          'url': _subsProxy!.urlFor(Uri.parse(t.url)).toString(),
+          'url': subsProxy.urlFor(Uri.parse(t.url)).toString(),
           'lang': _langCode(t.lang),
           'label': t.lang.isEmpty ? 'Subtitles' : t.lang,
         },
@@ -637,10 +705,15 @@ class CastService extends GetxService {
         'textScale': textScale.value,
       });
     } catch (e) {
+      // The TV also answers "no" to a load that a newer one replaced.
+      if (overtaken()) return;
       loading.value = false;
       throw const CastLoadError(
-          "The TV couldn't play this server. Try another server.");
+          "The TV couldn't play this server. Try another server.",
+          refused: true);
     }
+    if (overtaken()) return;
+    _accepted = (quality: variant, audio: audio.value);
     unawaited(_platform.setTextScale(textScale.value).catchError((_) {}));
   }
 
@@ -649,13 +722,46 @@ class CastService extends GetxService {
   /// viewer's for the session, as in the phone's player.
   Future<void> setAudio(String name) async {
     final m = media.value;
-    if (m == null || audio.value == name) return;
+    if (m == null || _target != m.plan.url || audio.value == name) return;
     noteViewerAudioPick(AudioPick(language: _audioLang[name], label: name));
-    await load(m,
-        startAt: status.value.position,
-        rate: status.value.rate,
+    // Now, not once the load gets there: a quality picked meanwhile must
+    // take this audio along.
+    audio.value = name;
+    await _reload(m, name);
+  }
+
+  /// Reloads [m] where it is with the quality and audio now picked. Refused,
+  /// the TV goes back to what it last played and the viewer is told; [what]
+  /// names the pick. Never throws: the pickers do not wait for it.
+  Future<void> _reload(CastMedia m, String what) async {
+    final at = status.value.position;
+    final rate = status.value.rate;
+    Future<void> send() => load(m,
+        startAt: at,
+        rate: rate,
         variant: quality.value,
-        audioName: name);
+        audioName: audio.value);
+    try {
+      await send();
+    } on CastLoadError catch (e) {
+      final back = _accepted;
+      if (back != null) {
+        quality.value = back.quality;
+        audio.value = back.audio;
+      }
+      AppNotice.show(
+        title: 'Cast',
+        message: e.refused ? "The TV couldn't switch to $what." : e.message,
+        icon: Icons.cast_rounded,
+      );
+      if (!e.refused || back == null) return;
+      try {
+        await send();
+      } on CastLoadError catch (e) {
+        AppNotice.show(
+            title: 'Cast', message: e.message, icon: Icons.cast_rounded);
+      }
+    }
   }
 
   final _audioLang = <String, String?>{};
@@ -815,12 +921,10 @@ class CastService extends GetxService {
   /// reloads the episode at the current position with that variant only.
   Future<void> setQuality(int? index) async {
     final m = media.value;
-    if (m == null || quality.value == index) return;
+    if (m == null || _target != m.plan.url || quality.value == index) return;
     quality.value = index;
-    await load(m,
-        startAt: status.value.position,
-        rate: status.value.rate,
-        variant: index);
+    await _reload(
+        m, index == null ? 'Auto' : qualities.elementAtOrNull(index) ?? 'that');
   }
 
   Future<void> _safe(Future<void> Function() call) async {
@@ -835,11 +939,16 @@ class CastService extends GetxService {
     final m = _mediaProxy, s = _subsProxy;
     _mediaProxy = null;
     _subsProxy = null;
+    _preparedFor = null;
+    _accepted = null;
     await m?.close();
     await s?.close();
   }
 
   Future<void> _reset() async {
+    // A load still on its way has no session to go to.
+    _loadNo++;
+    _target = null;
     media.value = null;
     loading.value = false;
     _loadedUrl = '';
