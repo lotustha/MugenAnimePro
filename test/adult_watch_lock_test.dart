@@ -89,6 +89,10 @@ class _Settings extends GetxService implements GlobalSettingsProvider {
   void saveProgressBarSoon() {}
 
   @override
+  loadAnimeEpisode(Episode value) =>
+      published.add('episode:${value.title}');
+
+  @override
   void saveProgressBar() {}
 
   @override
@@ -119,8 +123,13 @@ class _Storage extends GetxService implements LocalStorageService {
 class _Ads extends GetxService implements AdsService {
   final asked = <Symbol>[];
 
+  /// A VIP is asked for nothing before an episode starts.
+  bool vip = false;
+
   @override
   dynamic noSuchMethod(Invocation invocation) {
+    if (vip && invocation.memberName == #adsEnabled) return false;
+    if (vip && invocation.memberName == #adFreeNow) return true;
     asked.add(invocation.memberName);
     return super.noSuchMethod(invocation);
   }
@@ -355,7 +364,7 @@ void main() {
       expect(notices, hasLength(1));
     });
 
-    testWidgets('with the mode on the page opens and publishes its title',
+    testWidgets('with the mode on the page opens, and publishes nothing yet',
         (tester) async {
       mode.setEnabled(true);
       await pumpApp(tester);
@@ -366,7 +375,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text('watch page'), findsOneWidget);
-      expect(settings.published, ['short:Overflow', 'main:Overflow']);
+      expect(settings.published, isEmpty,
+          reason: 'opening the page is not watching it: the tile keeps the '
+              'title and episode it had until one starts here');
       expect(notices, isEmpty);
 
       Get.key.currentState!.pop();
@@ -382,12 +393,52 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text('watch page'), findsOneWidget);
-      expect(settings.published, ['short:Overflow', 'main:Overflow']);
+      expect(settings.published, isEmpty,
+          reason: 'opening the page is not watching it: the tile keeps the '
+              'title and episode it had until one starts here');
       expect(notices, isEmpty);
 
       Get.key.currentState!.pop();
       await tester.pumpAndSettle();
     });
+  });
+
+  testWidgets(
+      'the continue-watching tile gets the title and the episode together, '
+      'when the episode starts', (tester) async {
+    ads.vip = true;
+    final held = Completer<List<Episode>>();
+    source.episodesHeld = held;
+    await tester.pumpWidget(GetMaterialApp(
+      initialRoute: '/',
+      getPages: [
+        GetPage(name: '/', page: () => const Scaffold(body: Text('home'))),
+        GetPage(name: Routes.WATCH_ANIME, page: () => const _WatchPage()),
+      ],
+    ));
+    unawaited(Get.toNamed<void>(Routes.WATCH_ANIME, arguments: [
+      _short(),
+      _anime()..seasonList = [Season(season: '1', link: '/s1')],
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(settings.published, isEmpty);
+
+    held.complete([
+      Episode(
+          id: 1,
+          order: 1,
+          title: 'First',
+          episodeLink: '/episode/overflow-1x1/'),
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(settings.published,
+        ['short:Overflow', 'main:Overflow', 'episode:First']);
+
+    Get.key.currentState!.pop();
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
   });
 
   group('the title becomes known as 18+ while its page is open', () {

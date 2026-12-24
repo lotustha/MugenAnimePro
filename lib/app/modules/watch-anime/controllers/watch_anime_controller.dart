@@ -1369,12 +1369,8 @@ class WatchAnimeController extends GetxController
         : (seasons.where((s) => s.season == ref.season).firstOrNull ??
             seasons.first);
     await _openEpisodeInSeason(season, episodePath);
-    // Only once the host's episode is actually on screen: written earlier,
-    // a failed switch (path not in the season, episode fetch dead) left the
-    // continue-watching tile pointing at the host's title while the old
-    // episode kept playing.
-    _global.loadShortAnimeDetail(shortAnimeDetail);
-    _global.loadMainAnime(mainAnime);
+    // The continue-watching tile follows in [_showEpisode], so a failed
+    // switch leaves it on what was playing.
   }
 
   @override
@@ -1398,11 +1394,6 @@ class WatchAnimeController extends GetxController
       _turnAwayLockedTitle();
       return;
     }
-    // Populate the home-screen "Continue Watching" tile. Done in onReady (not
-    // onInit) so the observable writes don't fire while the previous route's
-    // ContinueWatching Obx is still in its build phase.
-    _global.loadShortAnimeDetail(shortAnimeDetail);
-    _global.loadMainAnime(mainAnime);
     _initSeasons();
     _loadNextRelease();
     revealChrome();
@@ -2486,6 +2477,11 @@ class WatchAnimeController extends GetxController
     // does its countdown.
     _upNext.take();
     currentPlayingEpisode.value = episode;
+    // The continue-watching tile's title and episode, together: written when
+    // the page opened, a viewer who left at the unlock prompt had this title
+    // on the tile with the last title's episode under it.
+    _global.loadShortAnimeDetail(shortAnimeDetail);
+    _global.loadMainAnime(mainAnime);
     _global.loadAnimeEpisode(episode);
     _global.globalProgressBar.value = 0.0;
     _global.saveProgressBar();

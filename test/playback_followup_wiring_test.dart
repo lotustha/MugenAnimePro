@@ -89,8 +89,8 @@ void main() {
           reason: 'a bare disable() outside releaseAdWakelock');
       expect(RegExp(r'^\s+releaseAdWakelock\(\);$', multiLine: true)
               .allMatches(text),
-          hasLength(3),
-          reason: 'dismissed, failed to show, show threw');
+          hasLength(4),
+          reason: 'dismissed, failed to show, show threw, result in');
     });
   });
 

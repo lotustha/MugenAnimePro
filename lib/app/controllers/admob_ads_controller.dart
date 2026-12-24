@@ -10,6 +10,7 @@ import 'package:suraj_anime/app/data/offline/download_service.dart'
     show routeHoldsPlaybackWakelock;
 import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart';
 import 'package:suraj_anime/app/utils/wakelock_policy.dart';
+import 'package:suraj_anime/app/utils/rewarded_ad_session.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 class AdmobAdsController extends GetxController {
@@ -308,7 +309,8 @@ class AdmobAdsController extends GetxController {
     _rewardedAd = null;
     _loadRewarded();
 
-    final completer = Completer<bool>();
+    // Answers when the ad is off the screen, not when the reward is earned.
+    final session = RewardedAdSession();
     WakelockPlus.enable();
 
     ad.fullScreenContentCallback = FullScreenContentCallback(
@@ -316,14 +318,14 @@ class AdmobAdsController extends GetxController {
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         releaseAdWakelock();
-        if (!completer.isCompleted) completer.complete(false);
+        session.closed();
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
         ad.dispose();
         releaseAdWakelock();
         _event('rewarded', 'show_failed', error);
         debugPrint('AdMob rewarded failed to show: $error');
-        if (!completer.isCompleted) completer.complete(false);
+        session.closed();
       },
     );
 
@@ -331,18 +333,21 @@ class AdmobAdsController extends GetxController {
       await ad.show(
         onUserEarnedReward: (_, __) {
           _event('rewarded', 'earned');
-          if (!completer.isCompleted) completer.complete(true);
+          session.earned();
         },
       );
     } catch (error) {
-      // Without this the wakelock stays on and the caller awaits a completer
-      // that nothing will ever complete — the episode-unlock flow would hang.
+      // Without this the wakelock stays on and the caller awaits a result
+      // that nothing will ever give — the episode-unlock flow would hang.
       debugPrint('AdMob rewarded show threw: $error');
       ad.dispose();
       releaseAdWakelock();
-      if (!completer.isCompleted) completer.complete(false);
+      session.closed();
     }
 
-    return completer.future;
+    final paid = await session.result;
+    // Already done when the ad said it closed; not when it never did.
+    releaseAdWakelock();
+    return paid;
   }
 }
