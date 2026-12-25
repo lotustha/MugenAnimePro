@@ -96,7 +96,7 @@ void main() {
 
   group('an offline open that was overtaken says nothing', () {
     test('asked after every wait that follows the player opening', () {
-      final open = bodyOf(source(offlineController), 'Future<void> _init()');
+      final open = bodyOf(source(offlineController), 'Future<void> _init({bool play = true})');
       final afterInit =
           open.substring(open.indexOf('await c.initialize()'));
       for (final wait in [

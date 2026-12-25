@@ -320,7 +320,9 @@ class OfflinePlayerController extends GetxController
   /// has moved to another episode says nothing about the one on screen.
   int _openAttempt = 0;
 
-  Future<void> _init() async {
+  /// Opens [downloadKey] from where it was left. [play] false leaves it
+  /// paused there.
+  Future<void> _init({bool play = true}) async {
     final attempt = ++_openAttempt;
     final key = downloadKey;
     _completed = false;
@@ -372,7 +374,9 @@ class OfflinePlayerController extends GetxController
           position.value = Duration(milliseconds: pos);
         }
       }
+      _lastGood = position.value;
       ready.value = true;
+      if (!play) return;
       await c.play();
       if (_overtaken(attempt, c)) return;
       playing.value = true;
@@ -381,6 +385,13 @@ class OfflinePlayerController extends GetxController
       // An older open losing its race with a newer one, or with the page
       // closing: nothing on screen is its to speak for.
       if (attempt != _openAttempt || isClosed) return;
+      // Only what the player itself reports (a PlatformException): missing
+      // files or a server that would not start are said at once.
+      if (step == OfflineOpenStep.player &&
+          e is PlatformException &&
+          _reopen(partway: false, play: play)) {
+        return;
+      }
       final failure = offlineOpenFailure(step, e);
       final what = offlineFailureReport(failure, key);
       debugPrint('[offline] $what: $e');
@@ -400,6 +411,59 @@ class OfflinePlayerController extends GetxController
     c.removeListener(_onTick);
     if (identical(player, c)) player = null;
     unawaited(c.dispose().catchError((Object _) {}));
+    return true;
+  }
+
+  /// How long to wait before each new try at a download whose player gave
+  /// up: a decoder another app holds, or one that has just crashed, needs a
+  /// moment.
+  @visibleForTesting
+  static List<Duration> reopenDelays = const [
+    Duration(milliseconds: 500),
+    Duration(milliseconds: 1500),
+  ];
+
+  /// Playing on this far past a failure earns the next one its own tries.
+  static const _reopenFreshAfter = Duration(seconds: 30);
+
+  /// Tries made at the current trouble spot of [_reopenKey].
+  int _reopens = 0;
+  String? _reopenKey;
+  Duration _failedAt = Duration.zero;
+
+  /// The last position the player reported before it failed (a failed player
+  /// reports zero).
+  Duration _lastGood = Duration.zero;
+
+  /// Opens the download again where it was, without a word: a phone's video
+  /// decoder gives up now and then on a download that is fine. False once the
+  /// tries are used up. A file that has gone missing is found, and said, by
+  /// [_init].
+  bool _reopen({required bool partway, required bool play}) {
+    final key = downloadKey;
+    if (_reopenKey != key ||
+        (partway && _lastGood - _failedAt >= _reopenFreshAfter)) {
+      _reopenKey = key;
+      _reopens = 0;
+    }
+    if (_reopens >= reopenDelays.length) return false;
+    final wait = reopenDelays[_reopens++];
+    if (partway) {
+      _failedAt = _lastGood;
+      if (duration.value > Duration.zero) {
+        _downloads.saveWatchPosition(
+            key, _lastGood.inMilliseconds, duration.value.inMilliseconds);
+      }
+    }
+    _dropPlayer();
+    final attempt = ++_openAttempt;
+    unawaited(Future<void>.delayed(wait, () async {
+      if (attempt != _openAttempt || isClosed || _turnedAway) return;
+      // Paused, or away from the app: it waits there for the viewer.
+      final state = WidgetsBinding.instance.lifecycleState;
+      final away = state != null && state != AppLifecycleState.resumed;
+      await _init(play: play && !away);
+    }));
     return true;
   }
 
@@ -475,6 +539,8 @@ class OfflinePlayerController extends GetxController
   void _onTick() {
     final v = player?.value;
     if (v == null) return;
+    final wasPlaying = playing.value;
+    if (!v.hasError) _lastGood = v.position;
     position.value = v.position;
     playing.value = v.isPlaying;
     // Persist progress every ~5s so the home "continue" shelf and resume work.
@@ -485,6 +551,7 @@ class OfflinePlayerController extends GetxController
           downloadKey, nowMs, v.duration.inMilliseconds);
     }
     if (v.hasError && error.value == null) {
+      if (_reopen(partway: true, play: wasPlaying)) return;
       // Once per failure ([error] is set below). What the player said is the
       // whole diagnosis, and it used to go nowhere.
       final said = v.errorDescription ?? 'no description';
