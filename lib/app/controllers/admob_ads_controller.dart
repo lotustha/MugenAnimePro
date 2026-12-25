@@ -9,6 +9,7 @@ import 'package:suraj_anime/app/data/adblock/ad_failure.dart';
 import 'package:suraj_anime/app/data/offline/download_service.dart'
     show routeHoldsPlaybackWakelock;
 import 'package:suraj_anime/app/modules/watch-anime/controllers/watch_anime_controller.dart';
+import 'package:suraj_anime/app/utils/lenient_ad_errors.dart';
 import 'package:suraj_anime/app/utils/wakelock_policy.dart';
 import 'package:suraj_anime/app/utils/rewarded_ad_session.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -155,6 +156,7 @@ class AdmobAdsController extends GetxController {
     if (pending != null) return pending.future;
 
     final completer = _init = Completer<bool>();
+    useLenientAdErrors();
     // Device testing only: `--dart-define=ADMOB_TEST_DEVICE=<id>` (the id the
     // SDK logs) gets Google's test ads on that phone, so a test run never
     // counts against the real ad account. Empty in every store build.
